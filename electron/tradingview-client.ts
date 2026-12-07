@@ -1,5 +1,5 @@
-import type { TradingViewAccount, TradingViewChange, TradingViewChartSettings, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingSet, TradingViewDrawingTemplate, TradingViewLineToolData, TradingViewOrigin, TradingViewPointData, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptListing, TradingViewScriptPage, TradingViewSkippedLayout, TradingViewSource, TradingViewSymbol, TradingViewWatchedLayout } from '../shared/tradingview';
-import { displaySymbol } from '../shared/tradingview';
+import type { TradingViewAccount, TradingViewChange, TradingViewChartSettings, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingSet, TradingViewDrawingTemplate, TradingViewLineToolData, TradingViewOrigin, TradingViewPointData, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptFeed, TradingViewScriptListing, TradingViewScriptPage, TradingViewSkippedLayout, TradingViewSource, TradingViewSymbol, TradingViewWatchedLayout } from '../shared/tradingview';
+import { displaySymbol, scriptFeeds } from '../shared/tradingview';
 
 interface LineToolRecord extends TradingViewLineToolData {
   ownerSource?: string;
@@ -26,11 +26,17 @@ const pineFacade = 'https://pine-facade.tradingview.com/pine-facade';
 // run on TradingView's servers and their source is never sent.
 const publicAccess = 1;
 
-// The popular list (TradingView's default `latest_popular` order, open-source scripts only) stops
-// at 1000 scripts, 24 to a page. Its `next` links drop the type filter, so pages carry it again.
+// A list of open-source scripts comes 24 to a page, at most 500 pages (newest first, the longest
+// list). Its `next` links drop the type and sort filters, so every page carries them again.
 const SCRIPTS_PER_PAGE = 24;
 
-export const scriptListPages = Math.ceil(1000 / SCRIPTS_PER_PAGE);
+export const scriptListPages = 500;
+
+function scriptListUrl(feed: TradingViewScriptFeed, page: number): string {
+  const base = feed === 'popular' || feed === 'newest' ? '/scripts/' : `/scripts/${feed}/`;
+  const path = page === 1 ? base : `${base}page-${page}/`;
+  return `${tradingViewSite}${path}?script_type=indicators${feed === 'newest' ? '&sort=recent_extended' : ''}`;
+}
 
 const isScriptId = (value: unknown): value is string => typeof value === 'string' && /^PUB;[0-9a-f]{32}$/i.test(value);
 
@@ -539,11 +545,11 @@ export class TradingViewClient {
     return { ...page, source: await this.scriptSource(page.scriptId, page.version) };
   }
 
-  // A page of the popular open-source indicators, from 1 to `scriptListPages`.
-  async scriptList(page: number): Promise<TradingViewScriptPage> {
-    if (!Number.isInteger(page) || page < 1 || page > scriptListPages) throw new TradingViewError(`The popular list has pages 1 to ${scriptListPages}.`);
-    const path = page === 1 ? '/scripts/' : `/scripts/page-${page}/`;
-    return parseScriptList(await this.text(`${tradingViewSite}${path}?script_type=indicators`, 'the popular scripts'), (page - 1) * SCRIPTS_PER_PAGE);
+  // A page of one of TradingView's lists of open-source indicators, from 1 to `scriptListPages`.
+  async scriptList(feed: TradingViewScriptFeed, page: number): Promise<TradingViewScriptPage> {
+    if (!scriptFeeds.includes(feed)) throw new TradingViewError('TradingView has no such list of scripts.');
+    if (!Number.isInteger(page) || page < 1 || page > scriptListPages) throw new TradingViewError(`A list of scripts has pages 1 to ${scriptListPages}.`);
+    return parseScriptList(await this.text(scriptListUrl(feed, page), 'the list of scripts'), (page - 1) * SCRIPTS_PER_PAGE);
   }
 
   async scriptSource(scriptId: string, version: number): Promise<string> {
