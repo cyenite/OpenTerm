@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=block">
+<style>
+:root {
+  --ink: #1D1D1F;
+  --rule: #DCDEE3;
+  --muted: #5E626A;
+  --ground: #F4F5F7;
+}
+* { margin: 0; box-sizing: border-box; }
+html, body { width: 1280px; height: 640px; overflow: hidden; background: var(--ground); }
+body { position: relative; color: var(--ink); font-family: "Instrument Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.head { position: absolute; top: 60px; left: 80px; right: 80px; display: flex; align-items: flex-end; justify-content: space-between; }
+.wordmark { height: 36px; display: block; margin-bottom: 30px; }
+h1 { font-size: 92px; font-weight: 600; font-stretch: 76%; line-height: .9; letter-spacing: -.045em; }
+.sub { padding-bottom: 6px; font-size: 21px; line-height: 1.4; color: var(--muted); text-align: right; white-space: nowrap; }
+.shot { position: absolute; top: 282px; left: 80px; width: 1248px; height: 420px; border-radius: 10px 10px 0 0; overflow: hidden; background: #000; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 40px 90px -20px rgba(20, 30, 50, .45); }
+.shot img { display: block; width: 1248px; height: auto; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <img class="wordmark" src="openterm-wordmark-light.svg" alt="OpenTerm">
+      <h1>The open trading terminal.</h1>
+    </div>
+    <p class="sub">One app for MetaTrader 5, cTrader,<br>Bybit and Binance. Open source,<br>on Linux, macOS and Windows.</p>
+  </div>
+  <div class="shot"><img src="../screenshots/trading.png" alt=""></div>
+</body>
+</html>
