@@ -6,6 +6,7 @@ import { workspace } from '../../lib/workspace';
 import { Icon, type IconName } from '../ui/Icon';
 import { AgentText } from './AgentText';
 import { ForecastCard } from './ForecastCards';
+import { PlaybookCard } from './PlaybookCards';
 import { RunReportCard } from './RunReportCard';
 import { SetupCard, StrategyCard } from './StrategyCards';
 
@@ -315,6 +316,7 @@ export function AgentMessages({ conversation, isConnected, children }: AgentMess
       <div ref={listRef} className="agent-feed-list">
         {messages.length ? messages.map((message) => <Message key={message.id} message={message} cards={cards} />) : <Empty isConnected={isConnected} />}
         {conversation && <RunReportCard conversationId={conversation.id} />}
+        {conversation && <PlaybookCard conversationId={conversation.id} />}
         {children}
       </div>
     </div>

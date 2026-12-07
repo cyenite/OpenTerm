@@ -34,7 +34,7 @@ function covers(series: ArchiveSeries | undefined, setup: RunSetup): boolean {
 
 const missing = (status: ArchiveStatus, setup: RunSetup) => neededTimeframes(setup).filter((timeframe) => !covers(status.series.find((series) => series.symbol === setup.symbol && series.timeframe === timeframe), setup));
 
-async function ensureHistory(setup: RunSetup): Promise<void> {
+export async function ensureHistory(setup: RunSetup): Promise<void> {
   setStrategyProgress(`Checking the ${setup.symbol} bar history`);
   let status = await terminal.request('archive.status', {});
   let lacking = missing(status, setup);

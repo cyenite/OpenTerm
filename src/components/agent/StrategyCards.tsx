@@ -7,6 +7,7 @@ import { isOpen, openPoints, partLabel, periodLabel, setupEstimate, WAKE_COST, t
 import { startSetupRun } from '../../lib/agent/strategy-start';
 import { useStore } from '../../lib/store';
 import { DemoStart } from './DemoJournal';
+import { CasesRow, TeachStart } from './PlaybookCards';
 
 interface RuleRowProps {
   rule: StrategyRule;
@@ -91,6 +92,7 @@ export function StrategyCard() {
         {card.rules.map((rule, index) => <RuleRow key={`${rule.part}-${index}`} rule={rule} index={index} isLocked={isStarted} />)}
       </ol>
       <RulesCheckView />
+      <CasesRow />
       {open.length > 0 && <p className="agent-card-note">A run cannot start until every point is clear. Answer the agent's question, or edit the rule yourself.</p>}
       {!isStarted && (
         <div className="agent-card-actions">
@@ -131,6 +133,7 @@ export function SetupCard() {
         <div className="agent-card-actions">
           <button type="button" className="is-primary" disabled={!isApproved || isRunGoing || !!progress} onClick={() => void startSetupRun()}>Start run</button>
           <DemoStart isBlocked={!isApproved || isRunGoing || !!progress} />
+          <TeachStart isBlocked={!isApproved || isRunGoing || !!progress} />
         </div>
       )}
       {hint && !progress && <p className="agent-card-note">{hint}</p>}
