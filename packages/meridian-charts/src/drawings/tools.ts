@@ -1,4 +1,5 @@
 import type { Bar, DrawingPoint, DrawingStyle, SerializedDrawing } from '../types';
+import { readableTextAmong } from '../themes';
 import { cubic, distance, extend, lerp, midpoint, quadratic, ShapeList, type Bounds, type Pt, type ShapeStyle } from './shapes';
 
 export interface ToolEnv {
@@ -184,8 +185,11 @@ interface LabelOptions {
 
 // A text label. Multi-line text (split on '\n') is stacked, with one background box behind all of
 // its lines; its width is estimated at 0.6em per character as the shapes are built without a canvas.
+// On a filled box the text is white unless the fill is pale (a white, yellow or orange line), when
+// it takes the theme's ink. 3:1, not 4.5:1, so the usual red and green labels stay white.
 function label(g: ShapeList, at: Pt, text: string, env: ToolEnv, options: LabelOptions = {}): void {
-  const color = options.color ?? (options.background ? '#ffffff' : env.style.textColor ?? env.style.lineColor);
+  const ink = options.background ? readableTextAmong(options.background, ['#ffffff', env.theme.background, env.theme.text, '#000000'], 3) : undefined;
+  const color = options.color ?? ink ?? env.style.textColor ?? env.style.lineColor;
   const size = options.size ?? 12;
   const padding = options.background || options.border ? 4 : 0;
   const lines = text.split('\n');

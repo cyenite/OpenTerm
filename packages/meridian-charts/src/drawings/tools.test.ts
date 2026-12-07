@@ -385,3 +385,19 @@ test('rectangle handles are TradingView\'s: four corners, then a handle in the m
   assert.equal(handles.cursors?.[4], 'ew-resize');
   assert.equal(handles.cursors?.[7], 'ns-resize');
 });
+
+test('a price label on a pale line takes the theme ink instead of white text on a white box', () => {
+  const priceLabel = (lineColor: string) => {
+    const env = envFor('horizontal-line', [at(10, 100)]);
+    const style = { ...env.style, lineColor };
+    const shapes = new ShapeList();
+    toolDefinitions.get('horizontal-line')!.build(shapes, { ...env, style, drawing: { ...env.drawing, style } });
+    const tag = shapes.shapes.find((shape) => shape.kind === 'text' && shape.text === '100.00');
+    assert.ok(tag && tag.kind === 'text');
+    return { color: tag.color, background: tag.background };
+  };
+  assert.deepEqual(priceLabel('#ffffff'), { color: '#000', background: '#ffffff' });
+  assert.deepEqual(priceLabel('#ffeb3b'), { color: '#000', background: '#ffeb3b' });
+  assert.equal(priceLabel('#2962ff').color, '#ffffff');
+  assert.equal(priceLabel('#f23645').color, '#ffffff');
+});
