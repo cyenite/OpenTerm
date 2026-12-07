@@ -59,6 +59,7 @@ function useAlerts(): Alert[] {
   if (update?.version) {
     if (update.phase === 'downloading') alerts.push({ key: 'update', text: `Downloading OpenTerm ${update.version}: ${Math.floor(update.percent)}%`, tone: 'busy' });
     else if (update.phase === 'downloaded') alerts.push({ key: 'update', text: 'Restart to update', tone: 'good', run: () => openSettings('updates') });
+    else if (update.phase === 'restarting') alerts.push({ key: 'update', text: `Restarting to install OpenTerm ${update.version}`, tone: 'busy' });
     else if (update.phase === 'available') alerts.push(update.canInstall
       ? { key: 'update', text: `Download OpenTerm ${update.version}`, tone: 'warn', run: () => void requestUpdate('updates.download', {}) }
       : { key: 'update', text: `OpenTerm ${update.version} is available`, tone: 'warn', run: () => openSettings('updates') });
@@ -86,7 +87,7 @@ function ConnectionRows({ onDone }: ConnectionRowsProps) {
   }, []);
   const isTrading = !!status?.isTradeAllowed && !!status.capabilities?.trading;
   const syncLabel = !sync || sync.phase === 'off' ? 'Off' : `${syncStatuses.find((item) => item.key === syncStatus)?.label ?? 'On'}${sync.lastSyncedAt ? ` · last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : ''}`;
-  const updateLabel = !update ? 'Not checked yet' : update.phase === 'downloaded' ? `${update.version} ready: restart to update` : update.phase === 'downloading' ? `Downloading ${update.version}: ${Math.floor(update.percent)}%` : update.phase === 'available' ? `${update.version} is available` : 'Up to date';
+  const updateLabel = !update ? 'Not checked yet' : update.phase === 'downloaded' ? `${update.version} ready: restart to update` : update.phase === 'restarting' ? `Restarting to install ${update.version}` : update.phase === 'downloading' ? `Downloading ${update.version}: ${Math.floor(update.percent)}%` : update.phase === 'available' ? `${update.version} is available` : 'Up to date';
   const go = (run: () => void) => () => { run(); onDone(); };
   return (
     <>

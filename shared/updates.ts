@@ -7,6 +7,7 @@ export const updatePhases = [
   { key: 'available', label: 'Update available' },
   { key: 'downloading', label: 'Downloading update' },
   { key: 'downloaded', label: 'Ready to install' },
+  { key: 'restarting', label: 'Restarting to install' },
   { key: 'error', label: 'Update failed' },
   { key: 'unsupported', label: 'Updates unavailable in this build' },
 ] as const;

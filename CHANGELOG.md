@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Restart to update no longer hangs on Linux.** Choosing Restart now froze the window while the
+  update installed, through the password prompt and the package install, and the AppImage build
+  could close without opening again. OpenTerm now closes first, installs the update, then opens the
+  new version. If the install is cancelled or fails, the current version opens again and offers the
+  update next time.
+
 ## [2.1.1] - 2026-12-04
 
 ### Fixed
