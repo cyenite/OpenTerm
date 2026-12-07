@@ -254,21 +254,30 @@ test('a popular list page gives open-source indicators with their rank, and skip
   assert.throws(() => parseScriptList('<html></html>', 0), /without its list/);
 });
 
-test('list pages keep the indicator filter, and sources come from the Pine service', async () => {
+test('list pages keep the indicator filter and their sort, and sources come from the Pine service', async () => {
   const requests: string[] = [];
   const client = new TradingViewClient(async (url) => {
     requests.push(url);
     return url.includes('pine-facade') ? new Response(JSON.stringify({ source: '//@version=6' })) : new Response(listPage([listItem('aa')], null));
   });
-  await client.scriptList(1);
-  await client.scriptList(2);
+  await client.scriptList('popular', 1);
+  await client.scriptList('popular', 2);
+  await client.scriptList('oscillator', 1);
+  await client.scriptList('oscillator', 43);
+  await client.scriptList('newest', 1);
+  await client.scriptList('newest', scriptListPages);
   assert.equal(await client.scriptSource('PUB;aa000000000000000000000000000000', 2), '//@version=6');
   assert.deepEqual(requests, [
     'https://www.tradingview.com/scripts/?script_type=indicators',
     'https://www.tradingview.com/scripts/page-2/?script_type=indicators',
+    'https://www.tradingview.com/scripts/oscillator/?script_type=indicators',
+    'https://www.tradingview.com/scripts/oscillator/page-43/?script_type=indicators',
+    'https://www.tradingview.com/scripts/?script_type=indicators&sort=recent_extended',
+    'https://www.tradingview.com/scripts/page-500/?script_type=indicators&sort=recent_extended',
     'https://pine-facade.tradingview.com/pine-facade/get/PUB%3Baa000000000000000000000000000000/2?no_4xx=true',
   ]);
-  await assert.rejects(client.scriptList(scriptListPages + 1), /pages 1 to 42/);
+  await assert.rejects(client.scriptList('newest', scriptListPages + 1), /pages 1 to 500/);
+  await assert.rejects(client.scriptList('../my-charts' as never, 1), /no such list/);
   await assert.rejects(client.scriptSource('USER;abc', 1), /not a published/);
 });
 

@@ -32,8 +32,8 @@ function syncOf(send: <E extends SyncEvent>(event: E, data: TerminalEvents[E]) =
   });
 }
 
-// Script reads go one at a time, at least this far apart: importing the popular list is about a
-// thousand of them, and TradingView answers bursts with 429.
+// Script reads go one at a time, at least this far apart: importing the popular lists is thousands
+// of them, and TradingView answers bursts with 429.
 const SCRIPT_GAP_MS = 1000;
 
 let scriptQueue: Promise<unknown> = Promise.resolve();
@@ -109,7 +109,10 @@ export async function handleTradingView(method: string, params: unknown, send: <
     case 'tradingview.theme': return client().theme((params as TerminalMethods['tradingview.theme'][0]).name);
     case 'tradingview.chartSettings': return client().chartSettings();
     case 'tradingview.script': return scriptClient().script((params as TerminalMethods['tradingview.script'][0]).url);
-    case 'tradingview.scriptList': return scriptClient().scriptList((params as TerminalMethods['tradingview.scriptList'][0]).page);
+    case 'tradingview.scriptList': {
+      const { feed, page } = params as TerminalMethods['tradingview.scriptList'][0];
+      return scriptClient().scriptList(feed, page);
+    }
     case 'tradingview.scriptSource': {
       const { scriptId, version } = params as TerminalMethods['tradingview.scriptSource'][0];
       return scriptClient().scriptSource(scriptId, version);

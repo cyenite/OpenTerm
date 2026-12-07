@@ -169,7 +169,17 @@ export interface TradingViewScript {
   readonly scriptId: string;
 }
 
-// One script in TradingView's list of popular open-source indicators.
+// TradingView's tags whose own Popular lists of indicators run to about a thousand scripts each,
+// read 2026-12-07. Any tag has such a list; these are the broad ones.
+export const scriptTags = ['trendanalysis', 'oscillator', 'volatility', 'volume', 'movingaverage', 'candlestickanalysis', 'chartpatterns', 'supportandresistance', 'pivotpoints', 'statistics', 'cycles', 'forecasting', 'momentum', 'billwilliams'] as const;
+
+// TradingView's lists of open-source indicators. Each Popular list (the main one, and one per tag)
+// stops at 1000 scripts, newest first stops at 12,000; past that TradingView sends page 1 again.
+export const scriptFeeds = ['popular', ...scriptTags, 'newest'] as const;
+
+export type TradingViewScriptFeed = (typeof scriptFeeds)[number];
+
+// One script in one of TradingView's lists of open-source indicators.
 export interface TradingViewScriptListing {
   // Position in the list, from 1.
   readonly rank: number;

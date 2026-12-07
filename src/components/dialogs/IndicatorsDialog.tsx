@@ -110,11 +110,11 @@ function SkippedList({ skipped }: SkippedListProps) {
 
 function progressText({ phase, count, listed, done, added, updated, unchanged, skipped, error }: PopularImport): string {
   const counts = `${added} added, ${updated} updated, ${unchanged} already here, ${skipped.length} skipped`;
-  if (phase === 'listing') return `Reading TradingView's list: ${listed} of ${count}.`;
+  if (phase === 'listing') return Number.isFinite(count) ? `Reading TradingView's lists: ${listed} of ${count}.` : `Reading TradingView's lists: ${listed} found.`;
   if (phase === 'importing') return `${done} of ${listed}: ${counts}.`;
   if (phase === 'done') return `Finished ${listed}: ${counts}.`;
-  if (phase === 'cancelled') return `Cancelled after ${done} of ${listed || count}: ${counts}. Import again to carry on.`;
-  return `Stopped after ${done} of ${listed || count}: ${error ?? 'unknown error'}. Import again to carry on.`;
+  if (phase === 'cancelled') return `Cancelled after ${done} of ${listed}: ${counts}. Import again to carry on.`;
+  return `Stopped after ${done} of ${listed}: ${error ?? 'unknown error'}. Import again to carry on.`;
 }
 
 // Fetches TradingView's popular open-source indicators; it carries on with the dialog closed.
@@ -126,9 +126,9 @@ function PopularBar() {
   return (
     <div className="indicators-bar">
       <div className="indicators-bar-row">
-        <span className="is-muted" title="TradingView's Popular list, open-source indicators only. Requests go out about one a second; scripts already here at the same version are skipped.">From TradingView's Popular list</span>
+        <span className="is-muted" title="TradingView's Popular list stops at 1000. Past that come the Popular lists of its indicator tags, then the newest scripts. Open-source indicators only. Requests go out about one a second; scripts already here at the same version are skipped.">From TradingView's Popular list</span>
         <select value={count} disabled={isRunning} onChange={(event) => setCount(Number(event.target.value))} aria-label="How many scripts">
-          {popularCounts.map((option) => <option key={option} value={option}>Top {option}</option>)}
+          {popularCounts.map((option) => <option key={option} value={option}>{Number.isFinite(option) ? `Top ${option.toLocaleString()}` : 'All listed'}</option>)}
         </select>
         <label className="check" title="Scripts that failed their checks are skipped without a request unless this is ticked.">
           <input type="checkbox" checked={isRetryingSkipped} disabled={isRunning} onChange={(event) => setIsRetryingSkipped(event.target.checked)} />
@@ -140,7 +140,9 @@ function PopularBar() {
       </div>
       {progress && (
         <div className="indicators-bar-row">
-          <progress max={progress.phase === 'listing' ? progress.count : Math.max(1, progress.listed)} value={progress.phase === 'listing' ? progress.listed : progress.done} />
+          {progress.phase === 'listing' && !Number.isFinite(progress.count)
+            ? <progress />
+            : <progress max={progress.phase === 'listing' ? progress.count : Math.max(1, progress.listed)} value={progress.phase === 'listing' ? progress.listed : progress.done} />}
           <span role="status" className={progress.phase === 'failed' ? 'is-loss' : 'is-muted'}>
             {progress.waitingUntil ? `TradingView asked for a pause. Carrying on at ${timeOf(progress.waitingUntil)}.` : progressText(progress)}
           </span>
