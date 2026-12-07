@@ -14,6 +14,7 @@ function textOf(state: UpdateState | null): string {
     case 'available': return `${next} is available. ${state?.canInstall ? 'Download it here or from the status line.' : 'On macOS OpenTerm tells you when a new version is out and links to its release page.'}`;
     case 'downloading': return `Downloading ${next}: ${Math.floor(state?.percent ?? 0)}%. You can keep trading.`;
     case 'downloaded': return `${next} is downloaded. Choose Restart to update, or it installs when you quit.`;
+    case 'restarting': return `OpenTerm is closing to install ${next}, then opens again.`;
     case 'error': return 'Nothing was changed. OpenTerm tries again at the next check.';
     case 'unsupported': return 'This build cannot update itself. Download new versions from the release page.';
   }
@@ -25,7 +26,7 @@ interface UpdateActionsProps {
 
 function UpdateActions({ state }: UpdateActionsProps) {
   const phase = state?.phase ?? 'idle';
-  const isBusy = phase === 'checking' || phase === 'downloading';
+  const isBusy = phase === 'checking' || phase === 'downloading' || phase === 'restarting';
   const openRelease = () => requestUpdate('updates.openRelease', {});
   return (
     <div className="st-row">
@@ -45,8 +46,8 @@ export function UpdatesSection() {
   const state = useStore(updateStore, (current) => current.state);
   const phase = state?.phase ?? 'idle';
   const label = updatePhases.find((item) => item.key === phase)?.label ?? '';
-  const isBusy = phase === 'checking' || phase === 'downloading';
-  const hasVersion = !!state?.version && (phase === 'available' || phase === 'downloading' || phase === 'downloaded');
+  const isBusy = phase === 'checking' || phase === 'downloading' || phase === 'restarting';
+  const hasVersion = !!state?.version && (phase === 'available' || phase === 'downloading' || phase === 'downloaded' || phase === 'restarting');
   return (
     <>
       <h2 className="settings-title">Updates</h2>

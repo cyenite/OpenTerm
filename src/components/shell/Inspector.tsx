@@ -31,20 +31,22 @@ function AccountCover() {
   );
 }
 
-const grouped = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// MT5 web sign-ins send no margin, and the account carries NaN for it rather than a made-up 0.
+const grouped = (value: number) => Number.isFinite(value) ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
 
 // Equity first, because it is the number that says how the account stands right now.
 function AccountSummary() {
   const account = useStore(session, (state) => state.account);
   if (!account) return null;
   const floating = account.equity - account.balance;
-  const used = account.equity > 0 ? Math.min(100, account.margin / account.equity * 100) : 0;
+  const isMarginKnown = Number.isFinite(account.margin);
+  const used = isMarginKnown && account.equity > 0 ? Math.min(100, account.margin / account.equity * 100) : 0;
   return (
     <div className="summary">
       <div className="summary-cap"><span>Equity</span><span>{account.currency}</span></div>
       <div className="summary-equity">{grouped(account.equity)}</div>
       <div className={`summary-float ${floating > 0 ? 'is-profit' : floating < 0 ? 'is-loss' : ''}`}>{floating > 0 ? '+' : ''}{grouped(floating)} <span>open P/L</span></div>
-      <div className="summary-margin"><span>Margin used {used.toFixed(1)}%</span><span>Level {account.marginLevel ? `${account.marginLevel.toFixed(0)}%` : '-'}</span></div>
+      <div className="summary-margin" title={isMarginKnown ? undefined : 'This connection does not report margin.'}><span>Margin used {isMarginKnown ? `${used.toFixed(1)}%` : '-'}</span><span>Level {account.marginLevel > 0 ? `${account.marginLevel.toFixed(0)}%` : '-'}</span></div>
       <div className="summary-bar" role="progressbar" aria-label="Margin used" aria-valuenow={Math.round(used)} aria-valuemin={0} aria-valuemax={100}><div style={{ width: `${used}%` }} /></div>
       <dl className="summary-stats">
         <div><dt>Balance</dt><dd>{grouped(account.balance)}</dd></div>

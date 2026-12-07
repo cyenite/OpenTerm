@@ -293,15 +293,20 @@ export function contrastRatio(a: string, b: string): number | null {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
+// The first candidate that reads on the fill at `minimum` contrast, otherwise the one with the most.
+// An unreadable fill keeps the first candidate.
+export function readableTextAmong(fill: string, candidates: readonly string[], minimum = 4.5): string {
+  const ratios = candidates.map((candidate) => contrastRatio(candidate, fill));
+  if (ratios[0] === null) return candidates[0];
+  const readable = ratios.findIndex((ratio) => ratio !== null && ratio >= minimum);
+  if (readable >= 0) return candidates[readable];
+  return candidates[ratios.indexOf(Math.max(...ratios.map((ratio) => ratio ?? 0)))];
+}
+
 // Label colour for text on a filled tag or button: white where it reads at 4.5:1, otherwise the
 // theme's dark ink, otherwise black. Pale fills (most editor palettes' buy and sell) need the ink.
 export function readableTextOn(fill: string, theme: MeridianTheme): string {
-  const candidates = ['#ffffff', theme.mode === 'dark' ? theme.ui.chrome : theme.ui.text, '#000000'];
-  const ratios = candidates.map((candidate) => contrastRatio(candidate, fill));
-  if (ratios[0] === null) return candidates[0];
-  const readable = ratios.findIndex((ratio) => ratio !== null && ratio >= 4.5);
-  if (readable >= 0) return candidates[readable];
-  return candidates[ratios.indexOf(Math.max(...ratios.map((ratio) => ratio ?? 0)))];
+  return readableTextAmong(fill, ['#ffffff', theme.mode === 'dark' ? theme.ui.chrome : theme.ui.text, '#000000']);
 }
 
 // As `readableTextOn`, but the host's own label colour for that fill wins wherever it reads.

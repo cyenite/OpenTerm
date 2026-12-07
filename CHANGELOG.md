@@ -23,6 +23,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and OpenTerm's sign-in failed with "command 28 returned status 3", which looked like a wrong
   password or an expired demo account. OpenTerm now sends the new request and falls back to the old
   one for brokers that still expect it.
+- **Restart to update no longer hangs on Linux.** Choosing Restart now froze the window while the
+  update installed, through the password prompt and the package install, and the AppImage build
+  could close without opening again. OpenTerm now closes first, installs the update, then opens the
+  new version. If the install is cancelled or fails, the current version opens again and offers the
+  update next time.
+- **Unknown margin shows a dash, not NaN.** When the margin of a MetaTrader 5 web account cannot be
+  computed, the Trades panel showed "NaN" for Margin, Free and Margin used. It now shows "-", with an
+  empty margin bar ([#93](https://github.com/cyenite/OpenTerm/issues/93)).
+- **Price labels on white and yellow lines are readable.** A drawing's label printed white text on a
+  box filled with the line colour, so a white line's price label looked empty. Pale lines now get
+  dark label text ([#93](https://github.com/cyenite/OpenTerm/issues/93)).
 
 ## [2.1.1] - 2026-12-04
 
