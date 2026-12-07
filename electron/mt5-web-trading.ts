@@ -8,6 +8,18 @@ export const WEB_ORDER_BYTES = 356;
 const wireOrderTypes: Readonly<Record<OrderTypeKey, number>> = { buy: 0, sell: 1, buyLimit: 2, sellLimit: 3, buyStop: 4, sellStop: 5, buyStopLimit: 6, sellStopLimit: 7 };
 const decodedOrderTypes = new Map(Object.entries(wireOrderTypes).map(([key, value]) => [value, key as OrderTypeKey]));
 
+export const wireOrderType = (type: OrderTypeKey) => wireOrderTypes[type];
+
+// The rate that converts the margin currency to the account currency, fixed by the broker when the
+// position opened or the order was placed. Margin is computed from it (`mt5-web-margin.ts`).
+export interface WebPosition extends Position {
+  readonly rateMargin: number;
+}
+
+export interface WebOrder extends Order {
+  readonly rateMargin: number;
+}
+
 export interface WebTradeContext {
   readonly digits: number;
   readonly requestId: number;
@@ -160,7 +172,7 @@ export function parseTradeResponse(payload: Uint8Array): WebTradeResponse {
     result: { retcode, isSuccess, comment, deal: safeTradeNumber(dealId), order: safeTradeNumber(orderId), volume: volume(units), price, bid, ask } });
 }
 
-export function parseWebPosition(payload: Uint8Array): Position {
+export function parseWebPosition(payload: Uint8Array): WebPosition {
   const reader = new BinaryReader(payload);
   const ticket = safeTradeNumber(reader.i64());
   reader.i64();
@@ -175,7 +187,9 @@ export function parseWebPosition(payload: Uint8Array): Position {
   const tp = finite(reader.f64());
   const lots = volume(reader.u64());
   const profit = finite(reader.f64());
-  reader.bytes(24);
+  reader.f64();
+  const rateMargin = finite(reader.f64());
+  reader.f64();
   const swap = finite(reader.f64());
   const magic = safeTradeNumber(reader.i64());
   reader.i64();
@@ -191,11 +205,11 @@ export function parseWebPosition(payload: Uint8Array): Position {
   return {
     side: side === 0 ? 'buy' : 'sell', symbol, comment, magic, ticket, volume: lots, time: seconds * 1000 + millis,
     sl: normalize(sl, digits), tp: normalize(tp, digits), swap: normalize(swap, currencyDigits), profit: normalize(profit, currencyDigits),
-    priceOpen: normalize(priceOpen, digits), priceCurrent: normalize(priceCurrent, digits),
+    priceOpen: normalize(priceOpen, digits), priceCurrent: normalize(priceCurrent, digits), rateMargin,
   };
 }
 
-export function parseWebOrder(payload: Uint8Array): Order {
+export function parseWebOrder(payload: Uint8Array): WebOrder {
   const reader = new BinaryReader(payload);
   const ticket = safeTradeNumber(reader.i64());
   reader.fixedString(64);
@@ -222,7 +236,9 @@ export function parseWebOrder(payload: Uint8Array): Order {
   const comment = reader.fixedString(64);
   reader.f64();
   const digits = reader.u32();
-  reader.bytes(32);
+  reader.bytes(20);
+  const rateMargin = finite(reader.f64());
+  reader.u32();
   const milliseconds = reader.i32();
   const doneMilliseconds = reader.i32();
   reader.finish();
@@ -230,16 +246,16 @@ export function parseWebOrder(payload: Uint8Array): Order {
   return {
     type, symbol, comment, filling, expirationMode, state, ticket, volumeInitial, positionId, expiration, volume: lots,
     time: time * 1000 + milliseconds, timeDone: timeDone * 1000 + doneMilliseconds,
-    sl: normalize(sl, digits), tp: normalize(tp, digits), stoplimit: normalize(stoplimit, digits), priceOpen: normalize(priceOpen, digits), priceCurrent: normalize(priceCurrent, digits),
+    sl: normalize(sl, digits), tp: normalize(tp, digits), stoplimit: normalize(stoplimit, digits), priceOpen: normalize(priceOpen, digits), priceCurrent: normalize(priceCurrent, digits), rateMargin,
   };
 }
 
-export function parseTradeSnapshot(payload: Uint8Array): { positions: Position[]; orders: Order[] } {
+export function parseTradeSnapshot(payload: Uint8Array): { positions: WebPosition[]; orders: WebOrder[] } {
   const reader = new BinaryReader(payload);
   const positionCount = reader.u32();
   if (positionCount > Math.floor(reader.remaining / WEB_POSITION_BYTES)) throw new RangeError('Position count exceeds payload');
-  const positions: Position[] = [];
-  const orders: Order[] = [];
+  const positions: WebPosition[] = [];
+  const orders: WebOrder[] = [];
   for (let index = 0; index < positionCount; index++) positions.push(parseWebPosition(reader.bytes(WEB_POSITION_BYTES)));
   const orderCount = reader.u32();
   if (orderCount > Math.floor(reader.remaining / WEB_ORDER_BYTES)) throw new RangeError('Order count exceeds payload');
@@ -255,16 +271,16 @@ export const WEB_ACCOUNT_CHANGE_BYTES = 40;
 export enum TransactionAction { added, updated, removed }
 
 export type TradeTransaction =
-  | { readonly kind: 'order'; readonly action: TransactionAction; readonly order: Order }
-  | { readonly kind: 'historyOrder'; readonly action: TransactionAction; readonly order: Order }
-  | { readonly kind: 'deal'; readonly action: TransactionAction; readonly position: Position | null; readonly positions: readonly Position[]; readonly balance: number; readonly credit: number };
+  | { readonly kind: 'order'; readonly action: TransactionAction; readonly order: WebOrder }
+  | { readonly kind: 'historyOrder'; readonly action: TransactionAction; readonly order: WebOrder }
+  | { readonly kind: 'deal'; readonly action: TransactionAction; readonly position: WebPosition | null; readonly positions: readonly WebPosition[]; readonly balance: number; readonly credit: number };
 
 function transactionAction(value: number): TransactionAction {
   if (value > TransactionAction.removed) throw new RangeError('Unsupported trade transaction action');
   return value;
 }
 
-function optionalPosition(bytes: Buffer): Position | null {
+function optionalPosition(bytes: Buffer): WebPosition | null {
   const position = parseWebPosition(bytes);
   return position.symbol ? position : null;
 }
@@ -298,13 +314,13 @@ export function parseTradeTransactions(payload: Uint8Array): TradeTransaction[] 
   return transactions;
 }
 
-export function applyPositionChange(positions: readonly Position[], change: Position): Position[] {
+export function applyPositionChange<P extends Position>(positions: readonly P[], change: P): P[] {
   const index = positions.findIndex((position) => change.ticket ? position.ticket === change.ticket : position.symbol === change.symbol);
   if (index < 0) return change.volume ? [...positions, change] : [...positions];
   return change.volume ? positions.map((position, at) => at === index ? change : position) : positions.filter((_, at) => at !== index);
 }
 
-export function applyOrderChange(orders: readonly Order[], action: TransactionAction, change: Order): Order[] {
+export function applyOrderChange<O extends Order>(orders: readonly O[], action: TransactionAction, change: O): O[] {
   if (action === TransactionAction.removed) return orders.filter((order) => order.ticket !== change.ticket);
   const isKnown = orders.some((order) => order.ticket === change.ticket);
   return isKnown ? orders.map((order) => order.ticket === change.ticket ? change : order) : [...orders, change];

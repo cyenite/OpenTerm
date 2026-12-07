@@ -12,7 +12,8 @@ import { buildSymbolSubscription, type WebTickUpdate } from './mt5-web-market';
 import { adjustQuote, parseAccountModel, parseSymbolDetails, type WebAccountModel, type WebSymbolDetails } from './mt5-web-models';
 import { aggregateRates, timeframePlan, timeframeStart } from './mt5-web-timeframes';
 import { decodeHistory, decodeRates, encodeHistoryRequest, encodeRatesRequest } from './mt5-web-history';
-import { applyOrderChange, applyPositionChange, encodeTradeRequest, parseTradeAdmission, parseTradeResponse, parseTradeSnapshot, parseTradeTransactions, TransactionAction } from './mt5-web-trading';
+import { applyOrderChange, applyPositionChange, encodeTradeRequest, parseTradeAdmission, parseTradeResponse, parseTradeSnapshot, parseTradeTransactions, TransactionAction, wireOrderType, type WebOrder, type WebPosition } from './mt5-web-trading';
+import { accountMargin, freeMargin } from './mt5-web-margin';
 import { conversionCandidates, conversionRate, floatingProfit, moneyPerUnit, type Quote, type Valuation } from '../shared/valuation';
 
 interface PendingTrade {
@@ -47,8 +48,8 @@ export class Mt5WebLink extends EventEmitter {
   private credentials?: WebCredentials;
   private readonly queue = new RequestQueue();
   private readonly trades = new RequestQueue();
-  private positions: Position[] = [];
-  private orders: Order[] = [];
+  private positions: WebPosition[] = [];
+  private orders: WebOrder[] = [];
   private endpoint = '';
   private readonly depthSymbols = new Set<string>();
   private readonly depthBooks = new Map<string, WebDepthBook>();
@@ -500,7 +501,26 @@ export class Mt5WebLink extends EventEmitter {
     const profit = Math.round(positions.reduce((sum, position) => sum + position.profit, 0) * 100) / 100;
     const swap = positions.reduce((sum, position) => sum + position.swap, 0);
     const equity = Math.round((account.balance + account.credit + profit + swap) * 100) / 100;
-    return { ...account, profit, equity, isEquityLive: positions.every((position, index) => position !== this.positions[index] || !position.profit), margin: Number.NaN, marginFree: Number.NaN, marginLevel: Number.NaN };
+    const isEquityLive = positions.every((position, index) => position !== this.positions[index] || !position.profit);
+    const margin = this.margin();
+    if (margin === null) return { ...account, profit, equity, isEquityLive, margin: Number.NaN, marginFree: Number.NaN, marginLevel: Number.NaN };
+    const { freeMarginMode, marginDigits } = this.profile;
+    const marginFree = freeMarginMode ? freeMargin(account.balance, account.credit, profit + swap, margin, freeMarginMode, marginDigits) : Number.NaN;
+    return { ...account, profit, equity, isEquityLive, margin, marginFree, marginLevel: margin > 0 ? Math.round(equity / margin * 10000) / 100 : 0 };
+  }
+
+  // The server sends no margin, so it is computed from the positions' stored margin rates and
+  // the symbols' margin settings. Null (shown as unknown) when any input is missing.
+  private margin(): number | null {
+    const profile = this.profile;
+    if (!profile?.marginMode) return null;
+    const { currency, leverage } = profile.account;
+    const orders = this.orders.map((order) => ({
+      symbol: order.symbol, volume: order.volume, type: wireOrderType(order.type),
+      price: order.type === 'buyStopLimit' || order.type === 'sellStopLimit' ? order.stoplimit ?? 0 : order.priceOpen,
+      rateMargin: order.rateMargin || (this.details.get(order.symbol)?.spec.currencyMargin === currency ? 1 : 0),
+    }));
+    return accountMargin({ digits: profile.marginDigits, leverage, currency, mode: profile.marginMode }, (name) => this.details.get(name)?.margin, this.positions, orders);
   }
 
   // Command 4 answers with the state captured at login, so it is read once per session and
@@ -522,7 +542,7 @@ export class Mt5WebLink extends EventEmitter {
     }
     const symbols = this.positions.map((position) => position.symbol);
     try {
-      await this.loadDetails(symbols);
+      await this.loadDetails([...symbols, ...this.orders.map((order) => order.symbol)]);
       await this.prepareValuation(symbols);
     } catch { this.journal('Symbol metadata for open positions is unavailable; live P/L uses broker snapshots.'); }
     this.verifyValuation();

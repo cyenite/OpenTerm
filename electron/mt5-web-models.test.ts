@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { unreadableMarginRule } from './mt5-web-margin';
 import { adjustQuote, parseAccountModel, parseSymbolDetails, WEB_SYMBOL_DETAILS_BYTES } from './mt5-web-models';
 
 function symbolPayload(): Buffer {
@@ -71,7 +72,8 @@ test('account metadata preserves broker server, timezone, financial base and per
   assert.equal(model.account.isTradeAllowed, true);
   assert.equal(model.account.equity, 10100);
   assert.equal(model.serverOffsetSeconds, 10800);
-  assert.equal(model.hasMargin, false);
+  assert.equal(model.marginMode, 'hedging');
+  assert.deepEqual(model.marginRules, []);
   for (const bit of [4, 8, 512]) {
     payload.writeUInt32LE(bit, 1);
     assert.equal(parseAccountModel(payload, 1234).account.isTradeAllowed, false);
@@ -154,4 +156,63 @@ test('FIFO account policy follows source trailing flags and keeps absent or inva
   extended.writeInt32LE(256, 820 + 628);
   extended.writeUInt32LE(0, 744);
   assert.equal(parseAccountModel(extended, 123).account.isFifo, false);
+});
+
+test('symbol details carry the margin inputs, with group overrides and margin rules applied', () => {
+  const payload = symbolPayload();
+  const conditions = payload.subarray(4 + 1536, 4 + 2164);
+  conditions.writeUInt32LE(4, 368);
+  conditions.writeDoubleLE(1000, 372);
+  conditions.writeDoubleLE(1, 388);
+  conditions.writeDoubleLE(1, 396);
+  conditions.writeDoubleLE(0.5, 460);
+  payload.writeDoubleLE(0.00001, 4 + 1448);
+  const [details] = parseSymbolDetails(payload);
+  assert.deepEqual(details.margin, {
+    calcMode: 0, tickSize: 0.00001, tickValue: 9.8, contractSize: 100000, hedgedMargin: 888, initialMargin: 1000, maintenanceMargin: 0,
+    currencyBase: 'EUR', currencyMargin: 'EUR', isLargeLeg: true, rule: null, initialRates: [1, 1, 0, 0, 0, 0, 0, 0], maintenanceRates: [0, 0.5, 0, 0, 0, 0, 0, 0],
+  });
+  const group = override('Forex\\*');
+  group.raw.writeDoubleLE(2, 388);
+  group.raw.writeDoubleLE(50000, 524);
+  const metals = { path: 'Metals\\*', type: 3, currency: 'USD', tiers: [] };
+  const forexRule = { ...metals, path: 'Forex\\Majors\\*' };
+  const [overridden] = parseSymbolDetails(payload, { tradeOverrides: [group], marginRules: [metals] });
+  assert.equal(overridden.margin.initialRates[0], 2);
+  assert.equal(overridden.margin.hedgedMargin, 50000);
+  assert.equal(overridden.margin.rule, null);
+  assert.equal(parseSymbolDetails(payload, { tradeOverrides: [], marginRules: [metals, forexRule] })[0].margin.rule, forexRule);
+});
+
+test('account margin settings: margin mode, free margin mode, digits and the margin rules with their bands', () => {
+  const rule = (path: string, tiers: number) => {
+    const record = Buffer.alloc(300 + tiers * 32);
+    record.write(path, 0, 'utf16le');
+    record.writeUInt32LE(3, 256);
+    record.write('USD', 260, 'utf16le');
+    record.writeUInt32LE(tiers, 296);
+    for (let tier = 0; tier < tiers; tier++) [tier * 1000, (tier + 1) * 1000, tier + 1, tier + 2].forEach((value, field) => record.writeDoubleLE(value, 300 + tier * 32 + field * 8));
+    return record;
+  };
+  const head = Buffer.alloc(816);
+  head.writeUInt8(1);
+  head.write('USD', 25, 'utf16le');
+  head.writeUInt32LE(2, 89);
+  head.writeUInt32LE(0, 744);
+  head.writeUInt32LE(3, 748);
+  const tail = Buffer.alloc(16);
+  const count = Buffer.alloc(4);
+  count.writeUInt32LE(2);
+  const model = parseAccountModel(Buffer.concat([head, tail, count, rule('Metals\\*', 2), rule('Indices\\*', 0)]), 7);
+  assert.equal(model.marginMode, 'netting');
+  assert.equal(model.freeMarginMode, 'loss');
+  assert.equal(model.marginDigits, 2);
+  assert.deepEqual(model.marginRules, [
+    { path: 'Metals\\*', type: 3, currency: 'USD', tiers: [{ from: 0, to: 1000, orderRate: 1, positionRate: 2 }, { from: 1000, to: 2000, orderRate: 2, positionRate: 3 }] },
+    { path: 'Indices\\*', type: 3, currency: 'USD', tiers: [] },
+  ]);
+  count.writeUInt32LE(3);
+  assert.deepEqual(parseAccountModel(Buffer.concat([head, tail, count, rule('Metals\\*', 2)]), 7).marginRules, [unreadableMarginRule]);
+  head.writeUInt32LE(9, 744);
+  assert.equal(parseAccountModel(head, 7).marginMode, null);
 });

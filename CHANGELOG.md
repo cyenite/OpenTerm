@@ -8,6 +8,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Margin on MetaTrader 5 web sign-ins.** The Trades panel now shows Margin, Free margin and
+  Margin level for accounts signed in through the web connection, computed the way MetaQuotes' own
+  web terminal does it, since the server does not send them, including brokers' margin bands for
+  large positions. Checked against MetaQuotes' terminal on a demo account to the cent. Retail hedging
+  and netting accounts and forex, CFD and futures symbols are covered; anything else still shows
+  margin as unknown.
+
+### Fixed
+
+- **MetaQuotes-Demo sign-in works again.** MetaQuotes changed the login request its servers expect,
+  and OpenTerm's sign-in failed with "command 28 returned status 3", which looked like a wrong
+  password or an expired demo account. OpenTerm now sends the new request and falls back to the old
+  one for brokers that still expect it.
+
 ## [2.1.1] - 2026-12-04
 
 ### Fixed

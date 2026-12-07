@@ -745,3 +745,31 @@ test('quotes keep flowing while a slow broker read holds back the chart bar poll
   await history;
   await until(() => events.includes('bar'));
 });
+
+test('the account reports margin computed from the positions\' stored margin rates', async () => {
+  const { link } = fixture((client) => {
+    const position = Buffer.alloc(344);
+    position.writeBigInt64LE(51n, 0);
+    position.write('EURUSD', 24, 'utf16le');
+    position.writeDoubleLE(1.1, 92);
+    position.writeDoubleLE(1.1, 100);
+    position.writeBigUInt64LE(120000000n, 124);
+    position.writeDoubleLE(1.1, 148);
+    client.snapshotPayload = new BinaryWriter(352).u32(1).bytes(position).u32(0).finish();
+    const request = client.transport.request;
+    client.transport.request = async (command, payload) => {
+      const response = Buffer.from(await request(command, payload));
+      if (command === 3) response.writeUInt32LE(1, 748);
+      if (command === 18) for (const offset of [388, 396]) response.writeDoubleLE(1, 4 + 1536 + offset);
+      return response;
+    };
+  });
+  try {
+    await loggedIn(link);
+    await link.request('trade.snapshot', {});
+    const account = await link.request('account.info', {});
+    assert.equal(account?.margin, 660);
+    assert.equal(account?.marginFree, 9340);
+    assert.equal(account?.marginLevel, 1515.15);
+  } finally { link.disconnect(); }
+});
