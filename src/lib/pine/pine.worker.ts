@@ -4,6 +4,7 @@ import { readPineInputs } from './pine-inputs';
 import { BarClock, toStudyOutput, type PinePlot } from './pine-output';
 import { feedSymbol } from '../../../shared/feeds';
 import { chartTimeframeOf, pineSymbolOf } from './pine-script';
+import { dropNestedRequestSlices, pineCompatSource } from './pine-compat';
 
 // Runs Pine scripts with PineTS. PineTS turns a script into JavaScript and runs it with `new
 // Function`, which the page's CSP forbids; a worker loaded from the app's own files has no CSP.
@@ -28,6 +29,14 @@ type PineTsModule = typeof import('pinets');
 let pinets: Promise<PineTsModule> | null = null;
 
 const loadPineTs = () => (pinets ??= import('pinets'));
+
+// PineTS keeps the prepared script on the indicator, so its run uses the copies changed here.
+async function indicatorOf(module: PineTsModule, source: string, inputs?: PineRun['inputs']) {
+  const indicator = new module.Indicator(pineCompatSource(source), inputs);
+  await indicator.resolveImports(null);
+  dropNestedRequestSlices(indicator.prepare());
+  return indicator;
+}
 
 let barRequests = 0;
 
@@ -111,7 +120,7 @@ function declaredTitle(source: string): Omit<PineDeclaration, 'inputs'> {
 
 async function inspect(source: string): Promise<PineDeclaration> {
   const module = await loadPineTs();
-  const indicator = new module.Indicator(source);
+  const indicator = await indicatorOf(module, source);
   const inputs = readPineInputs(indicator.getInputsMeta());
   const bars = sampleBars();
   const run: PineRun = { bars, source, symbol: 'SAMPLE', timeframe: '60', intervalMs: 3_600_000, info: { tickSize: 0.01, description: 'Sample' }, inputs: {} };
@@ -130,7 +139,7 @@ async function inspect(source: string): Promise<PineDeclaration> {
 
 async function execute(run: PineRun) {
   const module = await loadPineTs();
-  const indicator = new module.Indicator(run.source, run.inputs);
+  const indicator = await indicatorOf(module, run.source, run.inputs);
   const context = await new module.PineTS(chartProvider(module, run), run.symbol, run.timeframe, run.bars.length).run(indicator);
   return toStudyOutput(context.plots as Record<string, PinePlot>, new BarClock(run.bars.map((bar) => bar.time), run.intervalMs));
 }
