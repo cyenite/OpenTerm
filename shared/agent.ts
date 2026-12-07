@@ -466,6 +466,14 @@ export const agentTools = [
     inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
   },
   {
+    name: 'playbook_note',
+    activity: 'Proposing a judgment item',
+    title: 'Playbook judgment',
+    tier: 'backtest',
+    description: 'Proposes a judgment item for the trader\'s playbook: a rule of thumb their written rules do not state, in one or two sentences, with the ids of the cases it rests on. It counts only once the trader approves it on the playbook card.',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' }, cases: { type: 'array', items: { type: 'string' } } }, required: ['text'], additionalProperties: false },
+  },
+  {
     name: 'exam_answer',
     activity: 'Answering the exam',
     title: 'Exam answers',

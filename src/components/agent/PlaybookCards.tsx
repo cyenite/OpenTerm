@@ -1,15 +1,21 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { formatChartTime } from '../../lib/agent/chart-tools-model';
 import { signedR } from '../../lib/agent/run-report-model';
 import { strategyStore } from '../../lib/agent/strategy';
 import { symbolDigits } from '../../lib/feed-symbols';
 import { agentStore } from '../../lib/agent/agent';
 import { runStore } from '../../lib/agent/run';
+import { addOwnJudgment, approveJudgment, distilStore, distilTokens, dropJudgment, rejectJudgment, rewordJudgment, startDistil } from '../../lib/playbook/distil';
 import { cancelExam, examStore, isExamRunning, proposeExam, startExam } from '../../lib/playbook/exam';
 import { examLines, MIN_ENTRIES } from '../../lib/playbook/exam-model';
-import { caseCounts, examModes, isBeside, rewardToRisk, sideLabel, type CaseCounts, type PlaybookCase, type TradingPlaybook } from '../../lib/playbook/model';
+import { MIN_DISTIL_ENTRIES } from '../../lib/playbook/judgment';
+import { caseCounts, caseSides, examModes, isBeside, judgmentStates, rewardToRisk, sideLabel, type CaseCounts, type CaseSide, type JudgmentItem, type PlaybookCase, type ReviewItem, type TradingPlaybook } from '../../lib/playbook/model';
 import { playbookOf, playbookStore } from '../../lib/playbook/store';
-import { forgetTaughtCase, isTeaching, sayTaughtCase, startTeaching, stopTeaching, teachStore } from '../../lib/playbook/teach';
+import type { PassedSetup } from '../../lib/playbook/passed';
+import { reviewTally } from '../../lib/playbook/review';
+import { addMissedEntry, agreeWithEntry, isShadowing, passOverEntry, refuseEntry, reviewStore } from '../../lib/playbook/shadow';
+import { dismissPassed, forgetTaughtCase, isTeaching, savePassed, sayTaughtCase, startTeaching, stopTeaching, teachStore } from '../../lib/playbook/teach';
+import { backtest } from '../../lib/backtest/runtime';
 import { useStore } from '../../lib/store';
 
 const SHOWN_CASES = 6;
@@ -71,7 +77,7 @@ function CaseRow({ item, playbookId }: CaseRowProps) {
     <li className="agent-case">
       <div className="agent-case-head">
         <b>{item.id}</b>
-        <span>{sideLabel(item.side)} {item.symbol} · {formatChartTime(item.time)}</span>
+        <span>{item.decision === 'skip' && 'Passed · '}{sideLabel(item.side)} {item.symbol} · {formatChartTime(item.time)}</span>
         {item.result !== null && <span className={`agent-card-tag${item.result >= 0 ? ' is-up' : ' is-down'}`}>{signedR(item.result)}</span>}
       </div>
       {levels && <p className="agent-card-note">{levels}</p>}
@@ -79,7 +85,7 @@ function CaseRow({ item, playbookId }: CaseRowProps) {
         <p className="agent-case-said">{item.said}</p>
       ) : (
         <form onSubmit={(event) => { event.preventDefault(); save(); }}>
-          <label className="agent-card-cap" htmlFor={fieldId}>What made this the entry?</label>
+          <label className="agent-card-cap" htmlFor={fieldId}>{item.decision === 'take' ? 'What made this the entry?' : 'Why did you pass?'}</label>
           <textarea id={fieldId} value={draft} rows={2} placeholder="In your own words; one line is enough" onChange={(event) => setDraft(event.target.value)} />
           <div className="agent-card-actions">
             <button type="submit" className="is-primary" disabled={!draft.trim()}>Save</button>
@@ -94,6 +100,187 @@ function CaseRow({ item, playbookId }: CaseRowProps) {
         </div>
       )}
     </li>
+  );
+}
+
+interface PassedRowProps {
+  setup: PassedSetup;
+}
+
+// A setup the card's conditions found and the trader placed no order on.
+function PassedRow({ setup }: PassedRowProps) {
+  const [said, setSaid] = useState('');
+  const fieldId = `passed-${setup.id}`;
+  return (
+    <li className="agent-case is-proposed">
+      <div className="agent-case-head"><span>{sideLabel(setup.side)} {setup.symbol} · {formatChartTime(setup.time)}</span></div>
+      <p className="agent-card-note">Your rules' condition was met here and you placed no order.</p>
+      <form onSubmit={(event) => { event.preventDefault(); savePassed(setup.id, said); }}>
+        <label className="agent-card-cap" htmlFor={fieldId}>Why did you pass?</label>
+        <textarea id={fieldId} value={said} rows={2} placeholder="In your own words; you can leave it empty" onChange={(event) => setSaid(event.target.value)} />
+        <div className="agent-card-actions">
+          <button type="submit" className="is-primary">Save as a skip</button>
+          <button type="button" title="The condition fired, but this is not a setup you trade" onClick={() => dismissPassed(setup.id)}>Not a setup</button>
+          <button type="button" title="You were not at the chart for this one" onClick={() => dismissPassed(setup.id)}>Was not watching</button>
+        </div>
+      </form>
+    </li>
+  );
+}
+
+interface ReviewRowProps {
+  item: ReviewItem;
+  playbookId: string;
+}
+
+// An entry the agent took in a run from this playbook, for the trader to rule on.
+function ReviewRow({ item, playbookId }: ReviewRowProps) {
+  const [said, setSaid] = useState('');
+  const { draft } = item;
+  const digits = symbolDigits(draft.symbol);
+  const planned = draft.levels && rewardToRisk(draft.side, draft.levels);
+  const level = (label: string, value: number | null) => (value === null ? null : `${label} ${value.toFixed(digits)}`);
+  const levels = draft.levels && [level('Entry', draft.levels.entry), level('Stop', draft.levels.stop), level('Target', draft.levels.target), planned ? `${planned.toFixed(1)}R planned` : null].filter(Boolean).join(' · ');
+  const fieldId = `review-${playbookId}-${item.id}`;
+  return (
+    <li className="agent-case is-proposed">
+      <div className="agent-case-head"><span>The agent went {sideLabel(draft.side).toLowerCase()} {draft.symbol} · {formatChartTime(draft.time)}</span></div>
+      {levels && <p className="agent-card-note">{levels}</p>}
+      <label className="agent-card-cap" htmlFor={fieldId}>Would you have taken it? Say why if you like</label>
+      <textarea id={fieldId} value={said} rows={2} placeholder="In your own words; you can leave it empty" onChange={(event) => setSaid(event.target.value)} />
+      <div className="agent-card-actions">
+        <button type="button" className="is-primary" onClick={() => agreeWithEntry(playbookId, item.id, said)}>I would take it</button>
+        <button type="button" onClick={() => refuseEntry(playbookId, item.id, said)}>I would not</button>
+        <button type="button" title="Leave this one out: it teaches nothing either way" onClick={() => passOverEntry(playbookId, item.id)}>No opinion</button>
+      </div>
+    </li>
+  );
+}
+
+interface ReviewBlockProps {
+  playbook: TradingPlaybook;
+  conversationId: string;
+}
+
+// Shadow and correct: the agent's entries waiting for a verdict, an entry it missed, and the tally.
+function ReviewBlock({ playbook, conversationId }: ReviewBlockProps) {
+  const [when, setWhen] = useState('');
+  const [said, setSaid] = useState('');
+  const [side, setSide] = useState<CaseSide>('long');
+  const error = useStore(reviewStore, (state) => (state.playbookId === playbook.id ? state.error : null));
+  const isRunOpen = useStore(backtest, () => isShadowing(conversationId));
+  const tally = reviewTally(playbook.cases);
+  const ruled = tally.agreed + tally.rejected;
+  if (!playbook.review.length && !ruled && !tally.missed && !isRunOpen) return null;
+  const fieldId = `missed-${playbook.id}`;
+  const add = async () => {
+    if (await addMissedEntry(playbook.id, side, when, said)) {
+      setWhen('');
+      setSaid('');
+    }
+  };
+  return (
+    <div className="agent-card-check">
+      <div className="agent-card-check-head">
+        <span className="agent-card-cap">The agent's entries</span>
+        {playbook.review.length > 0 && <span className="agent-card-tag is-warn">{playbook.review.length} to review</span>}
+      </div>
+      {(ruled > 0 || tally.missed > 0) && <p>You agreed with {tally.agreed} of {ruled} of its entries; it missed {tally.missed} of yours.</p>}
+      {playbook.review.length > 0 && <ol className="agent-card-rules">{playbook.review.map((item) => <ReviewRow key={item.id} item={item} playbookId={playbook.id} />)}</ol>}
+      {isRunOpen && (
+        <form onSubmit={(event) => { event.preventDefault(); void add(); }}>
+          <label className="agent-card-cap" htmlFor={fieldId}>An entry of yours it missed</label>
+          <div className="agent-card-actions">
+            <select aria-label="Side" value={side} onChange={(event) => setSide(event.target.value as CaseSide)}>{caseSides.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select>
+            <input id={fieldId} type="text" value={when} placeholder="2025-04-17 18:15" aria-describedby={`${fieldId}-hint`} onChange={(event) => setWhen(event.target.value)} />
+          </div>
+          <p id={`${fieldId}-hint`} className="agent-card-note">The time on the chart of the bar you would have entered on.</p>
+          <textarea aria-label="Why you would have entered" value={said} rows={2} placeholder="Why; you can leave it empty" onChange={(event) => setSaid(event.target.value)} />
+          <div className="agent-card-actions"><button type="submit" disabled={!when.trim()}>Add my entry</button></div>
+        </form>
+      )}
+      {error && <p className="agent-card-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+interface JudgmentRowProps {
+  item: JudgmentItem;
+  playbookId: string;
+}
+
+function JudgmentRow({ item, playbookId }: JudgmentRowProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const isProposed = item.state === 'proposed';
+  const fieldId = `judgment-${playbookId}-${item.id}`;
+  const save = () => {
+    if (draft?.trim()) rewordJudgment(playbookId, item.id, draft);
+    setDraft(null);
+  };
+  return (
+    <li className={`agent-case${isProposed ? ' is-proposed' : ''}`}>
+      {draft === null ? (
+        <>
+          <p className="agent-case-said"><b>{item.id}</b> {item.text}</p>
+          <p className="agent-card-note">{isProposed ? 'Proposed by the agent' : item.author === 'agent' ? (item.isEdited ? 'From the agent, reworded by you' : 'From the agent, approved by you') : 'Yours'}{item.caseIds.length > 0 && ` · rests on ${item.caseIds.join(', ')}`}</p>
+          <div className="agent-card-actions">
+            {isProposed && <button type="button" className="is-primary" onClick={() => approveJudgment(playbookId, item.id)}>Approve</button>}
+            <button type="button" className="agent-card-edit" onClick={() => setDraft(item.text)}>Edit</button>
+            {isProposed
+              ? <button type="button" className="agent-card-edit" onClick={() => rejectJudgment(playbookId, item.id)}>Reject</button>
+              : <button type="button" className="agent-card-edit" aria-label={`Remove judgment item ${item.id}`} onClick={() => dropJudgment(playbookId, item.id)}>Remove</button>}
+          </div>
+        </>
+      ) : (
+        <form onSubmit={(event) => { event.preventDefault(); save(); }}>
+          <label className="agent-card-cap" htmlFor={fieldId}>{item.id} in your words</label>
+          <textarea id={fieldId} value={draft} rows={3} autoFocus onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setDraft(null); }} />
+          <div className="agent-card-actions">
+            <button type="submit" className="is-primary" disabled={!draft.trim()}>{isProposed ? 'Save and approve' : 'Save'}</button>
+            <button type="button" onClick={() => setDraft(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
+
+interface JudgmentBlockProps {
+  playbook: TradingPlaybook;
+}
+
+// The playbook's judgment: what waits on the trader first, then what they hold; their own to add,
+// and Distil to have the agent propose from the cases.
+function JudgmentBlock({ playbook }: JudgmentBlockProps) {
+  const [own, setOwn] = useState('');
+  const error = useStore(distilStore, (state) => (state.playbookId === playbook.id ? state.error : null));
+  const isAgentBusy = useStore(agentStore, (state) => !!state.conversation?.isRunning);
+  const isRunGoing = useStore(runStore, (state) => state.state !== 'off' && state.state !== 'finished');
+  const isExamGoing = useStore(examStore, isExamRunning);
+  const tokens = useMemo(() => distilTokens(playbook), [playbook]);
+  const shown = judgmentStates.filter((state) => state.key !== 'rejected').flatMap((state) => playbook.judgment.filter((item) => item.state === state.key));
+  const fieldId = `judgment-own-${playbook.id}`;
+  const add = () => {
+    addOwnJudgment(playbook.id, own);
+    setOwn('');
+  };
+  return (
+    <div className="agent-card-check">
+      <div className="agent-card-check-head"><span className="agent-card-cap">Judgment</span></div>
+      <p className="agent-card-note">Rules of thumb your written rules do not state. The agent decides by the ones you hold.</p>
+      {shown.length > 0 && <ol className="agent-card-rules">{shown.map((item) => <JudgmentRow key={item.id} item={item} playbookId={playbook.id} />)}</ol>}
+      <form onSubmit={(event) => { event.preventDefault(); add(); }}>
+        <label className="agent-card-cap" htmlFor={fieldId}>Add one in your own words</label>
+        <textarea id={fieldId} value={own} rows={2} placeholder="For example: I wait for a 15m close back inside the range before I enter" onChange={(event) => setOwn(event.target.value)} />
+        <div className="agent-card-actions">
+          <button type="submit" disabled={!own.trim()}>Add</button>
+          <button type="button" disabled={tokens === null || isAgentBusy || isRunGoing || isExamGoing} title="The agent reads your cases and proposes items for you to approve, edit or reject" onClick={() => void startDistil(playbook.id)}>
+            {tokens === null ? `Distil needs ${MIN_DISTIL_ENTRIES} entries` : `Distil from my cases · about ${Math.max(1, Math.round(tokens / 1000))}k tokens`}
+          </button>
+        </div>
+      </form>
+      {error && <p className="agent-card-error" role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -159,6 +346,8 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
   const saveError = useStore(playbookStore, (state) => state.error);
   const teachError = useStore(teachStore, (state) => state.error);
   const isLive = useStore(teachStore, (state) => isTeaching(state, playbook?.id));
+  const passed = useStore(teachStore, (state) => state.passed);
+  const detectors = useStore(teachStore, (state) => state.detectors);
   const [isAllShown, setAllShown] = useState(false);
   if (!playbook) return null;
   const newest = playbook.cases.filter((item) => !isBeside(item)).reverse();
@@ -172,6 +361,8 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
       </header>
       <p className="agent-card-source">{playbook.cases.length ? countsLine(caseCounts(playbook.cases)) : 'No cases yet'}</p>
       {isLive && <p className="agent-card-note">Trade the replay as you would. Each order you place is saved here as a case, with the chart as it read at that bar and your drawings.</p>}
+      {isLive && detectors === 0 && <p className="agent-card-note">Setups you pass on are not being caught: the card has no tested condition for this market. Ask the agent to test the rules (its honesty check), then start teaching again.</p>}
+      {isLive && passed.length > 0 && <ol className="agent-card-rules">{passed.map((setup) => <PassedRow key={setup.id} setup={setup} />)}</ol>}
       {shown.length > 0 && <ol className="agent-card-rules">{shown.map((item) => <CaseRow key={item.id} item={item} playbookId={playbook.id} />)}</ol>}
       {(newest.length > SHOWN_CASES || isLive) && (
         <div className="agent-card-actions">
@@ -179,6 +370,8 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
           {isLive && <button type="button" onClick={stopTeaching}>Stop teaching</button>}
         </div>
       )}
+      <ReviewBlock playbook={playbook} conversationId={conversationId} />
+      <JudgmentBlock playbook={playbook} />
       <ExamBlock playbook={playbook} />
       {error && <p className="agent-card-error" role="alert">{error}</p>}
     </section>

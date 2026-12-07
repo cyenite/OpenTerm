@@ -8,11 +8,14 @@ import { activeBacktest, backtest } from '../backtest/runtime';
 import { chartInstance } from '../chart-instances';
 import type { ChartTimeframe } from '../mt5-timeframes';
 import { Store } from '../store';
+import { checkWatches, onWatchFired, removeWatch, setWatch } from '../watch/run-watches';
+import type { Fired } from '../watch/watch-engine';
 import { activeChart, openChart, workspace, type ChartConfig } from '../workspace';
 import {
   addCase, bookTickets, closedResults, freshEntries, newPlaybook, removeCase, sayCase, settleCases, withCard, type CaseMark, type FreshEntry, type TradingPlaybook,
 } from './model';
 import { readTimeframes, sessionChart, timeframeInterval } from './reading';
+import { COOLDOWN_BARS, detectorsOf, isRepeatFiring, PASS_WINDOW_BARS, settlePassed, type Detector, type PassedSetup } from './passed';
 import { playbookById, playbookOf, playbooksReady, playbookStore, putPlaybook } from './store';
 
 // Teaching on replay: the trader trades a backtest by hand, and each order they place is saved as a
@@ -22,7 +25,11 @@ export interface TeachState {
   readonly sessionId: string | null;
   readonly playbookId: string | null;
   readonly error: string | null;
+  // How many of the card's conditions are being watched for setups the trader passes on.
+  readonly detectors: number;
   readonly timeframes: readonly ChartTimeframe[];
+  // Setups that fired with no order near them, waiting for the trader to say why.
+  readonly passed: readonly PassedSetup[];
 }
 
 type Saved = Pick<TeachState, 'sessionId' | 'playbookId' | 'timeframes'>;
@@ -42,7 +49,7 @@ function saved(): Saved {
   }
 }
 
-export const teachStore = new Store<TeachState>({ ...(typeof localStorage === 'undefined' ? idle : saved()), error: null });
+export const teachStore = new Store<TeachState>({ ...(typeof localStorage === 'undefined' ? idle : saved()), error: null, detectors: 0, passed: [] });
 
 function keep(next: Saved): void {
   teachStore.set({ ...next, error: null });
@@ -69,6 +76,21 @@ interface AfterBar {
 }
 
 let afters: AfterBar[] = [];
+
+// The card's conditions as watches of this session, by watch id; they end with the backtest.
+let detectorIds = new Map<string, Detector>();
+let lastFired = new Map<Detector['side'], number>();
+let waiting: PassedSetup[] = [];
+let passedCount = 0;
+let lastClock: number | null = null;
+
+function forgetDetectors(): void {
+  detectorIds.forEach((_detector, id) => removeWatch(id));
+  detectorIds = new Map();
+  lastFired = new Map();
+  waiting = [];
+  lastClock = null;
+}
 
 function marksOn(chart: ChartConfig): CaseMark[] {
   const drawings = chartInstance(chart.id)?.drawings() ?? chart.drawings;
@@ -110,6 +132,38 @@ async function capture(playbookId: string, timeframes: readonly ChartTimeframe[]
   }
 }
 
+const report = (error: Error) => teachStore.set({ error: `A case could not be saved: ${error.message}` });
+
+// A setup has fired: the charts are read as they stood at that bar, and it waits to see if an order follows.
+async function holdFiring(detector: Detector, time: number, timeframes: readonly ChartTimeframe[]): Promise<void> {
+  const symbol = activeBacktest(backtest.get())?.symbol;
+  const chart = symbol ? sessionChart(symbol) : undefined;
+  if (!chart) return;
+  const readings = await readTimeframes(chart, timeframes, time);
+  waiting = [...waiting, { id: `P${++passedCount}`, when: detector.when, symbol: chart.symbol, time, side: detector.side, marks: marksOn(chart), readings }];
+}
+
+function hearFirings(fired: readonly Fired[]): void {
+  const { sessionId, playbookId, timeframes } = teachStore.get();
+  if (!sessionId || !playbookId || !timeframes.length) return;
+  const cooldown = COOLDOWN_BARS * timeframeInterval(timeframes[0]);
+  for (const firing of fired) {
+    const detector = detectorIds.get(firing.watch.id);
+    if (!detector || isRepeatFiring(lastFired.get(detector.side), firing.time, cooldown)) continue;
+    lastFired.set(detector.side, firing.time);
+    queue = queue.then(() => holdFiring(detector, firing.time, timeframes)).catch(report);
+  }
+}
+
+// Firings whose window is over with no order near them become questions on the card.
+function settleFirings(playbookId: string, clock: number, timeframes: readonly ChartTimeframe[]): void {
+  if (!waiting.length || !timeframes.length) return;
+  const orders = playbookById(playbookStore.get(), playbookId)?.cases.filter((item) => item.decision === 'take').map((item) => item.time) ?? [];
+  const settled = settlePassed(waiting, clock, orders, PASS_WINDOW_BARS * timeframeInterval(timeframes[0]));
+  waiting = settled.waiting;
+  if (settled.passed.length) teachStore.set({ passed: [...teachStore.get().passed, ...settled.passed] });
+}
+
 // The backtest store changes on every replay step, so nothing here runs unless the book itself did.
 function follow(): void {
   const { sessionId, playbookId, timeframes } = teachStore.get();
@@ -128,7 +182,6 @@ function follow(): void {
   }
   const fresh = freshEntries(seen, session.book);
   fresh.forEach((entry) => seen.add(entry.ticket));
-  const report = (error: Error) => teachStore.set({ error: `A case could not be saved: ${error.message}` });
   if (fresh.length) queue = queue.then(() => capture(playbookId, timeframes, fresh)).catch(report);
   const clock = session.book.time ?? 0;
   const due = afters.filter((item) => item.time <= clock);
@@ -137,6 +190,10 @@ function follow(): void {
     // A trade already stopped or at its target by then left no bar to enter on.
     const open = new Set([...session.book.orders, ...session.book.positions].map((item) => item.ticket));
     for (const item of due.filter((candidate) => open.has(candidate.entry.ticket))) queue = queue.then(() => saveBeside(playbookId, timeframes, item.entry, item.takeId, item.time)).catch(report);
+  }
+  if (detectorIds.size && clock !== lastClock) {
+    lastClock = clock;
+    queue = queue.then(() => checkWatches(session.book)).then(() => settleFirings(playbookId, clock, timeframes)).catch(report);
   }
   if (session.book.trades === lastTrades) return;
   lastTrades = session.book.trades;
@@ -149,6 +206,7 @@ function follow(): void {
 
 if (typeof localStorage !== 'undefined') {
   backtest.subscribe(follow);
+  onWatchFired(hearFirings);
   void playbooksReady.then(follow);
 }
 
@@ -181,6 +239,13 @@ export async function startTeaching(): Promise<void> {
     lastBook = session.book;
     afters = [];
     keep({ sessionId: session.id, playbookId: playbook.id, timeframes: [setup.focus, ...setup.context] });
+    forgetDetectors();
+    for (const detector of detectorsOf(strategyStore.get().check?.spec ?? null, setup.symbol)) {
+      // A condition the watch engine cannot run on this market is left out; the card says how many run.
+      const watch = await setWatch({ name: `Setup on, ${detector.side}`, when: detector.when, note: 'Teaching: the app asks the trader about setups they pass on.', on: detector.on, isRepeating: true }).catch(() => null);
+      if (watch) detectorIds.set(watch.id, detector);
+    }
+    teachStore.set({ passed: [], detectors: detectorIds.size });
     setStrategyProgress(null);
   } catch (error) {
     setStrategyProgress(null, (error as Error).message);
@@ -190,7 +255,9 @@ export async function startTeaching(): Promise<void> {
 // The replay stays as it is; only the saving of cases ends.
 export function stopTeaching(): void {
   afters = [];
+  forgetDetectors();
   keep(idle);
+  teachStore.set({ passed: [], detectors: 0 });
 }
 
 function change(playbookId: string, apply: (playbook: TradingPlaybook) => TradingPlaybook): void {
@@ -204,4 +271,21 @@ export function sayTaughtCase(playbookId: string, caseId: string, said: string):
 
 export function forgetTaughtCase(playbookId: string, caseId: string): void {
   change(playbookId, (playbook) => removeCase(playbook, caseId, Date.now()));
+}
+
+// The trader passed on it: a skip of their own, with their reason if they gave one.
+export function savePassed(id: string, said: string): void {
+  const { playbookId, passed } = teachStore.get();
+  const setup = passed.find((candidate) => candidate.id === id);
+  const playbook = playbookById(playbookStore.get(), playbookId);
+  if (!setup || !playbook) return;
+  const now = Date.now();
+  const saved = addCase(playbook, { symbol: setup.symbol, side: setup.side, source: 'taught', decision: 'skip', time: setup.time, ticket: null, levels: null, pairedWith: null, marks: setup.marks, readings: setup.readings }, now);
+  putPlaybook(said.trim() ? sayCase(saved, saved.cases[saved.cases.length - 1].id, said, now) : saved);
+  teachStore.set({ passed: passed.filter((candidate) => candidate.id !== id) });
+}
+
+// Not a setup for them, or they were not watching: nothing is learned from it.
+export function dismissPassed(id: string): void {
+  teachStore.set({ passed: teachStore.get().passed.filter((candidate) => candidate.id !== id) });
 }

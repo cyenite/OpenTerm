@@ -246,12 +246,22 @@ function tradingDay(current: Running, chartTime: number): number {
 // What woke the AI between `before` (the book when it last looked) and now: watches that fired, a
 // trade that opened (a closed one is told at the next wake instead), nothing left to watch, and with
 // `isDaily` a new trading day. Watches that lapsed meanwhile ride along with the next wake.
+// Whoever checks, a firing is told to everyone listening: teaching hears of a setup whether it was its
+// own check or the transport's Next Wake that found it.
+const firedListeners = new Set<(fired: readonly Fired[]) => void>();
+
+export function onWatchFired(listener: (fired: readonly Fired[]) => void): () => void {
+  firedListeners.add(listener);
+  return () => firedListeners.delete(listener);
+}
+
 export async function checkWatches(before: VenueBook, options: { isDaily?: boolean } = {}): Promise<Wake> {
   const current = venue() ? await runningNow() : null;
   const clock = current?.venue.clock() ?? null;
   const book = current?.venue.book() ?? null;
   if (!current || clock === null || !book) return { fired: [], expired: [], events: [] };
   const { fired, expired } = current.engine.check(clock);
+  if (fired.length) firedListeners.forEach((listener) => listener(fired));
   const events: string[] = [];
   const opened = book.positions.filter((position) => !before.positions.some((known) => known.ticket === position.ticket));
   if (opened.length) events.push(`A trade opened: ${opened.map((position) => `#${position.ticket} ${position.side} ${position.volume} at ${position.priceOpen}`).join('; ')}.`);

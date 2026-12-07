@@ -26,6 +26,18 @@ export const caseSources = [
   { key: 'beside', label: 'A bar beside an entry' },
 ] as const;
 
+// Declaration order is the order the card lists them in: what waits on the trader comes first.
+export const judgmentStates = [
+  { key: 'proposed', label: 'Proposed' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'rejected', label: 'Rejected' },
+] as const;
+
+export const judgmentAuthors = [
+  { key: 'trader', label: 'Yours' },
+  { key: 'agent', label: 'Proposed by the agent' },
+] as const;
+
 // Declaration order is the order the exam card lists them in.
 export const examModes = [
   { key: 'recalled', label: 'Nearest cases' },
@@ -36,6 +48,8 @@ export type CaseSide = (typeof caseSides)[number]['key'];
 export type CaseSource = (typeof caseSources)[number]['key'];
 export type CaseDecision = (typeof caseDecisions)[number]['key'];
 export type ExamMode = (typeof examModes)[number]['key'];
+export type JudgmentState = (typeof judgmentStates)[number]['key'];
+export type JudgmentAuthor = (typeof judgmentAuthors)[number]['key'];
 
 export class PlaybookError extends Error {}
 
@@ -97,6 +111,24 @@ export interface PlaybookCase {
 
 export type CaseDraft = Omit<PlaybookCase, 'id' | 'result' | 'said'>;
 
+// A rule of thumb the rules do not state: the trader's own, or the agent's reading of their cases
+// that the trader has approved. Only approved items reach the agent.
+export interface JudgmentItem {
+  readonly id: string;
+  readonly text: string;
+  readonly state: JudgmentState;
+  readonly author: JudgmentAuthor;
+  readonly isEdited: boolean;
+  readonly caseIds: readonly string[];
+}
+
+// An entry the agent took in a run from this playbook, waiting for the trader to say whether they
+// would have taken it.
+export interface ReviewItem {
+  readonly id: string;
+  readonly draft: CaseDraft;
+}
+
 // One exam of the playbook: the agent deciding held-out moments from the cases before them.
 export interface ExamResult {
   readonly at: number;
@@ -124,6 +156,8 @@ export interface TradingPlaybook {
   readonly card: StrategyCard;
   readonly cases: readonly PlaybookCase[];
   readonly exams: readonly ExamResult[];
+  readonly review: readonly ReviewItem[];
+  readonly judgment: readonly JudgmentItem[];
 }
 
 export interface CaseCounts {
@@ -157,7 +191,7 @@ export const sourceLabel = (source: CaseSource) => caseSources.find((candidate) 
 export const decisionLabel = (decision: CaseDecision) => caseDecisions.find((candidate) => candidate.key === decision)!.label;
 
 export function newPlaybook(id: string, card: StrategyCard, conversationId: string | null, now: number): TradingPlaybook {
-  return { id, name: card.name, conversationId, createdAt: now, updatedAt: now, card, cases: [], exams: [] };
+  return { id, name: card.name, conversationId, createdAt: now, updatedAt: now, card, cases: [], exams: [], review: [], judgment: [] };
 }
 
 export function addCase(playbook: TradingPlaybook, draft: CaseDraft, now: number): TradingPlaybook {
@@ -268,5 +302,7 @@ export function restorePlaybook(value: unknown): TradingPlaybook | null {
     card: value.card as unknown as StrategyCard,
     cases: value.cases.filter((item): item is PlaybookCase => isRecord(item) && typeof item.id === 'string' && typeof item.time === 'number').map((item) => ({ ...item, pairedWith: item.pairedWith ?? null })),
     exams: Array.isArray(value.exams) ? value.exams.filter((item): item is ExamResult => isRecord(item) && typeof item.at === 'number') : [],
+    review: Array.isArray(value.review) ? value.review.filter((item): item is ReviewItem => isRecord(item) && typeof item.id === 'string' && isRecord(item.draft)) : [],
+    judgment: Array.isArray(value.judgment) ? value.judgment.filter((item): item is JudgmentItem => isRecord(item) && typeof item.id === 'string' && typeof item.text === 'string') : [],
   };
 }

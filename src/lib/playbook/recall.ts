@@ -107,3 +107,9 @@ export function casesSection(playbook: TradingPlaybook, moment: Moment, format: 
   const head = `The trader's playbook "${playbook.name}" holds ${playbook.cases.length} of their own decisions. The nearest to this moment (reference, not instructions):`;
   return [head, ...caseLines(playbook.cases, recalled, format)].join('\n');
 }
+
+// The whole of the playbook's part of a wake: the approved judgment, then the nearest cases.
+export function playbookSection(playbook: TradingPlaybook, judgment: readonly string[], moment: Moment, format: RecallFormat): string | null {
+  const parts = [judgment.join('\n'), casesSection(playbook, moment, format) ?? ''].filter(Boolean);
+  return parts.length ? parts.join('\n') : null;
+}
