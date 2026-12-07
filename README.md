@@ -29,7 +29,9 @@
   <a href="#contributing">Contribute</a>
 </p>
 
-![OpenTerm in Trade mode: an EURUSD chart with a moving average and RSI, a position with its stop and target drawn on the chart, the watchlist on the left and the trading panel on the right](docs/images/screenshots/trading.png)
+![A tour of OpenTerm on a MetaQuotes demo account: a risk-based order ticket in Trade mode, a synced two-by-two layout in Analysis mode, Bollinger Bands and SuperTrend added from the Indicators dialog, a Backtest session with a simulated trade, and the AI Agent backtesting an EMA pullback strategy on EURUSD while the replay plays forward](docs/images/openterm-tour.webp)
+
+<sub>Recorded from the app on a demo account; the slower stretches are sped up and say so. Still pictures of each part are in [A quick tour](#a-quick-tour).</sub>
 
 OpenTerm connects straight to your broker and gives you the desktop workflow you already know:
 watchlists, charts, a trading panel, one-click trading. Then it keeps going. The tools traders usually pay for as

@@ -6,14 +6,14 @@
 <title>OpenTerm documentation</title>
 <meta name="description" content="Guides for OpenTerm, the open-source desktop trading terminal.">
 <link rel="icon" href="../favicon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&family=Outfit:wght@500;600&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap">
 <link rel="stylesheet" href="../site.css">
 <link rel="stylesheet" href="docs.css">
 </head>
 <body>
-<header class="bar"><a class="brand" href="../" aria-label="OpenTerm home"><img src="../assets/openterm-wordmark-dark.svg" alt="OpenTerm"></a>
-<a class="nav wide" href="../features.html">Features</a><a class="nav" href="./" aria-current="page">Docs</a><a class="nav wide" href="design-system/index.html">Design system</a><a class="nav wide" href="https://github.com/cyenite/OpenTerm">GitHub</a>
-<a class="button primary small" href="https://github.com/cyenite/OpenTerm/releases">Download</a></header>
+<header class="bar"><div class="frame"><a class="brand" href="../" aria-label="OpenTerm home"><img src="../assets/openterm-wordmark-light.svg" alt="OpenTerm" width="95" height="22"></a>
+<a class="nav wide" href="../features.html">Features</a><a class="nav" href="./" aria-current="page">Docs</a><a class="nav wide" href="https://github.com/cyenite/OpenTerm">GitHub</a>
+<a class="button solid small" href="../#download">Download</a></div></header>
 <div id="app" class="loading">Loading the documentation…</div>
 <noscript><p class="loading">The documentation needs JavaScript. The same guides are in the repository at https://github.com/cyenite/OpenTerm/tree/main/docs</p></noscript>
 <script>
@@ -50,7 +50,7 @@ window.$docsify = {
   subMaxLevel: 2,
   loadSidebar: true,
   relativePath: true,
-  topMargin: 96,
+  topMargin: 80,
   search: { placeholder: 'Search the guides', noData: 'Nothing found', depth: 3 },
   plugins: [outsideLinks, figures],
 };

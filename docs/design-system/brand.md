@@ -43,7 +43,7 @@ The brand colours do not follow the person's accent setting. A trader who picks 
 | `src/assets/brand/openterm-wordmark.svg` | The wordmark for use in the app. The letters are `currentColor`. |
 | `docs/images/brand/openterm-wordmark-dark.svg`, `-light.svg` | The wordmark with fixed colours, for the README and the site. |
 | `docs/images/brand/openterm-mark.svg` | The mark with a neutral T that reads on dark and light grounds. |
-| `docs/images/brand/social-preview.svg`, `docs/images/social-preview.png` | The 1280 by 640 card for link previews. |
+| `docs/images/brand/social-preview.html`, `docs/images/social-preview.png` | The 1280 by 640 card for link previews: the tagline on the site's light ground over the Trade mode screenshot. Render the PNG from the HTML with headless Chrome at 1280 by 640, scale 1, with network access for its font (Instrument Sans, as on the site). Upload the PNG in the repository's Settings, Social preview; GitHub has no API for it. |
 
 ## Rules
 
