@@ -1,15 +1,17 @@
-import type { TradingViewScriptListing } from '../../../shared/tradingview';
 import { Store } from '../store';
 import { tradingViewScriptList, tradingViewScriptSource } from '../tradingview';
+import { listScripts } from './pine-feeds';
 import { findTradingViewScript, importPineScript, showPineScripts } from './pine-scripts';
 
-// Imports TradingView's popular open-source indicators in list order. It carries on with the
-// dialog closed. The main process spaces the requests a second apart, so a thousand scripts take
-// about twenty minutes. A script already imported at the same version costs no request, and nor
-// does one that failed its checks at that version before (unless asked to try again), so a second
-// run resumes a cancelled one cheaply.
+// Imports TradingView's popular open-source indicators in list order, past the Popular list's
+// thousand through the lists `listScripts` walks. It carries on with the dialog closed. The main
+// process spaces the requests a second apart, so a thousand scripts take about twenty minutes. A
+// script already imported at the same version costs no request, and nor does one that failed its
+// checks at that version before (unless asked to try again), so a second run resumes a cancelled
+// one cheaply.
 
-export const popularCounts = [50, 100, 250, 500, 1000] as const;
+// Infinity takes every script TradingView lists.
+export const popularCounts = [50, 100, 250, 500, 1000, 2500, 5000, 10_000, Number.POSITIVE_INFINITY] as const;
 
 export interface SkippedScript {
   url: string;
@@ -19,7 +21,7 @@ export interface SkippedScript {
 
 export interface PopularImport {
   phase: 'listing' | 'importing' | 'done' | 'cancelled' | 'failed';
-  // Scripts wanted, scripts found in the list, and scripts dealt with so far.
+  // Scripts wanted (Infinity for all), scripts found in the lists, and scripts dealt with so far.
   count: number;
   listed: number;
   done: number;
@@ -33,8 +35,6 @@ export interface PopularImport {
 }
 
 export const popularImport = new Store<{ progress: PopularImport | null }>({ progress: null });
-
-const PER_PAGE = 24;
 
 // Scripts read and checked at once while the next source downloads.
 const PARALLEL_CHECKS = 3;
@@ -102,17 +102,6 @@ async function patiently<T>(work: () => Promise<T>, signal: AbortSignal): Promis
   }
 }
 
-async function list(count: number, signal: AbortSignal): Promise<TradingViewScriptListing[]> {
-  const found = new Map<string, TradingViewScriptListing>();
-  for (let page = 1; page <= Math.ceil(count / PER_PAGE) && found.size < count; page++) {
-    const result = await patiently(() => tradingViewScriptList(page), signal);
-    for (const script of result.scripts) if (!found.has(script.scriptId)) found.set(script.scriptId, script);
-    update({ listed: Math.min(found.size, count) });
-    if (!result.hasMore) break;
-  }
-  return [...found.values()].slice(0, count);
-}
-
 export async function importPopularScripts(count: number, isRetryingSkipped = false): Promise<void> {
   if (isRunning()) return;
   const skips = loadSkips();
@@ -125,7 +114,7 @@ export async function importPopularScripts(count: number, isRetryingSkipped = fa
   const checks = new Set<Promise<void>>();
   const finish = () => update({ done, added, updated, unchanged, skipped: [...skipped] });
   try {
-    const scripts = await list(count, signal);
+    const scripts = await listScripts(count, (feed, page) => patiently(() => tradingViewScriptList(feed, page), signal), (listed) => update({ listed }));
     update({ phase: 'importing', listed: scripts.length });
     for (const listing of scripts) {
       signal.throwIfAborted();

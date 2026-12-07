@@ -1,4 +1,4 @@
-import type { TradingViewAccount, TradingViewChanges, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingTemplate, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptPage, TradingViewStreamStatus, TradingViewSymbol, TradingViewWatchedLayout } from './tradingview';
+import type { TradingViewAccount, TradingViewChanges, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingTemplate, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptFeed, TradingViewScriptPage, TradingViewStreamStatus, TradingViewSymbol, TradingViewWatchedLayout } from './tradingview';
 import type { ArchiveDownload, ArchiveLive, ArchiveProbe, ArchiveRows, ArchiveStatus, ArchiveTimeframe } from './bar-archive';
 import type { FeedQuote, FeedSymbol } from './feeds';
 import type { Valuation } from './valuation';
@@ -436,7 +436,7 @@ export interface TerminalMethods {
   'tradingview.push': [TradingViewPush, { serverUpdateTime: number }];
   // Needs no sign-in: open-source scripts are public.
   'tradingview.script': [{ url: string }, TradingViewScript];
-  'tradingview.scriptList': [{ page: number }, TradingViewScriptPage];
+  'tradingview.scriptList': [{ feed: TradingViewScriptFeed; page: number }, TradingViewScriptPage];
   'tradingview.scriptSource': [{ scriptId: string; version: number }, string];
   'terminal.status': [Record<string, never>, TerminalStatus];
   'account.info': [Record<string, never>, Account | null];
