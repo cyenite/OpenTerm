@@ -1,20 +1,23 @@
-import type { AppUpdater, UpdateInfo } from 'electron-updater';
+import type { BaseUpdater, UpdateInfo } from 'electron-updater';
 import { releaseUrl, type UpdateMethod, type UpdateMethods, type UpdateSettings, type UpdateState } from '../shared/updates';
 import { JsonStore } from './json-store';
 
 export const checkIntervalMs = 4 * 60 * 60 * 1000;
 
-// The part of electron-updater's AppUpdater this service drives, so tests can supply a fake.
-export type Updater = Pick<AppUpdater, 'on' | 'autoDownload' | 'downloadUpdate' | 'quitAndInstall' | 'checkForUpdates' | 'autoInstallOnAppQuit'>;
+// The part of electron-updater's BaseUpdater this service drives, so tests can supply a fake.
+export type Updater = Pick<BaseUpdater, 'on' | 'install' | 'autoDownload' | 'downloadUpdate' | 'quitAndInstall' | 'checkForUpdates' | 'autoInstallOnAppQuit'>;
 
 export interface UpdateServiceOptions {
   readonly file: string;
   readonly updater: Updater;
   readonly canInstall: boolean;
   readonly isPasswordAsked: boolean;
+  readonly isInstalledAtExit: boolean;
+  readonly quit: () => void;
   readonly send: (state: UpdateState) => void;
   readonly journal: (message: string) => void;
   readonly openExternal: (url: string) => Promise<void>;
+  readonly relaunch: (execPath: string | null) => void;
   readonly confirmRestart: (version: string) => Promise<boolean>;
 }
 
@@ -27,7 +30,9 @@ function parseSettings(value: unknown): UpdateSettings {
 // update installs only when the user restarts for it or quits normally.
 export class UpdateService {
   private timer: ReturnType<typeof setInterval> | undefined;
+  private movedAppImage: string | null = null;
   private isManualCheck = false;
+  private isRestartPending = false;
   private journaledQuarter = 0;
   private state: UpdateState;
   private readonly store: JsonStore<UpdateSettings>;
@@ -52,6 +57,7 @@ export class UpdateService {
     updater.on('download-progress', (progress) => this.onProgress(progress.percent));
     updater.on('update-downloaded', (info) => this.onDownloaded(info));
     updater.on('error', (error) => this.onError(error));
+    updater.on('appimage-filename-updated', (file) => { this.movedAppImage = file; });
     this.applyAutomatic(settings.isAutomatic);
     if (settings.isAutomatic) void this.check(false);
   }
@@ -102,8 +108,25 @@ export class UpdateService {
   async install(): Promise<UpdateState> {
     const { phase, version } = this.state;
     if (phase !== 'downloaded' || !version || !this.options.canInstall) return this.state;
-    if (await this.options.confirmRestart(version)) this.options.updater.quitAndInstall();
+    if (!(await this.options.confirmRestart(version))) return this.state;
+    this.set({ phase: 'restarting' });
+    if (!this.options.isInstalledAtExit) {
+      this.options.updater.quitAndInstall();
+      return this.state;
+    }
+    this.isRestartPending = true;
+    this.options.quit();
     return this.state;
+  }
+
+  // Linux installers run synchronously on the main thread, and the .deb one waits on the password
+  // prompt, so they run once the windows are gone (quitAndInstall left a frozen window up). The app
+  // comes back even when the install fails, on the old version, rather than staying closed.
+  installAtExit(): void {
+    if (!this.isRestartPending) return;
+    this.isRestartPending = false;
+    this.options.updater.install(true, false);
+    this.options.relaunch(this.movedAppImage);
   }
 
   async setAutomatic(isAutomatic: boolean): Promise<UpdateState> {

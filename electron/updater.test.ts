@@ -13,6 +13,8 @@ class FakeUpdater extends EventEmitter {
   checks = 0;
   installs = 0;
   downloads = 0;
+  exitInstalls: { isSilent: boolean; isForceRunAfter: boolean }[] = [];
+  movedTo: string | null = null;
   // What the next check finds: a newer version, nothing, or null when the build cannot update itself.
   next: string | null | undefined = undefined;
 
@@ -37,13 +39,19 @@ class FakeUpdater extends EventEmitter {
     this.installs += 1;
   }
 
+  install(isSilent: boolean, isForceRunAfter: boolean) {
+    this.exitInstalls.push({ isSilent, isForceRunAfter });
+    if (this.movedTo) this.emit('appimage-filename-updated', this.movedTo);
+    return true;
+  }
+
   private finishDownload() {
     for (const percent of [10, 30, 60, 100]) this.emit('download-progress', { percent });
     this.emit('update-downloaded', { version: this.next });
   }
 }
 
-async function harness(options: { canInstall?: boolean; file?: string; next?: string | null; isConfirmed?: boolean } = {}) {
+async function harness(options: { canInstall?: boolean; file?: string; next?: string | null; isConfirmed?: boolean; isInstalledAtExit?: boolean } = {}) {
   const file = options.file ?? path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'openterm-updates-')), 'updates.json');
   const updater = new FakeUpdater();
   updater.next = options.next;
@@ -51,17 +59,22 @@ async function harness(options: { canInstall?: boolean; file?: string; next?: st
   const opened: string[] = [];
   const states: UpdateState[] = [];
   const confirmations: string[] = [];
+  const relaunches: (string | null)[] = [];
+  let quits = 0;
   const service = new UpdateService({
     file,
     updater: updater as unknown as Updater,
     canInstall: options.canInstall ?? true,
     isPasswordAsked: false,
+    isInstalledAtExit: options.isInstalledAtExit ?? false,
+    quit: () => { quits += 1; },
+    relaunch: (execPath) => relaunches.push(execPath),
     send: (state) => states.push(state),
     journal: (message) => journal.push(message),
     openExternal: async (url) => { opened.push(url); },
     confirmRestart: async (version) => { confirmations.push(version); return options.isConfirmed ?? false; },
   });
-  return { file, service, updater, journal, opened, states, confirmations };
+  return { file, service, updater, journal, opened, states, confirmations, relaunches, quits: () => quits };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -94,7 +107,47 @@ test('installs only after the user confirms the restart', async () => {
   await settle();
   await accepted.service.handle('updates.install', {});
   assert.equal(accepted.updater.installs, 1);
+  assert.equal(accepted.service.current().phase, 'restarting');
+  assert.equal(accepted.quits(), 0);
   accepted.service.shutdown();
+});
+
+test('where installing blocks (Linux) it quits first, then installs at exit and relaunches', async () => {
+  const { service, updater, relaunches, quits } = await harness({ next: '0.6.0', isConfirmed: true, isInstalledAtExit: true });
+  await service.init();
+  await settle();
+  await service.handle('updates.install', {});
+  assert.equal(service.current().phase, 'restarting');
+  assert.equal(quits(), 1);
+  assert.equal(updater.installs, 0);
+  assert.deepEqual(updater.exitInstalls, []);
+  service.installAtExit();
+  assert.deepEqual(updater.exitInstalls, [{ isSilent: true, isForceRunAfter: false }]);
+  assert.deepEqual(relaunches, [null]);
+  service.installAtExit();
+  assert.equal(updater.exitInstalls.length, 1);
+  service.shutdown();
+});
+
+test('relaunches the renamed AppImage when the update lands under a new file name', async () => {
+  const { service, updater, relaunches } = await harness({ next: '0.6.0', isConfirmed: true, isInstalledAtExit: true });
+  updater.movedTo = '/home/trader/Apps/OpenTerm-0.6.0.AppImage';
+  await service.init();
+  await settle();
+  await service.handle('updates.install', {});
+  service.installAtExit();
+  assert.deepEqual(relaunches, ['/home/trader/Apps/OpenTerm-0.6.0.AppImage']);
+  service.shutdown();
+});
+
+test('a normal quit leaves the install to electron-updater and does not relaunch', async () => {
+  const { service, updater, relaunches } = await harness({ next: '0.6.0', isInstalledAtExit: true });
+  await service.init();
+  await settle();
+  service.installAtExit();
+  assert.deepEqual(updater.exitInstalls, []);
+  assert.deepEqual(relaunches, []);
+  service.shutdown();
 });
 
 test('refuses to install before an update is downloaded', async () => {
