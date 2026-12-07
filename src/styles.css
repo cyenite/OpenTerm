@@ -2142,7 +2142,10 @@ button.is-link {
   color: var(--text);
 }
 
-.indicators-search input:focus {
+/* The field's own ring (:focus-within above) stands in for the input's outline from base.css. */
+.indicators-search input:focus,
+.indicators-search input:focus-visible {
+  outline: none;
   box-shadow: none;
 }
 
