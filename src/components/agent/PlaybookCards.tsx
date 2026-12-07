@@ -3,7 +3,11 @@ import { formatChartTime } from '../../lib/agent/chart-tools-model';
 import { signedR } from '../../lib/agent/run-report-model';
 import { strategyStore } from '../../lib/agent/strategy';
 import { symbolDigits } from '../../lib/feed-symbols';
-import { caseCounts, rewardToRisk, sideLabel, type CaseCounts, type PlaybookCase } from '../../lib/playbook/model';
+import { agentStore } from '../../lib/agent/agent';
+import { runStore } from '../../lib/agent/run';
+import { cancelExam, examStore, isExamRunning, proposeExam, startExam } from '../../lib/playbook/exam';
+import { examLines, MIN_ENTRIES } from '../../lib/playbook/exam-model';
+import { caseCounts, examModes, isBeside, rewardToRisk, sideLabel, type CaseCounts, type PlaybookCase, type TradingPlaybook } from '../../lib/playbook/model';
 import { playbookOf, playbookStore } from '../../lib/playbook/store';
 import { forgetTaughtCase, isTeaching, sayTaughtCase, startTeaching, stopTeaching, teachStore } from '../../lib/playbook/teach';
 import { useStore } from '../../lib/store';
@@ -14,7 +18,8 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 
 function countsLine(counts: CaseCounts): string {
   const total = counts.takes + counts.skips;
-  return `${plural(counts.takes, 'take')}, ${plural(counts.skips, 'skip')}, ${counts.withWords} of ${total} with your words`;
+  const beside = counts.beside ? `; ${plural(counts.beside, 'bar')} beside your entries kept for the exam` : '';
+  return `${plural(counts.takes, 'take')}, ${plural(counts.skips, 'skip')}, ${counts.withWords} of ${total} with your words${beside}`;
 }
 
 interface TeachStartProps {
@@ -92,6 +97,58 @@ function CaseRow({ item, playbookId }: CaseRowProps) {
   );
 }
 
+interface ExamBlockProps {
+  playbook: TradingPlaybook;
+}
+
+// The exam: what it would send before it is sent, where it stands while it runs, and the last score.
+function ExamBlock({ playbook }: ExamBlockProps) {
+  const exam = useStore(examStore, (state) => state);
+  const isAgentBusy = useStore(agentStore, (state) => !!state.conversation?.isRunning);
+  const isRunGoing = useStore(runStore, (state) => state.state !== 'off' && state.state !== 'finished');
+  const isMine = exam.playbookId === playbook.id;
+  const isRunning = isMine && isExamRunning(exam);
+  const takes = caseCounts(playbook.cases).takes;
+  const last = playbook.exams[playbook.exams.length - 1];
+  const modeLabel = (key: string) => examModes.find((mode) => mode.key === key)!.label;
+  if (takes < MIN_ENTRIES && !last) return <p className="agent-card-note">An exam needs {MIN_ENTRIES} taught entries; you have {takes}.</p>;
+  return (
+    <div className="agent-card-check">
+      <div className="agent-card-check-head">
+        <span className="agent-card-cap">Exam</span>
+        {isRunning && <span className="agent-card-tag is-warn">Message {exam.message} of {exam.messages}</span>}
+      </div>
+      {last && !isRunning && (
+        <>
+          <p className="agent-card-note">{last.model} · {new Date(last.at).toISOString().slice(0, 10)} · {modeLabel(last.mode).toLowerCase()} · later half examined from {last.library} earlier cases</p>
+          {examLines(last).map((line) => <p key={line}>{line}</p>)}
+        </>
+      )}
+      {isRunning && <p className="agent-card-note">The agent is deciding held-out bars from your earlier cases. Its answers are scored when it finishes.</p>}
+      {isMine && exam.estimates.length > 0 && (
+        <>
+          <p className="agent-card-note">{exam.estimates[0].moments} bars in {plural(exam.estimates[0].messages, 'message')} to your agent. Choose what it decides from:</p>
+          <div className="agent-card-actions">
+            {exam.estimates.map((estimate, index) => (
+              <button key={estimate.mode} type="button" className={index === 0 ? 'is-primary' : undefined} disabled={isAgentBusy || isRunGoing} onClick={() => void startExam(estimate.mode)}>
+                {modeLabel(estimate.mode)} · about {Math.max(1, Math.round(estimate.tokens / 1000))}k tokens
+              </button>
+            ))}
+            <button type="button" onClick={cancelExam}>Cancel</button>
+          </div>
+        </>
+      )}
+      {!isRunning && !(isMine && exam.estimates.length) && takes >= MIN_ENTRIES && (
+        <div className="agent-card-actions">
+          <button type="button" disabled={isAgentBusy || isRunGoing} onClick={() => proposeExam(playbook.id)}>{last ? 'Exam again' : 'Exam'}</button>
+        </div>
+      )}
+      {isRunning && <div className="agent-card-actions"><button type="button" onClick={cancelExam}>Cancel exam</button></div>}
+      {isMine && exam.error && <p className="agent-card-error" role="alert">{exam.error}</p>}
+    </div>
+  );
+}
+
 interface PlaybookCardProps {
   conversationId: string;
 }
@@ -104,7 +161,7 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
   const isLive = useStore(teachStore, (state) => isTeaching(state, playbook?.id));
   const [isAllShown, setAllShown] = useState(false);
   if (!playbook) return null;
-  const newest = [...playbook.cases].reverse();
+  const newest = playbook.cases.filter((item) => !isBeside(item)).reverse();
   const shown = isAllShown ? newest : newest.slice(0, SHOWN_CASES);
   const error = teachError ?? saveError;
   return (
@@ -122,6 +179,7 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
           {isLive && <button type="button" onClick={stopTeaching}>Stop teaching</button>}
         </div>
       )}
+      <ExamBlock playbook={playbook} />
       {error && <p className="agent-card-error" role="alert">{error}</p>}
     </section>
   );

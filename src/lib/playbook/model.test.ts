@@ -9,7 +9,7 @@ import {
 const card = parseStrategy({ name: 'CRT', parts: [{ part: 'trigger', rule: '4h CRT high or low swept, then a 15m CISD.' }] }, 1);
 
 const draft = (ticket: number, decision: CaseDraft['decision'] = 'take'): CaseDraft => ({
-  symbol: 'XAUUSD', side: 'long', source: 'taught', decision, time: 1_000 * ticket, ticket, levels: { entry: 3301.5, stop: 3284, target: 3342 }, marks: [], readings: [],
+  symbol: 'XAUUSD', side: 'long', source: 'taught', decision, time: 1_000 * ticket, ticket, levels: { entry: 3301.5, stop: 3284, target: 3342 }, pairedWith: null, marks: [], readings: [],
 });
 
 const order = (ticket: number, type: SimOrder['type'], price: number): SimOrder => ({
@@ -57,7 +57,9 @@ test('closed trades settle their cases once, and nothing changes when none is du
 test('counts split takes from skips and count the cases with the trader\'s words', () => {
   let playbook = addCase(addCase(addCase(newPlaybook('p1', card, null, 1), draft(1), 2), draft(2, 'skip'), 3), draft(3), 4);
   playbook = sayCase(playbook, 'C2', 'Asia was already wide.', 5);
-  assert.deepEqual(caseCounts(playbook.cases), { takes: 2, skips: 1, withWords: 1 });
+  playbook = addCase(playbook, { ...draft(4, 'skip'), source: 'beside', pairedWith: 'C1', ticket: null, levels: null }, 6);
+  assert.deepEqual(caseCounts(playbook.cases), { takes: 2, skips: 1, beside: 1, withWords: 1 });
+  assert.deepEqual(removeCase(playbook, 'C1', 7).cases.map((item) => item.id), ['C2', 'C3']);
 });
 
 test('reward to risk needs a stop and a target on the right sides of the entry', () => {

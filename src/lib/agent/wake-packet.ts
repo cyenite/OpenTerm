@@ -42,6 +42,8 @@ export interface WakeInput {
   // Each price the run's watches have read from the bars, at its value now.
   readonly levels: readonly WatchedPrice[];
   readonly memory: string;
+  // The taught cases nearest this moment, already written (playbook/recall.ts); absent without a playbook.
+  readonly playbook?: string | null;
   readonly digits: number;
   readonly currency: string;
   readonly format: (time: number) => string;
@@ -77,6 +79,9 @@ export function wakePacket(input: WakeInput): string {
   lines.push(input.watches.length ? `Watching: ${input.watches.map((watch) => `${watch.id} "${watch.name}" (${watch.when} on ${watch.on}${watch.expires ? `, until ${watch.expires}` : ''})`).join('; ')}.` : 'Watching: nothing.');
   if (input.levels.length) lines.push(`Levels now: ${input.levels.map((level) => `${level.name} ${price(level.price)}`).join(', ')}.`);
   if (input.memory.trim()) lines.push(`Your run notes: ${input.memory.trim()}`);
-  lines.push('Read the chart as it stands, decide by the strategy, act, set the next watches, and end with two or three sentences on what you did and why.');
+  if (input.playbook) lines.push(input.playbook);
+  lines.push(input.playbook
+    ? 'Read the chart as it stands, decide as this trader would by the strategy and their cases, act, set the next watches, and end with two or three sentences on what you did, why, and which case you leaned on.'
+    : 'Read the chart as it stands, decide by the strategy, act, set the next watches, and end with two or three sentences on what you did and why.');
   return lines.join('\n');
 }

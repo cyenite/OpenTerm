@@ -1,22 +1,18 @@
-import { timeframeMs } from '@meridian/charts';
-import { readChart } from '../agent/chart-read';
 import { formatChartTime, isAgentDrawing } from '../agent/chart-tools-model';
 import { runAgentTool } from '../agent/chart-tools';
-import { readingText } from '../agent/reading-text';
 import { runStore, runTargetId } from '../agent/run';
 import { setStrategyProgress, strategyStore } from '../agent/strategy';
 import { ensureHistory } from '../agent/strategy-start';
-import { barsOn } from '../agent/study-chart';
 import type { Book } from '../backtest/model';
-import { activeBacktest, backtest, isBacktestingChart } from '../backtest/runtime';
+import { activeBacktest, backtest } from '../backtest/runtime';
 import { chartInstance } from '../chart-instances';
-import { symbolDigits } from '../feed-symbols';
-import { toChartTimeframe, type ChartTimeframe } from '../mt5-timeframes';
+import type { ChartTimeframe } from '../mt5-timeframes';
 import { Store } from '../store';
 import { activeChart, openChart, workspace, type ChartConfig } from '../workspace';
 import {
-  addCase, bookTickets, closedResults, freshEntries, newPlaybook, removeCase, sayCase, settleCases, withCard, type CaseMark, type CaseReading, type FreshEntry, type TradingPlaybook,
+  addCase, bookTickets, closedResults, freshEntries, newPlaybook, removeCase, sayCase, settleCases, withCard, type CaseMark, type FreshEntry, type TradingPlaybook,
 } from './model';
+import { readTimeframes, sessionChart, timeframeInterval } from './reading';
 import { playbookById, playbookOf, playbooksReady, playbookStore, putPlaybook } from './store';
 
 // Teaching on replay: the trader trades a backtest by hand, and each order they place is saved as a
@@ -32,8 +28,9 @@ export interface TeachState {
 type Saved = Pick<TeachState, 'sessionId' | 'playbookId' | 'timeframes'>;
 
 const STORAGE_KEY = 'openterm.playbookTeach.v1';
-const READ_BARS = 500;
 const MAX_MARKS = 40;
+// How many bars of the focus timeframe lie between an entry and the bars saved beside it.
+const BESIDE_BARS = 2;
 
 const idle: Saved = { sessionId: null, playbookId: null, timeframes: [] };
 
@@ -61,12 +58,17 @@ export const isTeaching = (state: TeachState, playbookId: string | undefined) =>
 let seenFor: string | null = null;
 let seen = new Set<number>();
 let lastBook: Book | null = null;
+let lastTrades: Book['trades'] | null = null;
 let queue: Promise<void> = Promise.resolve();
 
-function teachChart(symbol: string): ChartConfig | undefined {
-  const state = workspace.get();
-  return state.charts.find((chart) => chart.symbol === symbol && isBacktestingChart(chart.id)) ?? activeChart(state);
+// A bar after an entry, waiting for the replay to reach it.
+interface AfterBar {
+  readonly time: number;
+  readonly takeId: string;
+  readonly entry: FreshEntry;
 }
+
+let afters: AfterBar[] = [];
 
 function marksOn(chart: ChartConfig): CaseMark[] {
   const drawings = chartInstance(chart.id)?.drawings() ?? chart.drawings;
@@ -78,27 +80,33 @@ function marksOn(chart: ChartConfig): CaseMark[] {
   }));
 }
 
-async function readingsOn(chart: ChartConfig, timeframes: readonly ChartTimeframe[]): Promise<CaseReading[]> {
-  const digits = symbolDigits(chart.symbol);
-  const price = (value: number) => Number(value.toFixed(digits));
-  const readings: CaseReading[] = [];
-  for (const timeframe of timeframes) {
-    const bars = await barsOn(chart, timeframe, { count: READ_BARS });
-    const reading = readChart(bars, timeframeMs(toChartTimeframe(timeframe)));
-    if (reading) readings.push({ timeframe, reading: readingText(reading, { price, time: formatChartTime }) });
-  }
-  return readings;
+// A bar of the same setup the trader did not enter on, read as the charts stood when it closed.
+// The exam needs these: with entries alone, always answering "take" would pass.
+async function saveBeside(playbookId: string, timeframes: readonly ChartTimeframe[], entry: FreshEntry, takeId: string, time: number): Promise<void> {
+  const chart = sessionChart(entry.symbol);
+  const readings = chart ? await readTimeframes(chart, timeframes, time) : [];
+  const playbook = playbookById(playbookStore.get(), playbookId);
+  if (!readings.length || !playbook?.cases.some((item) => item.id === takeId)) return;
+  putPlaybook(addCase(playbook, {
+    symbol: entry.symbol, side: entry.side, source: 'beside', decision: 'skip', time, ticket: null, levels: null, pairedWith: takeId, marks: [], readings,
+  }, Date.now()));
 }
 
 async function capture(playbookId: string, timeframes: readonly ChartTimeframe[], entries: readonly FreshEntry[]): Promise<void> {
   for (const entry of entries) {
-    const chart = teachChart(entry.symbol);
-    const readings = chart ? await readingsOn(chart, timeframes) : [];
+    const chart = sessionChart(entry.symbol);
+    const readings = chart ? await readTimeframes(chart, timeframes) : [];
     const playbook = playbookById(playbookStore.get(), playbookId);
     if (!playbook) return;
-    putPlaybook(addCase(playbook, {
-      symbol: entry.symbol, side: entry.side, source: 'taught', decision: 'take', time: entry.time, ticket: entry.ticket, levels: entry.levels, marks: chart ? marksOn(chart) : [], readings,
-    }, Date.now()));
+    const taught = addCase(playbook, {
+      symbol: entry.symbol, side: entry.side, source: 'taught', decision: 'take', time: entry.time, ticket: entry.ticket, levels: entry.levels, pairedWith: null, marks: chart ? marksOn(chart) : [], readings,
+    }, Date.now());
+    putPlaybook(taught);
+    if (!timeframes.length) continue;
+    const takeId = taught.cases[taught.cases.length - 1].id;
+    const gap = BESIDE_BARS * timeframeInterval(timeframes[0]);
+    await saveBeside(playbookId, timeframes, entry, takeId, entry.time - gap);
+    afters.push({ time: entry.time + gap, takeId, entry });
   }
 }
 
@@ -120,7 +128,18 @@ function follow(): void {
   }
   const fresh = freshEntries(seen, session.book);
   fresh.forEach((entry) => seen.add(entry.ticket));
-  if (fresh.length) queue = queue.then(() => capture(playbookId, timeframes, fresh)).catch((error: Error) => teachStore.set({ error: `A case could not be saved: ${error.message}` }));
+  const report = (error: Error) => teachStore.set({ error: `A case could not be saved: ${error.message}` });
+  if (fresh.length) queue = queue.then(() => capture(playbookId, timeframes, fresh)).catch(report);
+  const clock = session.book.time ?? 0;
+  const due = afters.filter((item) => item.time <= clock);
+  if (due.length) {
+    afters = afters.filter((item) => item.time > clock);
+    // A trade already stopped or at its target by then left no bar to enter on.
+    const open = new Set([...session.book.orders, ...session.book.positions].map((item) => item.ticket));
+    for (const item of due.filter((candidate) => open.has(candidate.entry.ticket))) queue = queue.then(() => saveBeside(playbookId, timeframes, item.entry, item.takeId, item.time)).catch(report);
+  }
+  if (session.book.trades === lastTrades) return;
+  lastTrades = session.book.trades;
   queue = queue.then(() => {
     const current = playbookById(playbookStore.get(), playbookId);
     const settled = current && settleCases(current, closedResults(session.book), Date.now());
@@ -160,6 +179,7 @@ export async function startTeaching(): Promise<void> {
     seenFor = session.id;
     seen = new Set(bookTickets(session.book));
     lastBook = session.book;
+    afters = [];
     keep({ sessionId: session.id, playbookId: playbook.id, timeframes: [setup.focus, ...setup.context] });
     setStrategyProgress(null);
   } catch (error) {
@@ -169,6 +189,7 @@ export async function startTeaching(): Promise<void> {
 
 // The replay stays as it is; only the saving of cases ends.
 export function stopTeaching(): void {
+  afters = [];
   keep(idle);
 }
 

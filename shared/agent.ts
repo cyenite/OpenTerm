@@ -466,6 +466,19 @@ export const agentTools = [
     inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
   },
   {
+    name: 'exam_answer',
+    activity: 'Answering the exam',
+    title: 'Exam answers',
+    tier: 'backtest',
+    description: 'Answers a playbook exam message, one that starts [Exam: for every moment id in it, "take" if the trader enters on that bar, else "skip". Call it once with all the ids, then end your turn.',
+    inputSchema: {
+      type: 'object',
+      properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, decision: { type: 'string', enum: ['take', 'skip'] } }, required: ['id', 'decision'], additionalProperties: false } } },
+      required: ['answers'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'fetch_source',
     activity: 'Reading the source',
     title: 'Read a link',

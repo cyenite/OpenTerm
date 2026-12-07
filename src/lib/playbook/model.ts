@@ -1,4 +1,6 @@
+import type { VolatilityRead } from '../agent/chart-read';
 import type { StrategyCard } from '../agent/strategy-model';
+import type { Direction } from '../agent/structure';
 import type { Book, PendingType, Side } from '../backtest/model';
 import { netOf } from '../backtest/stats';
 import type { ChartTimeframe } from '../mt5-timeframes';
@@ -21,11 +23,19 @@ export const caseSources = [
   { key: 'taught', label: 'Taught on replay' },
   { key: 'corrected', label: 'Corrected in an exam' },
   { key: 'journal', label: 'From the journal' },
+  { key: 'beside', label: 'A bar beside an entry' },
+] as const;
+
+// Declaration order is the order the exam card lists them in.
+export const examModes = [
+  { key: 'recalled', label: 'Nearest cases' },
+  { key: 'library', label: 'Whole library' },
 ] as const;
 
 export type CaseSide = (typeof caseSides)[number]['key'];
 export type CaseSource = (typeof caseSources)[number]['key'];
 export type CaseDecision = (typeof caseDecisions)[number]['key'];
+export type ExamMode = (typeof examModes)[number]['key'];
 
 export class PlaybookError extends Error {}
 
@@ -48,10 +58,21 @@ export interface CaseMark {
   readonly points: readonly MarkPoint[];
 }
 
+// The measures of a reading that cases are compared by.
+export interface ReadingFeatures {
+  readonly minor: Direction | null;
+  readonly major: Direction | null;
+  // Where price sits in the dealing range, 0 its low and 1 its high.
+  readonly position: number | null;
+  readonly volatility: VolatilityRead['state'];
+}
+
 // What read_chart gave for one timeframe at the case's bar, kept so the case can be read anywhere.
 export interface CaseReading {
   readonly timeframe: ChartTimeframe;
   readonly reading: Readonly<Record<string, unknown>>;
+  // Null on a case saved before features were kept.
+  readonly features: ReadingFeatures | null;
 }
 
 export interface PlaybookCase {
@@ -67,12 +88,31 @@ export interface PlaybookCase {
   // In R once the trade has closed. Never part of what the agent decides from.
   readonly result: number | null;
   readonly said: string | null;
+  // The take this bar sits beside: a bar of the same setup the trader did not enter on.
+  readonly pairedWith: string | null;
   readonly levels: CaseLevels | null;
   readonly marks: readonly CaseMark[];
   readonly readings: readonly CaseReading[];
 }
 
 export type CaseDraft = Omit<PlaybookCase, 'id' | 'result' | 'said'>;
+
+// One exam of the playbook: the agent deciding held-out moments from the cases before them.
+export interface ExamResult {
+  readonly at: number;
+  readonly mode: ExamMode;
+  readonly model: string;
+  readonly days: number;
+  readonly found: number;
+  readonly others: number;
+  readonly entries: number;
+  readonly library: number;
+  readonly daysOnBar: number;
+  readonly wrongAfter: number;
+  readonly unanswered: number;
+  readonly wrongBefore: number;
+  readonly daysWrongOnly: number;
+}
 
 export interface TradingPlaybook {
   readonly id: string;
@@ -83,11 +123,14 @@ export interface TradingPlaybook {
   readonly updatedAt: number;
   readonly card: StrategyCard;
   readonly cases: readonly PlaybookCase[];
+  readonly exams: readonly ExamResult[];
 }
 
 export interface CaseCounts {
   readonly takes: number;
   readonly skips: number;
+  // Bars beside entries: saved by the app, never asked about.
+  readonly beside: number;
   readonly withWords: number;
 }
 
@@ -102,6 +145,7 @@ export interface FreshEntry {
 
 const CASE_PREFIX = 'C';
 const MAX_SAID = 600;
+const KEPT_EXAMS = 10;
 
 const sideOf = (side: Side): CaseSide => (side === 'buy' ? 'long' : 'short');
 const pendingSide = (type: PendingType): CaseSide => (type.startsWith('buy') ? 'long' : 'short');
@@ -113,7 +157,7 @@ export const sourceLabel = (source: CaseSource) => caseSources.find((candidate) 
 export const decisionLabel = (decision: CaseDecision) => caseDecisions.find((candidate) => candidate.key === decision)!.label;
 
 export function newPlaybook(id: string, card: StrategyCard, conversationId: string | null, now: number): TradingPlaybook {
-  return { id, name: card.name, conversationId, createdAt: now, updatedAt: now, card, cases: [] };
+  return { id, name: card.name, conversationId, createdAt: now, updatedAt: now, card, cases: [], exams: [] };
 }
 
 export function addCase(playbook: TradingPlaybook, draft: CaseDraft, now: number): TradingPlaybook {
@@ -134,7 +178,7 @@ export function sayCase(playbook: TradingPlaybook, id: string, said: string, now
 
 export function removeCase(playbook: TradingPlaybook, id: string, now: number): TradingPlaybook {
   if (!playbook.cases.some((item) => item.id === id)) throw new PlaybookError(`There is no case ${id} in "${playbook.name}".`);
-  return { ...playbook, updatedAt: now, cases: playbook.cases.filter((item) => item.id !== id) };
+  return { ...playbook, updatedAt: now, cases: playbook.cases.filter((item) => item.id !== id && item.pairedWith !== id) };
 }
 
 // The results of taught takes whose trades have closed since. The same playbook when nothing changed.
@@ -149,12 +193,19 @@ export function withCard(playbook: TradingPlaybook, card: StrategyCard, now: num
   return playbook.card === card ? playbook : { ...playbook, name: card.name, card, updatedAt: now };
 }
 
+export const isBeside = (item: PlaybookCase) => item.source === 'beside';
+
 export function caseCounts(cases: readonly PlaybookCase[]): CaseCounts {
   return {
     takes: cases.filter((item) => item.decision === 'take').length,
-    skips: cases.filter((item) => item.decision === 'skip').length,
+    skips: cases.filter((item) => item.decision === 'skip' && !isBeside(item)).length,
+    beside: cases.filter(isBeside).length,
     withWords: cases.filter((item) => item.said !== null).length,
   };
+}
+
+export function addExam(playbook: TradingPlaybook, result: ExamResult): TradingPlaybook {
+  return { ...playbook, updatedAt: result.at, exams: [...playbook.exams, result].slice(-KEPT_EXAMS) };
 }
 
 // Reward against risk as the levels stand; null without both a stop and a target, or with a stop
@@ -215,6 +266,7 @@ export function restorePlaybook(value: unknown): TradingPlaybook | null {
     createdAt: typeof value.createdAt === 'number' ? value.createdAt : 0,
     updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : 0,
     card: value.card as unknown as StrategyCard,
-    cases: value.cases.filter((item): item is PlaybookCase => isRecord(item) && typeof item.id === 'string' && typeof item.time === 'number'),
+    cases: value.cases.filter((item): item is PlaybookCase => isRecord(item) && typeof item.id === 'string' && typeof item.time === 'number').map((item) => ({ ...item, pairedWith: item.pairedWith ?? null })),
+    exams: Array.isArray(value.exams) ? value.exams.filter((item): item is ExamResult => isRecord(item) && typeof item.at === 'number') : [],
   };
 }

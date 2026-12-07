@@ -222,7 +222,7 @@ async function play(): Promise<void> {
   }
 }
 
-function wakeText(wake: Wake, number: number): string {
+function wakeText(wake: Wake, number: number, playbook: string | null): string {
   const snap = lastSnapshot;
   const digits = session.get().symbols[demo().symbol ?? '']?.digits ?? 5;
   const day = demo().day;
@@ -248,6 +248,7 @@ function wakeText(wake: Wake, number: number): string {
     watches: watchStore.get().watches,
     levels: watchedPrices(),
     memory: runStore.get().memory,
+    playbook,
     digits,
     currency: snap?.account?.currency ?? '',
     format: (time) => formatTime(time, false),
@@ -268,6 +269,7 @@ registerLiveDriver({
   stop,
   problem: accountCheck,
   wakeText,
+  symbol: () => demo().symbol,
 });
 
 // A demo run saved before a restart comes back with its venue, paused until the user resumes it.
