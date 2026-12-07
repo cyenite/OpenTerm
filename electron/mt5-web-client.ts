@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { unzipSync } from 'node:zlib';
 import { BinaryReader, BinaryWriter } from './mt5-web-codec';
-import { Mt5WebTransport, openNodeSocket, WebCommand, type SocketOpener, type WebSession } from './mt5-web-transport';
+import { Mt5WebTransport, openNodeSocket, WebCommand, WebProtocolError, type SocketOpener, type WebSession } from './mt5-web-transport';
 import { buildSymbolSubscription, parseSymbols, parseTickUpdates, type WebSymbol } from './mt5-web-market';
 
 export interface WebCredentials {
@@ -44,21 +44,25 @@ export function parseAccount(payload: Uint8Array): WebAccount {
   return { type, permissions, balance, currency, name };
 }
 
-export function buildLoginPayload(credentials: WebCredentials, identity: Uint8Array): Buffer {
+// MetaQuotes' web client added a trailing zero u64 (920 bytes) by server build 6380, which answers the
+// older 912-byte request with status 3. Brokers on older builds may still expect 912.
+export function buildLoginPayload(credentials: WebCredentials, identity: Uint8Array, isLegacy = false): Buffer {
   if (credentials.login < 1n) throw new Error('Account login must be positive');
   if (!credentials.password || credentials.password.length > 32 || credentials.password.includes('\0')) {
     throw new Error('Password must contain between 1 and 32 UTF-16 code units');
   }
   if (identity.byteLength !== 16) throw new Error('Device identity must be 16 bytes');
-  return new BinaryWriter(912)
+  const writer = new BinaryWriter(isLegacy ? 912 : 920)
     .u32(0).fixedString(credentials.password, 64).fixedString(credentials.otp ?? '', 128)
     .bytes(identity).fixedString('', 64).fixedString('', 64).u64(0n).fixedString('', 128)
-    .u32(0).fixedString('', 256).u64(credentials.login).bytes(Buffer.alloc(160)).u64(0n).finish();
+    .u32(0).fixedString('', 256).u64(credentials.login).bytes(Buffer.alloc(160)).u64(0n);
+  return (isLegacy ? writer : writer.u64(0n)).finish();
 }
 
 export class Mt5WebClient extends EventEmitter {
   readonly transport: Mt5WebTransport;
   private isAuthenticated = false;
+  private isLegacyLogin = false;
   private isPinging = false;
   private heartbeat?: NodeJS.Timeout;
   private symbolExtension: Buffer = Buffer.alloc(0);
@@ -104,23 +108,35 @@ export class Mt5WebClient extends EventEmitter {
 
   async login(credentials: WebCredentials): Promise<WebAuthentication> {
     if (this.isAuthenticated) throw new Error('Account is already authenticated');
-    const payload = buildLoginPayload(credentials, this.identity);
+    let response: Buffer;
     try {
-      const reader = new BinaryReader(await this.transport.request(WebCommand.login, payload));
-      const token = reader.bytes(160);
-      const session = reader.u64();
-      reader.finish();
-      token.fill(0);
-      this.isAuthenticated = true;
-      this.heartbeat = setInterval(() => {
-        if (this.isPinging) return;
-        this.isPinging = true;
-        void this.transport.request(WebCommand.ping).catch((error: unknown) => {
-          this.close();
-          this.emit('fault', error);
-        }).finally(() => { this.isPinging = false; });
-      }, 5_000);
-      return { session };
+      response = await this.sendLogin(credentials, this.isLegacyLogin);
+    } catch (error) {
+      if (!(error instanceof WebProtocolError) || error.status !== 3 || this.isLegacyLogin) throw error;
+      response = await this.sendLogin(credentials, true);
+      this.isLegacyLogin = true;
+    }
+    const reader = new BinaryReader(response);
+    const token = reader.bytes(160);
+    const session = reader.u64();
+    reader.finish();
+    token.fill(0);
+    this.isAuthenticated = true;
+    this.heartbeat = setInterval(() => {
+      if (this.isPinging) return;
+      this.isPinging = true;
+      void this.transport.request(WebCommand.ping).catch((error: unknown) => {
+        this.close();
+        this.emit('fault', error);
+      }).finally(() => { this.isPinging = false; });
+    }, 5_000);
+    return { session };
+  }
+
+  private async sendLogin(credentials: WebCredentials, isLegacy: boolean): Promise<Buffer> {
+    const payload = buildLoginPayload(credentials, this.identity, isLegacy);
+    try {
+      return Buffer.from(await this.transport.request(WebCommand.login, payload));
     } finally {
       payload.fill(0);
     }

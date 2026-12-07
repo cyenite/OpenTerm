@@ -77,6 +77,7 @@ test('position and order records decode fixed offsets and snapshot counts', () =
   position.writeDoubleLE(1.1, 100);
   position.writeBigUInt64LE(12000000n, 124);
   position.writeDoubleLE(5.5, 132);
+  position.writeDoubleLE(1.17, 148);
   position.writeDoubleLE(-0.5, 164);
   position.write('hello', 188, 'utf16le');
   position.writeInt32LE(123, 336);
@@ -94,10 +95,13 @@ test('position and order records decode fixed offsets and snapshot counts', () =
   order.writeBigInt64LE(1000000n, 204);
   order.writeBigInt64LE(1000000n, 212);
   order.writeUInt32LE(5, 312);
+  order.writeDoubleLE(1.16, 336);
   const snapshot = parseTradeSnapshot(new BinaryWriter(8 + position.length + order.length).u32(1).bytes(position).u32(1).bytes(order).finish());
   assert.equal(snapshot.positions[0].side, 'sell');
   assert.equal(snapshot.positions[0].profit, 5.5);
   assert.equal(snapshot.positions[0].swap, -0.5);
+  assert.equal(snapshot.positions[0].rateMargin, 1.17);
+  assert.equal(snapshot.orders[0].rateMargin, 1.16);
   assert.equal(snapshot.positions[0].volume, 0.12);
   assert.equal(snapshot.positions[0].time, 1700000000123);
   assert.equal(snapshot.orders[0].type, 'buyLimit');

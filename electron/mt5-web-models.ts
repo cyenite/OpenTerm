@@ -1,10 +1,13 @@
 import type { Account, SymbolSpec } from '../shared/protocol';
+import { unreadableMarginRule, webFreeMarginModes, webMarginModes, type WebFreeMarginMode, type WebMarginMode, type WebMarginRule, type WebSymbolMargin } from './mt5-web-margin';
 import type { WebTradeContext } from './mt5-web-trading';
 import { safeTradeNumber } from './mt5-web-trading';
 
 export const WEB_ACCOUNT_BYTES = 816;
 export const WEB_SYMBOL_DETAILS_BYTES = 3068;
 export const WEB_TRADE_CONDITIONS_BYTES = 628;
+const MARGIN_RULE_BYTES = 300;
+const MARGIN_RULE_TIER_BYTES = 32;
 
 export interface WebTradeOverride {
   readonly path: string;
@@ -13,8 +16,11 @@ export interface WebTradeOverride {
 
 export interface WebAccountModel {
   readonly account: Account;
-  readonly hasMargin: false;
+  readonly marginMode: WebMarginMode | null;
+  readonly marginDigits: number;
+  readonly freeMarginMode: WebFreeMarginMode | null;
   readonly serverOffsetSeconds: number;
+  readonly marginRules: readonly WebMarginRule[];
   readonly tradeOverrides: readonly WebTradeOverride[];
 }
 
@@ -31,6 +37,7 @@ export interface WebSymbolDetails {
   readonly calcMode: number;
   readonly spreadBalance: number;
   readonly spreadAdjustment: number;
+  readonly margin: WebSymbolMargin;
   readonly allowsNegativePrices: boolean;
 }
 
@@ -57,6 +64,7 @@ export function parseAccountModel(payload: Uint8Array, login: number): WebAccoun
   const flags = buffer.readUInt32LE(1);
   const balance = finite(buffer.readDoubleLE(9), 'account balance');
   const credit = finite(buffer.readDoubleLE(17), 'account credit');
+  const marginRules: WebMarginRule[] = [];
   const tradeOverrides: WebTradeOverride[] = [];
   let isFifo: boolean | undefined;
   if (buffer.length > WEB_ACCOUNT_BYTES) {
@@ -73,6 +81,7 @@ export function parseAccountModel(payload: Uint8Array, login: number): WebAccoun
       const raw = Buffer.from(buffer.subarray(offset, offset + WEB_TRADE_CONDITIONS_BYTES));
       tradeOverrides.push({ path: string(raw, 0, 256), raw });
     }
+    marginRules.push(...parseMarginRules(buffer, cursor + 16));
   }
   return {
     account: {
@@ -90,10 +99,37 @@ export function parseAccountModel(payload: Uint8Array, login: number): WebAccoun
       marginFree: balance + credit, marginLevel: 0,
       utcOffsetSeconds: buffer.readInt32LE(739) + buffer.readUInt8(743) * 3600,
     },
-    hasMargin: false,
+    marginMode: webMarginModes[buffer.readUInt32LE(744)] ?? null,
+    marginDigits: buffer.readUInt32LE(89),
+    freeMarginMode: webFreeMarginModes[buffer.readUInt32LE(748)] ?? null,
+    marginRules,
     serverOffsetSeconds: buffer.readInt32LE(739) + buffer.readUInt8(743) * 3600,
     tradeOverrides,
   };
+}
+
+// After the overrides come the account flags, two more fields and then the margin rules: a path
+// pattern, type, currency and digits, then bands of (from, to, order rate, position rate). A list
+// that does not fit the payload becomes one rule over every path that leaves margin unknown.
+function parseMarginRules(buffer: Buffer, start: number): WebMarginRule[] {
+  if (start + 4 > buffer.length) return [];
+  const count = buffer.readUInt32LE(start);
+  const rules: WebMarginRule[] = [];
+  let cursor = start + 4;
+  for (let index = 0; index < count; index++) {
+    if (cursor + MARGIN_RULE_BYTES > buffer.length) return [unreadableMarginRule];
+    const rule = buffer.subarray(cursor, cursor + MARGIN_RULE_BYTES);
+    const tierCount = rule.readUInt32LE(296);
+    cursor += MARGIN_RULE_BYTES;
+    if (cursor + tierCount * MARGIN_RULE_TIER_BYTES > buffer.length) return [unreadableMarginRule];
+    const tiers = Array.from({ length: tierCount }, (_, tier) => {
+      const offset = cursor + tier * MARGIN_RULE_TIER_BYTES;
+      return { from: buffer.readDoubleLE(offset), to: buffer.readDoubleLE(offset + 8), orderRate: buffer.readDoubleLE(offset + 16), positionRate: buffer.readDoubleLE(offset + 24) };
+    });
+    rules.push({ path: string(rule, 0, 256), type: rule.readUInt32LE(256), currency: string(rule, 260, 32), tiers });
+    cursor += tierCount * MARGIN_RULE_TIER_BYTES;
+  }
+  return rules;
 }
 
 function matchesPath(pattern: string, path: string): boolean {
@@ -131,7 +167,7 @@ function mergeConditions(base: Buffer, override: Buffer): Buffer {
   return result;
 }
 
-export function parseSymbolDetails(payload: Uint8Array, profile?: Pick<WebAccountModel, 'tradeOverrides'>): WebSymbolDetails[] {
+export function parseSymbolDetails(payload: Uint8Array, profile?: Pick<WebAccountModel, 'tradeOverrides'> & Partial<Pick<WebAccountModel, 'marginRules'>>): WebSymbolDetails[] {
   const buffer = Buffer.from(payload);
   if (buffer.length < 4) throw new RangeError('Truncated symbol detail count');
   const count = buffer.readUInt32LE(0);
@@ -188,6 +224,21 @@ export function parseSymbolDetails(payload: Uint8Array, profile?: Pick<WebAccoun
       calcMode: record.readUInt32LE(1468),
       spreadBalance: conditions.readInt32LE(260),
       spreadAdjustment: conditions.readInt32LE(256),
+      margin: {
+        calcMode: record.readUInt32LE(1468),
+        tickSize: record.readDoubleLE(1448),
+        tickValue: record.readDoubleLE(1440),
+        contractSize: record.readDoubleLE(1456),
+        hedgedMargin: conditions.readDoubleLE(524),
+        initialMargin: conditions.readDoubleLE(372),
+        maintenanceMargin: conditions.readDoubleLE(380),
+        currencyBase: string(record, 1276, 32),
+        currencyMargin: string(record, 1340, 32),
+        isLargeLeg: !!(conditions.readUInt32LE(368) & 4),
+        initialRates: Array.from({ length: 8 }, (_, index) => conditions.readDoubleLE(388 + index * 8)),
+        maintenanceRates: Array.from({ length: 8 }, (_, index) => conditions.readDoubleLE(452 + index * 8)),
+        rule: (profile?.marginRules ?? []).find((rule) => matchesPath(rule.path, path)) ?? null,
+      },
       allowsNegativePrices: !!(record.readUInt32LE(1416) & 8),
     });
   }
