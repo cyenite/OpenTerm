@@ -95,6 +95,19 @@ test('a flood of planted key rows cannot hide the account\'s own key', async () 
   assert.deepEqual(await accountRootKey(victim.account, victim.user.id), key, 'the own key sits behind 150 older public rows and is still found');
 });
 
+test('rows planted after the account\'s key cost its lookup nothing', async () => {
+  const server = new FakeAppwrite();
+  const victim = await signedIn(server);
+  server.rowTime = new Date(1_800_000_000_000 - 3_600_000).toISOString();
+  const key = await accountRootKey(victim.account, victim.user.id);
+  server.rowTime = new Date(1_800_000_000_000).toISOString();
+  const intruder = await signedIn(server, 'mallory@example.com');
+  for (let index = 0; index < 250; index++) await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { owner: victim.user.id, rootKey: Buffer.alloc(32, 1).toString('base64') }, permissions: ['read("any")'] });
+  const before = server.requests.length;
+  assert.deepEqual(await accountRootKey(victim.account, victim.user.id), key);
+  assert.equal(server.requests.length - before, 1, 'one page, the first row');
+});
+
 test('a commit lands only on the head it was based on, and reads give back what was written', async () => {
   const server = new FakeAppwrite();
   const { account, user } = await signedIn(server);

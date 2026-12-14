@@ -153,17 +153,23 @@ export class FakeAppwrite {
       let found = [...rows.values()].filter(canRead);
       let limit = 25;
       let select: readonly unknown[] | null = null;
+      let cursor: unknown = null;
+      const orders: ((left: FakeRow, right: FakeRow) => number)[] = [];
       for (const { method: kind, attribute, values = [] } of queries) {
         const value = (row: FakeRow) => attribute === '$id' ? row.id : attribute === '$createdAt' ? row.createdAt : row.data[attribute!];
+        const compare = (left: FakeRow, right: FakeRow) => attribute === '$id' ? String(value(left)).localeCompare(String(value(right))) : attribute === '$createdAt' ? Date.parse(String(value(left))) - Date.parse(String(value(right))) : Number(value(left)) - Number(value(right));
         if (kind === 'equal') found = found.filter((row) => values.includes(value(row)));
         else if (kind === 'lessThan' && attribute === '$createdAt') found = found.filter((row) => Date.parse(String(value(row))) < Date.parse(String(values[0])));
         else if (kind === 'lessThan') found = found.filter((row) => Number(value(row)) < Number(values[0]));
-        else if (kind === 'cursorAfter') found = found.slice(found.findIndex((row) => row.id === values[0]) + 1);
-        else if (kind === 'orderDesc') found = [...found].sort((left, right) => Number(value(right)) - Number(value(left)));
+        else if (kind === 'cursorAfter') cursor = values[0];
+        else if (kind === 'orderAsc') orders.push(compare);
+        else if (kind === 'orderDesc') orders.push((left, right) => compare(right, left));
         else if (kind === 'limit') limit = Number(values[0]);
         else if (kind === 'select') select = values;
         else return failure(400, 'general_query_invalid');
       }
+      if (orders.length) found = [...found].sort((left, right) => orders.reduce((order, next) => order || next(left, right), 0));
+      if (cursor !== null) found = found.slice(found.findIndex((row) => row.id === cursor) + 1);
       const shown = found.slice(0, limit).map((row) => {
         const full: Record<string, unknown> = { $id: row.id, $createdAt: row.createdAt, $permissions: row.readers, ...row.data };
         return select ? Object.fromEntries(Object.entries(full).filter(([key]) => select!.includes(key))) : full;

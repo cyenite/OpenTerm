@@ -36,21 +36,21 @@ const isOnlyFor = (row: Record<string, unknown>, userId: string) => {
 // server's own, so nothing can be squatted. Two computers signing in for the first time at once each
 // create a row, then both settle on the older one.
 export async function accountRootKey(account: OpenTermAccount, userId: string): Promise<Buffer> {
-  // Every page is read: rows planted with this owner can slow the lookup, never hide the real key.
+  // Oldest first, stopping at the first trusted row: rows planted with this owner cost a page only
+  // when they are older than the account's key, which needs its id before its first sign-in.
   const oldest = async () => {
-    const keys: Record<string, unknown>[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const page = [query('equal', 'owner', [userId]), query('limit', undefined, [PAGE]), ...(cursor ? [query('cursorAfter', undefined, [cursor])] : [])];
+      const page = [query('equal', 'owner', [userId]), query('orderAsc', '$createdAt'), query('orderAsc', '$id'), query('limit', undefined, [PAGE]), ...(cursor ? [query('cursorAfter', undefined, [cursor])] : [])];
       const reply = await account.request('GET', withQueries(rows('keys'), page));
       if (reply.status !== 200) throw new AccountRequestError(reply.status, String(reply.body.type ?? ''), `The OpenTerm server answered ${reply.status} for the sync key.`);
       const found = (reply.body.rows as Record<string, unknown>[] | undefined) ?? [];
-      keys.push(...found.filter((row) => typeof row.rootKey === 'string' && isOnlyFor(row, userId)));
-      if (found.length < PAGE) break;
-      cursor = String(found[found.length - 1].$id);
+      const trusted = found.find((row) => typeof row.rootKey === 'string' && isOnlyFor(row, userId));
+      if (trusted) return Buffer.from(String(trusted.rootKey), 'base64');
+      const last = found.length === PAGE ? String(found[found.length - 1].$id) : null;
+      if (!last || last === cursor) return null;
+      cursor = last;
     }
-    keys.sort((left, right) => Date.parse(String(left.$createdAt)) - Date.parse(String(right.$createdAt)) || String(left.$id).localeCompare(String(right.$id)));
-    return keys.length ? Buffer.from(String(keys[0].rootKey), 'base64') : null;
   };
   const found = await oldest();
   if (found) return found;
