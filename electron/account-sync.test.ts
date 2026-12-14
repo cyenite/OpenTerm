@@ -55,9 +55,9 @@ test('another account cannot plant or squat a sync key', async () => {
   server.rowTime = new Date(1_800_000_000_000 - 3_600_000).toISOString();
   const planted = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: victim.user.id, data: { rootKey: Buffer.alloc(32, 7).toString('base64') }, permissions: [`read("user:${intruder.user.id}")`] });
   assert.equal(planted.status, 201, 'the old key id was the victim\'s user id, free for anyone to take');
-  const everyone = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 5).toString('base64') }, permissions: ['read("any")', `read("user:${intruder.user.id}")`] });
+  const everyone = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { owner: victim.user.id, rootKey: Buffer.alloc(32, 5).toString('base64') }, permissions: ['read("any")', `read("user:${intruder.user.id}")`] });
   assert.equal(everyone.status, 201, 'anyone can publish a key every account reads, older than the victim\'s first');
-  const users = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 6).toString('base64') }, permissions: ['read("users")'] });
+  const users = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { owner: victim.user.id, rootKey: Buffer.alloc(32, 6).toString('base64') }, permissions: ['read("users")'] });
   assert.equal(users.status, 201);
   server.rowTime = new Date(1_800_000_000_000).toISOString();
   const shared = intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 9).toString('base64') }, permissions: [`read("user:${victim.user.id}")`] });
@@ -76,6 +76,23 @@ test('a password reset emails a link to the reset page, and says the same for an
   await office.service.handle('sync.sendPasswordReset', { email: 'nobody@example.com' });
   assert.deepEqual(server.recoveryMails, [{ email: 'ada@example.com', url: FAKE_ACCOUNT_ENDPOINT.resetUrl }]);
   assert.equal(office.view().error, null);
+});
+
+test('a flood of planted key rows cannot hide the account\'s own key', async () => {
+  const server = new FakeAppwrite();
+  const victim = await signedIn(server);
+  const key = await accountRootKey(victim.account, victim.user.id);
+  const intruder = await signedIn(server, 'mallory@example.com');
+  server.rowTime = new Date(1_800_000_000_000 - 3_600_000).toISOString();
+  for (let index = 0; index < 150; index++) {
+    const reply = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { owner: victim.user.id, rootKey: Buffer.alloc(32, index % 250).toString('base64') }, permissions: ['read("any")'] });
+    assert.equal(reply.status, 201);
+  }
+  const keys = server.rows('keys');
+  const own = [...keys.entries()].find(([, row]) => row.readers.includes(`read("user:${victim.user.id}")`))!;
+  keys.delete(own[0]);
+  keys.set(own[0], own[1]);
+  assert.deepEqual(await accountRootKey(victim.account, victim.user.id), key, 'the own key sits behind 150 older public rows and is still found');
 });
 
 test('a commit lands only on the head it was based on, and reads give back what was written', async () => {

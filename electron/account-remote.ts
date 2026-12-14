@@ -36,16 +36,25 @@ const isOnlyFor = (row: Record<string, unknown>, userId: string) => {
 // server's own, so nothing can be squatted. Two computers signing in for the first time at once each
 // create a row, then both settle on the older one.
 export async function accountRootKey(account: OpenTermAccount, userId: string): Promise<Buffer> {
+  // Every page is read: rows planted with this owner can slow the lookup, never hide the real key.
   const oldest = async () => {
-    const reply = await account.request('GET', withQueries(rows('keys'), [query('limit', undefined, [PAGE])]));
-    if (reply.status !== 200) throw new AccountRequestError(reply.status, String(reply.body.type ?? ''), `The OpenTerm server answered ${reply.status} for the sync key.`);
-    const keys = ((reply.body.rows as Record<string, unknown>[] | undefined) ?? []).filter((row) => typeof row.rootKey === 'string' && isOnlyFor(row, userId));
+    const keys: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const page = [query('equal', 'owner', [userId]), query('limit', undefined, [PAGE]), ...(cursor ? [query('cursorAfter', undefined, [cursor])] : [])];
+      const reply = await account.request('GET', withQueries(rows('keys'), page));
+      if (reply.status !== 200) throw new AccountRequestError(reply.status, String(reply.body.type ?? ''), `The OpenTerm server answered ${reply.status} for the sync key.`);
+      const found = (reply.body.rows as Record<string, unknown>[] | undefined) ?? [];
+      keys.push(...found.filter((row) => typeof row.rootKey === 'string' && isOnlyFor(row, userId)));
+      if (found.length < PAGE) break;
+      cursor = String(found[found.length - 1].$id);
+    }
     keys.sort((left, right) => Date.parse(String(left.$createdAt)) - Date.parse(String(right.$createdAt)) || String(left.$id).localeCompare(String(right.$id)));
     return keys.length ? Buffer.from(String(keys[0].rootKey), 'base64') : null;
   };
   const found = await oldest();
   if (found) return found;
-  const created = await account.request('POST', rows('keys'), { rowId: 'unique()', data: { rootKey: randomBytes(ROOT_KEY_BYTES).toString('base64') }, permissions: [`read("user:${userId}")`] });
+  const created = await account.request('POST', rows('keys'), { rowId: 'unique()', data: { owner: userId, rootKey: randomBytes(ROOT_KEY_BYTES).toString('base64') }, permissions: [`read("user:${userId}")`] });
   if (created.status !== 201) throw new AccountRequestError(created.status, String(created.body.type ?? ''), `The OpenTerm server answered ${created.status} when making the sync key.`);
   const settled = await oldest();
   if (!settled) throw new AccountRequestError(404, 'key', 'The sync key of this account could not be read.');
