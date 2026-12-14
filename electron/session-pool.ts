@@ -135,7 +135,11 @@ export class SessionPool extends EventEmitter {
     else if (event === 'journal') this.emit('journal', accountId, data as JournalEntry);
   }
 
+  // Links report every latency ping as a `link` event, so an unchanged state is not news: each
+  // one would otherwise rewrite sync presence and push the copier view about once a second.
   private setState(state: CopierLinkState): void {
+    const previous = this.states.get(state.accountId);
+    if (previous?.state === state.state && previous.error === state.error) return;
     this.states.set(state.accountId, state);
     this.emit('state', state);
   }
