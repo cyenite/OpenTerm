@@ -6,7 +6,9 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // Decimal places for a tick size: 0.00001 → 5, 0.25 → 2, 1 → 0.
 export function precisionOf(tickSize: number): number {
   if (!(tickSize > 0)) return 2;
-  const text = tickSize.toString();
+  // 10 ** -5 is 0.000009999999999999999 in floating point; rounding to 12 significant digits
+  // drops that noise so it reads as 0.00001.
+  const text = Number(tickSize.toPrecision(12)).toString();
   if (text.includes('e-')) return Number(text.split('e-')[1]);
   return text.includes('.') ? text.split('.')[1].length : 0;
 }
