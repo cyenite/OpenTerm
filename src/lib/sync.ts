@@ -1,4 +1,4 @@
-import type { SyncApi, SyncMethod, SyncMethods, SyncSnapshot, SyncSourceRequest, SyncStatus, SyncView } from '../../shared/sync';
+import type { RendererSyncKind, SyncApi, SyncMethod, SyncMethods, SyncSnapshot, SyncSourceRequest, SyncStatus, SyncView } from '../../shared/sync';
 import { Store } from './store';
 import { syncedStores, syncSources } from './sync-sources';
 import { toJson } from './sync-model';
@@ -24,15 +24,22 @@ function showView(view: SyncView): void {
 // Store changes made by applying synced records are not news to the main process.
 let isApplying = false;
 
+const served = new Map<RendererSyncKind, { records: unknown; snapshot: SyncSnapshot }>();
+
 async function serve(request: SyncSourceRequest): Promise<unknown> {
   const source = syncSources[request.kind];
   if (request.method === 'validate') return source.validate(request.value, request.id) ?? null;
   if (request.method === 'snapshot') {
-    const values = toJson(await source.snapshot()) as SyncSnapshot['values'];
+    const records = await source.snapshot();
+    const last = served.get(request.kind);
+    if (last?.records === records) return last.snapshot;
+    const values = toJson(records) as SyncSnapshot['values'];
     const invalid = Object.entries(values).flatMap(([id, value]) => {
       try { source.validate(value, id); return []; } catch { return [id]; }
     });
-    return { values, invalid } satisfies SyncSnapshot;
+    const snapshot: SyncSnapshot = { values, invalid };
+    served.set(request.kind, { records, snapshot });
+    return snapshot;
   }
   isApplying = true;
   try { await source.apply(request.change); }

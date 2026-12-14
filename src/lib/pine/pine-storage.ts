@@ -49,11 +49,20 @@ export async function loadSource(id: string): Promise<string | undefined> {
   return typeof source === 'string' ? source : undefined;
 }
 
-export async function saveScript(record: { id: string }, source: string): Promise<void> {
+// `source` undefined keeps the saved source; null removes it.
+export async function saveScript(record: { id: string }, source: string | null | undefined): Promise<void> {
   const db = await open();
   const transaction = db.transaction([SCRIPTS, SOURCES], 'readwrite');
   transaction.objectStore(SCRIPTS).put(record);
-  transaction.objectStore(SOURCES).put(source, record.id);
+  if (source === null) transaction.objectStore(SOURCES).delete(record.id);
+  else if (source !== undefined) transaction.objectStore(SOURCES).put(source, record.id);
+  await finished(transaction);
+}
+
+export async function saveSource(id: string, source: string): Promise<void> {
+  const db = await open();
+  const transaction = db.transaction(SOURCES, 'readwrite');
+  transaction.objectStore(SOURCES).put(source, id);
   await finished(transaction);
 }
 

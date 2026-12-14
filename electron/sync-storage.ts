@@ -149,25 +149,40 @@ export class CredentialStore {
 
 // The engine's state holds merge bases, secrets included, so it is sealed with the state key.
 // An unreadable file (another key, damage) starts the state over, which a sync then rebuilds.
+// Sync reads the state on most of its steps, and decrypting the file for each read blocked the
+// main process (pointer input with it) for 140 ms at 37 MB. Only this store writes the file, so
+// the last state written is kept in memory; a failed write drops it, and the file is read again.
 export class EncryptedStateStore implements SyncStateStore {
   private readonly store: JsonStore<string | null>;
+  private current: Promise<SyncState | null> | null = null;
 
   constructor(private readonly file: string, private readonly key: Buffer, private readonly context: { readonly epoch: number; readonly repoId: number }) {
     this.store = new JsonStore(file, (value) => typeof value === 'string' ? value : null, () => null);
   }
 
-  async load(): Promise<SyncState | null> {
+  load(): Promise<SyncState | null> {
+    return this.current ??= this.read();
+  }
+
+  async save(state: SyncState): Promise<void> {
+    try {
+      await this.store.save(seal(this.key, Buffer.from(JSON.stringify(state)), { purpose: 'state', ...this.context }).toString('base64'));
+      this.current = Promise.resolve(state);
+    } catch (error) {
+      this.current = null;
+      throw error;
+    }
+  }
+
+  async remove(): Promise<void> {
+    this.current = Promise.resolve(null);
+    await fs.rm(this.file, { force: true });
+  }
+
+  private async read(): Promise<SyncState | null> {
     const sealed = await this.store.load().catch(() => null);
     if (!sealed) return null;
     try { return JSON.parse(open(this.key, Buffer.from(sealed, 'base64'), { purpose: 'state', ...this.context }, MAX_STATE_BYTES).toString('utf8')) as SyncState; }
     catch { return null; }
-  }
-
-  save(state: SyncState): Promise<void> {
-    return this.store.save(seal(this.key, Buffer.from(JSON.stringify(state)), { purpose: 'state', ...this.context }).toString('base64'));
-  }
-
-  async remove(): Promise<void> {
-    await fs.rm(this.file, { force: true });
   }
 }

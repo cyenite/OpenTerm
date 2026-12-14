@@ -9,7 +9,7 @@ import { drawingTools } from './drawing-tools';
 import { indicatorFavorites } from './indicator-favorites';
 import { isChartTimeframe, type ChartTimeframe } from './mt5-timeframes';
 import { pineSourceProblem } from './pine/pine-script';
-import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, removePineScripts, restorePineScript } from './pine/pine-scripts';
+import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, removePineScripts, restorePineScript, type PineScript } from './pine/pine-scripts';
 import { priceAlerts, updateAlerts } from './price-alerts';
 import { restoreAlerts } from './price-alerts-model';
 import { riskPreferences, riskTicketStorageKeys } from './risk-preferences';
@@ -30,6 +30,8 @@ import { markSyncedDrawings, workspace } from './workspace';
 // process holds the keys and the engine, and asks for these over IPC.
 
 export interface RendererSource {
+  // The very object returned last time means nothing changed, and `serve` (sync.ts) answers with
+  // what it sent then instead of copying and checking every record again.
   readonly snapshot: () => Records | Promise<Records>;
   // Throws when the record must not be applied under that id.
   readonly validate: (value: Json, id: string) => void;
@@ -107,8 +109,27 @@ function watchlistsFromMap(market: string, value: Json, activeId: string): Watch
 
 const conflictPattern = /~conflict~[^~]*~(\d+)$/;
 
+// A TradingView script may come without its source: the receiving computer fetches it by id and
+// version. A pasted script's source exists nowhere else, so it always travels.
 function checkPineScript(value: Json, id: string): void {
-  if (!isObject(value) || typeof value.source !== 'string' || pineSourceProblem(value.source) || !restorePineScript({ ...value, id })) fail(`Pine script ${id} is not readable.`);
+  const script = isObject(value) ? restorePineScript({ ...value, id }) : null;
+  const source = isObject(value) ? value.source : undefined;
+  const origin = script?.origin;
+  const isFetchable = origin?.kind === 'tradingview' && typeof origin.scriptId === 'string' && Number.isInteger(origin.version) && source === undefined;
+  if (!script || !(isFetchable || (typeof source === 'string' && !pineSourceProblem(source)))) fail(`Pine script ${id} is not readable.`);
+}
+
+// Read again only when the list of scripts changes: every other edit also asks for a snapshot,
+// and rebuilding a thousand records each time held the window.
+let pineSnapshot: { scripts: readonly PineScript[]; records: Promise<Records> } | null = null;
+
+async function pineRecords(scripts: readonly PineScript[]): Promise<Records> {
+  const entries = await Promise.all(scripts.map(async ({ id, ...script }) => {
+    if (script.origin.kind === 'tradingview') return [id, toJson(script)] as const;
+    const source = await pineScriptSource(id).catch(() => null);
+    return [id, toJson(source === null ? script : { ...script, source })] as const;
+  }));
+  return Object.fromEntries(entries);
 }
 
 const riskTicketIds = markets.map(({ key }) => `riskTicket:${key}`);
@@ -134,14 +155,18 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
     },
   },
   pineScript: {
-    // A script whose source is missing is still listed, so it reads as invalid rather than deleted.
+    // A pasted script whose source is missing is still listed, so it reads as invalid rather than
+    // deleted. TradingView scripts travel without theirs: reading a thousand sources for every
+    // snapshot, and holding them in the sync state, froze both processes on each edit.
     snapshot: async () => {
       await pineScriptsReady;
-      const entries = await Promise.all(pineScripts.get().scripts.map(async ({ id, ...script }) => {
-        const source = await pineScriptSource(id).catch(() => null);
-        return [id, toJson(source === null ? script : { ...script, source })] as const;
-      }));
-      return Object.fromEntries(entries);
+      const { scripts } = pineScripts.get();
+      if (pineSnapshot?.scripts !== scripts) {
+        const records = pineRecords(scripts);
+        pineSnapshot = { scripts, records };
+        records.catch(() => { if (pineSnapshot?.records === records) pineSnapshot = null; });
+      }
+      return pineSnapshot.records;
     },
     validate: checkPineScript,
     // Both computers edited a script: the copy kept from this one is named so it can be told apart.
@@ -149,7 +174,7 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
       if (change.deletes.length) removePineScripts(change.deletes);
       for (const [id, value] of Object.entries(change.upserts)) {
         checkPineScript(value, id);
-        const { source, ...fields } = value as { source: string };
+        const { source, ...fields } = value as { source?: string };
         const script = restorePineScript({ ...fields, id })!;
         const conflict = conflictPattern.exec(id);
         const name = conflict && !script.name.includes('(conflict') ? `${script.name} (conflict, ${new Date(Number(conflict[1])).toISOString().slice(0, 10)})` : script.name;

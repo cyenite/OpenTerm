@@ -121,6 +121,35 @@ test('engine state is sealed on disk and unreadable with another key', async () 
   assert.equal(await store.load(), null);
 });
 
+test('engine state is read from disk once and kept in memory after each write', async () => {
+  const file = await scratch('sync-state.json');
+  const keys = deriveKeys(Buffer.alloc(32, 1));
+  const state = { head: 'c1', clock: null, highWater: 3, isApplying: false, manifest: null, bases: {}, pending: {} };
+  await new EncryptedStateStore(file, keys.state, { epoch: 1, repoId }).save(state);
+  const store = new EncryptedStateStore(file, keys.state, { epoch: 1, repoId });
+  assert.deepEqual(await store.load(), state);
+  await fs.writeFile(file, '"damaged"');
+  assert.deepEqual(await store.load(), state, 'a second read does not decrypt the file again');
+  const next = { ...state, head: 'c2', highWater: 4 };
+  await store.save(next);
+  assert.equal(await store.load(), next);
+});
+
+test('a failed engine state write leaves the next read to the file', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const file = await scratch('sync-state.json');
+  const keys = deriveKeys(Buffer.alloc(32, 1));
+  const store = new EncryptedStateStore(file, keys.state, { epoch: 1, repoId });
+  const state = { head: 'c1', clock: null, highWater: 3, isApplying: false, manifest: null, bases: {}, pending: {} };
+  await store.save(state);
+  await fs.chmod(path.dirname(file), 0o500);
+  try {
+    await assert.rejects(store.save({ ...state, head: 'c2', isApplying: true }));
+    assert.deepEqual(await store.load(), state);
+  } finally {
+    await fs.chmod(path.dirname(file), 0o700);
+  }
+});
+
 test('pairing words are six list words, stable per key and different between keys', async () => {
   const words = pairingWords(laptop.publicKey);
   assert.equal(words.length, 6);
