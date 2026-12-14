@@ -23,6 +23,14 @@ export interface SyncRemote {
   commit(parent: string | null, writes: ReadonlyMap<string, Buffer | null>): Promise<string | null>;
   // The remote's own clock, which presence and leases are measured on; local time when absent.
   serverNow?(): number;
+  // Deletes up to `limit` stored objects the manifest at `head` does not name, for a remote that
+  // keeps objects apart from commits and so cannot tell which are unused on its own.
+  prune?(head: string, keep: ReadonlySet<string>, limit: number): Promise<SyncPruneResult>;
+}
+
+export interface SyncPruneResult {
+  readonly deleted: number;
+  readonly hasMore: boolean;
 }
 
 export type SourceChange = SyncSourceChange;
@@ -127,6 +135,10 @@ export class SyncEngine {
   private queue: Promise<unknown> = Promise.resolve();
   // The head the last sync in this process ended on, when it left nothing unread.
   private syncedHead: string | null = null;
+  // Envelopes of a push that has not landed yet. Sealing draws a fresh nonce, so a retry that sealed
+  // again would name every object anew, and a remote that took part of the last attempt (an upload
+  // cut off by a write limit) would start over each time and never finish.
+  private readonly sealed = new Map<string, { readonly payload: Buffer; readonly generation: number; readonly envelope: Buffer }>();
 
   constructor(private readonly deps: SyncEngineDeps) {
     this.now = deps.now ?? Date.now;
@@ -233,6 +245,17 @@ export class SyncEngine {
     if (head === null || !envelope) return null;
     const state = await this.deps.store.load();
     return { head, manifest: openManifest(keys, envelope, { epoch, repoId, highWater: state?.highWater ?? 0 }) };
+  }
+
+  // Null when the remote has nothing to prune or this computer has not synced yet.
+  prune(limit: number): Promise<SyncPruneResult | null> {
+    return this.exclusive(async () => {
+      const { remote } = this.deps;
+      const state = await this.deps.store.load();
+      if (!remote.prune || !state?.head || !state.manifest || state.isApplying) return null;
+      const keep = new Set(Object.values(state.manifest.records).flatMap((entry) => entry.hash ? [objectPath(entry.hash)] : []));
+      return remote.prune(state.head, keep, limit);
+    });
   }
 
   private exclusive<T>(run: () => Promise<T>): Promise<T> {
@@ -409,8 +432,16 @@ export class SyncEngine {
       return { status: 'synced', outcome: { status: 'synced', pulled, pushed: 0, conflicts, copies, skipped: [...skipped] } };
     }
     const pushed = this.prepare(view, merged, toPush, skipped, horizon);
-    const head = await this.deps.remote.commit(view.head, pushed.writes);
+    let head: string | null;
+    // A push that failed part-way keeps what it stamped, so the next attempt seals the same records
+    // and finds the objects this one already uploaded (a first upload past a server's write limit).
+    try { head = await this.deps.remote.commit(view.head, pushed.writes); }
+    catch (error) {
+      await this.deps.store.save({ ...pulledState, clock: this.clock.last }).catch(() => undefined);
+      throw error;
+    }
     if (head === null) return { status: 'retry', state: { ...pulledState, clock: this.clock.last } };
+    this.sealed.clear();
     const bases = { ...view.records };
     for (const key of pushed.written) bases[key] = merged[key];
     const left = Object.fromEntries(Object.entries(pending).filter(([key]) => !pushed.written.has(key)));
@@ -473,7 +504,10 @@ export class SyncEngine {
       if (record.deletedHlc) {
         records[key] = { hash: null, hlc: record.deletedHlc, schema, generation };
       } else {
-        const envelope = seal(recordCipherKey(keys, key), encodePayload(record as unknown as Json), this.recordContext(key, generation));
+        const payload = encodePayload(record as unknown as Json);
+        const cached = this.sealed.get(key);
+        const envelope = cached?.generation === generation && cached.payload.equals(payload) ? cached.envelope : seal(recordCipherKey(keys, key), payload, this.recordContext(key, generation));
+        this.sealed.set(key, { payload, generation, envelope });
         if (envelope.length > MAX_ENVELOPE_BYTES) { skipped.add(key); continue; }
         const hash = envelopeHash(envelope);
         writes.set(objectPath(hash), envelope);

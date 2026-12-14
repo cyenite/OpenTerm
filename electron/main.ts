@@ -877,6 +877,7 @@ if (!app.requestSingleInstanceLock()) {
       journal: (message) => journal(message, 'Sync'),
       openExternal: (url) => shell.openExternal(url),
       revealFile: (file) => shell.showItemInFolder(file),
+      account: endpoints.account,
       sources: () => [
         ...mainSyncSources({
           accounts: () => accounts, automation: () => automation, device, onAccountsChanged: () => send('accounts', accountProfiles()), journal: (message) => journal(message, 'Sync'),

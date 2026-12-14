@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { passphraseProblem, syncKindInfo, syncStatuses, type SyncAttention, type SyncMethod, type SyncMethods, type SyncResolution, type SyncView } from '../../../shared/sync';
+import { passphraseProblem, syncKindInfo, syncProgressLabel, syncStatuses, type SyncAttention, type SyncMethod, type SyncMethods, type SyncResolution, type SyncView } from '../../../shared/sync';
 import { confirmAction } from '../../lib/confirm';
 import { showNotice } from '../../lib/notice';
 import { useStore } from '../../lib/store';
@@ -53,12 +53,73 @@ function DeviceCode({ view }: SyncStepProps) {
   );
 }
 
+interface AccountSignInProps {
+  view: SyncView;
+  isReconnect?: boolean;
+}
+
+// The password goes to the OpenTerm server only to sign in; OpenTerm keeps the session, never the password.
+function AccountSignIn({ view, isReconnect = false }: AccountSignInProps) {
+  const { error, isBusy, run } = useAction();
+  const [isNew, setIsNew] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState(isReconnect ? view.repository ?? '' : '');
+  const [password, setPassword] = useState('');
+  const isReady = email.trim().includes('@') && password.length >= (isNew ? 8 : 1);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!isReady || isBusy) return;
+    if (isNew) void run('sync.signUp', { name: name.trim(), email: email.trim(), password });
+    else void run('sync.signIn', { email: email.trim(), password });
+  };
+  if (view.isAccountSigningIn) {
+    return (
+      <>
+        <p className="st-sub">Finish signing in with Google on the page that opened in your browser.</p>
+        <div className="st-row">
+          <button type="button" className="pill st-btn tap" onClick={() => void requestSync('sync.cancel', {})}>Cancel</button>
+          <Waiting text="Waiting for Google" />
+        </div>
+        <ErrorLine error={view.error} />
+      </>
+    );
+  }
+  return (
+    <form onSubmit={submit}>
+      {isNew && (
+        <>
+          <label className="st-lab" htmlFor="account-name">Name</label>
+          <input id="account-name" className="st-inp plain" type="text" value={name} autoComplete="name" onChange={(event) => setName(event.target.value)} />
+        </>
+      )}
+      <label className="st-lab" htmlFor="account-email">Email</label>
+      <input id="account-email" className="st-inp plain" type="email" value={email} autoComplete={isNew ? 'email' : 'username'} spellCheck={false} onChange={(event) => setEmail(event.target.value)} />
+      <label className="st-lab" htmlFor="account-password">Password</label>
+      <input id="account-password" className="st-inp plain" type="password" value={password} autoComplete={isNew ? 'new-password' : 'current-password'} aria-describedby={isNew ? 'account-password-hint' : undefined} onChange={(event) => setPassword(event.target.value)} />
+      {isNew && <p id="account-password-hint" className="st-hint">At least 8 characters. This account also signs you in to Tradescribe.</p>}
+      <div className="st-row">
+        <button type="submit" className="st-go tap" aria-disabled={isBusy || !isReady}>{isBusy ? 'Signing in…' : isNew ? 'Create account' : 'Sign in'}</button>
+        <button type="button" className="pill st-btn tap" aria-disabled={isBusy} onClick={() => void run('sync.signInWithGoogle', {})}>Continue with Google</button>
+        {!isReconnect && <button type="button" className="st-link plain tap" onClick={() => { setIsNew(!isNew); setPassword(''); }}>{isNew ? 'I have an account' : 'Create an account'}</button>}
+      </div>
+      <ErrorLine error={error ?? view.error} />
+    </form>
+  );
+}
+
 function StartStep({ view }: SyncStepProps) {
   const { error, isBusy, run } = useAction();
   return (
     <>
+      {view.canUseAccount && !view.userCode && (
+        <div className="card st-pad">
+          <div className="st-ttl">Sync with an OpenTerm account</div>
+          <p className="st-sub">Sign in on each computer and your layouts, drawings, watchlists and settings follow you. A Tradescribe account works here too. Saved broker passwords and the CID never go to the OpenTerm server.</p>
+          <AccountSignIn view={view} />
+        </div>
+      )}
       <div className="card st-pad">
-        <div className="st-ttl">Sync with GitHub</div>
+        <div className="st-ttl">{view.canUseAccount ? 'Or sync with GitHub' : 'Sync with GitHub'}</div>
         <ol className="st-steps">
           <li>Create an empty <b>private</b> repository for sync. <button type="button" className="st-link plain tap" onClick={() => void requestSync('sync.open', { page: 'newRepository' })}>Create one on GitHub</button></li>
           <li>Install the <b>OpenTerm5 Sync</b> app on that repository only. <button type="button" className="st-link plain tap" onClick={() => void requestSync('sync.open', { page: 'install' })}>Install the app</button></li>
@@ -66,7 +127,7 @@ function StartStep({ view }: SyncStepProps) {
         </ol>
         {view.userCode ? <DeviceCode view={view} /> : <div className="st-row"><button type="button" className="st-go tap" aria-disabled={isBusy} onClick={() => void run('sync.connect', {})}>Connect GitHub</button></div>}
         {!view.userCode && <p className="st-hint">To end OpenTerm's access to GitHub after you stop syncing, <button type="button" className="st-link plain tap" onClick={() => void requestSync('sync.open', { page: 'authorizations' })}>revoke it on GitHub</button>.</p>}
-        <ErrorLine error={error ?? view.error} />
+        <ErrorLine error={error ?? (view.isAccountSigningIn ? null : view.error)} />
       </div>
       {!view.userCode && (
         <div className="card st-pad">
@@ -333,31 +394,51 @@ function PairingRequests({ view }: SyncStepProps) {
 
 const formatWhen = (time: number | null) => time ? new Date(time).toLocaleString() : 'never';
 
+// A long transfer shows how far it got, and when a pause for the server's limit ends.
+function TransferProgress({ view }: SyncStepProps) {
+  const { progress } = view;
+  if (!progress) return null;
+  const percent = progress.total ? Math.floor((progress.done / progress.total) * 100) : 0;
+  const resumesAt = view.status === 'waiting' && view.nextRunAt ? new Date(view.nextRunAt).toLocaleTimeString() : null;
+  return (
+    <div className="st-transfer">
+      <p className="st-sub" role="status">{syncProgressLabel(progress)}{resumesAt ? `. The server takes a limited number of items a minute, so this carries on at ${resumesAt}.` : '.'}</p>
+      <div className="prog st-progress" role="progressbar" aria-label="Sync progress" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
+        <span style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function OnCard({ view }: SyncStepProps) {
   const { error, isBusy, run } = useAction();
   const status = syncStatuses.find((item) => item.key === view.status)?.label;
   const isFile = view.backend === 'file';
+  const isAccount = view.backend === 'account';
   const isWarned = view.status === 'attention' || !!view.attention || view.pairingRequests.length > 0;
   const isQuiet = view.status === 'offline' || view.status === 'retrying';
+  const isSyncing = view.status === 'syncing' || view.status === 'waiting';
   const disconnect = async () => {
     const isConfirmed = await confirmAction({
       title: 'Stop syncing this computer?',
-      body: `This computer forgets the sync key and stops syncing. Your data here and in the ${isFile ? 'sync file' : 'repository'} stays.${isFile ? '' : ' To also end OpenTerm\'s access to GitHub, revoke it on GitHub afterwards.'}`,
+      body: isAccount
+        ? 'This computer signs out of your OpenTerm account and stops syncing. Your data here and in your account stays.'
+        : `This computer forgets the sync key and stops syncing. Your data here and in the ${isFile ? 'sync file' : 'repository'} stays.${isFile ? '' : ' To also end OpenTerm\'s access to GitHub, revoke it on GitHub afterwards.'}`,
       keepLabel: 'Keep syncing',
       goLabel: 'Stop syncing this computer',
       isDanger: true,
     });
     if (!isConfirmed) return;
     await run('sync.disconnect', {});
-    if (!isFile) showNotice('This computer stopped syncing. To end OpenTerm\'s access, revoke it on GitHub from Settings, Sync.');
+    if (!isFile && !isAccount) showNotice('This computer stopped syncing. To end OpenTerm\'s access, revoke it on GitHub from Settings, Sync.');
   };
   return (
     <div className="card st-pad">
       <div className="st-on-head">
         <i className={isWarned ? 'is-warn' : isQuiet ? 'is-quiet' : ''} aria-hidden />
-        <div className="st-ttl">{isFile ? 'Syncing through a sync file' : `Syncing with ${view.repository}`}</div>
+        <div className="st-ttl">{isAccount ? 'Syncing with your OpenTerm account' : isFile ? 'Syncing through a sync file' : `Syncing with ${view.repository}`}</div>
       </div>
-      <p className="st-sub" role="status">{status}. Last synced {formatWhen(view.lastSyncedAt)}. {isFile ? `File: ${view.repository}.` : `GitHub account: ${view.login ?? 'not connected'}.`}</p>
+      <p className="st-sub" role="status">{status}. Last synced {formatWhen(view.lastSyncedAt)}. {isAccount ? `Account: ${view.repository}.` : isFile ? `File: ${view.repository}.` : `GitHub account: ${view.login ?? 'not connected'}.`}</p>
       {view.userCode && (
         <div className="st-ban" role="group" aria-label="GitHub code">
           <p>Enter this code on the GitHub page that opened in your browser, and check the page names OpenTerm5 Sync:</p>
@@ -376,11 +457,17 @@ function OnCard({ view }: SyncStepProps) {
           <div className="st-row"><button type="button" className="pill st-btn tap" onClick={() => void requestSync('sync.dismissConfirmation', {})}>Done</button></div>
         </div>
       )}
+      <TransferProgress view={view} />
       <PairingRequests view={view} />
-      {view.attention && !view.userCode && <AttentionCallout attention={view.attention} />}
+      {isAccount && view.attention?.reason === 'reconnect' ? (
+        <div className="st-ban is-warn" role="alert">
+          <p>{view.attention.message}</p>
+          <AccountSignIn view={view} isReconnect />
+        </div>
+      ) : view.attention && !view.userCode && <AttentionCallout attention={view.attention} />}
       {!view.isRecoveryConfirmed && <p className="st-ban is-warn" role="note">The recovery code for this sync was never confirmed. Make a new one and save it.</p>}
       {isQuiet && view.error && <p className="st-ban is-warn" role="note">{view.error} OpenTerm keeps your edits and tries again.</p>}
-      <p className="st-sub">Layouts, charts, drawings, watchlists, templates, alerts, Pine scripts, saved accounts and settings stay the same on your computers. Panels, and which layout is in front, stay with each one.</p>
+      <p className="st-sub">Layouts, charts, drawings, watchlists, templates, alerts, Pine scripts, saved accounts and settings stay the same on your computers. Panels, and which layout is in front, stay with each one.{isAccount ? ' Saved passwords and the CID stay on each computer.' : ''}</p>
       {view.devices.length > 0 && (
         <div className="st-drows" role="table" aria-label="Computers">
           <div className="st-drow is-cap" role="row"><span role="columnheader">Computer</span><span role="columnheader">System</span><span role="columnheader">Last synced</span></div>
@@ -394,11 +481,11 @@ function OnCard({ view }: SyncStepProps) {
         </div>
       )}
       <div className="st-row">
-        <button type="button" className="pill st-btn tap" aria-disabled={isBusy || !!view.attention} onClick={() => { if (!view.attention) void run('sync.syncNow', {}); }}>Sync now</button>
-        <button type="button" className="pill st-btn tap" aria-disabled={isBusy} onClick={() => void run('sync.newRecoveryCode', {})}>New recovery code</button>
-        <button type="button" className="pill st-btn tap" onClick={() => void requestSync('sync.open', { page: 'repository' })}>{isFile ? 'Show file' : 'Open repository'}</button>
+        <button type="button" className="pill st-btn tap" aria-disabled={isBusy || isSyncing || !!view.attention} onClick={() => { if (!view.attention && !isSyncing) void run('sync.syncNow', {}); }}>{isSyncing ? 'Syncing…' : 'Sync now'}</button>
+        {!isAccount && <button type="button" className="pill st-btn tap" aria-disabled={isBusy} onClick={() => void run('sync.newRecoveryCode', {})}>New recovery code</button>}
+        {!isAccount && <button type="button" className="pill st-btn tap" onClick={() => void requestSync('sync.open', { page: 'repository' })}>{isFile ? 'Show file' : 'Open repository'}</button>}
         <span className="st-spacer" />
-        <button type="button" className="pill st-btn tap is-danger" aria-disabled={isBusy} onClick={() => void disconnect()}>Disconnect…</button>
+        <button type="button" className="pill st-btn tap is-danger" aria-disabled={isBusy} onClick={() => void disconnect()}>{isAccount ? 'Sign out…' : 'Disconnect…'}</button>
       </div>
       <ErrorLine error={error} />
     </div>
@@ -445,6 +532,14 @@ function SharingCard({ view }: SyncStepProps) {
 
 function factsOf(view: SyncView): [string, string][] {
   const key = view.canKeepSecrets ? 'This computer\'s system keychain' : 'In memory until OpenTerm closes';
+  if (view.phase === 'on' && view.backend === 'account') {
+    return [
+      ['Synced data', `Your OpenTerm account, ${view.repository}`],
+      ['Encryption', 'On this computer, before anything leaves it'],
+      ['Sync key', 'Kept with your OpenTerm account, so signing in is enough on a new computer'],
+      ['Passwords, CID', 'Stay on each computer. Never sent to the OpenTerm server'],
+    ];
+  }
   if (view.phase === 'on') {
     return [
       ['Synced data', view.backend === 'file' ? view.repository ?? 'A sync file' : `${view.repository}, a private repository`],
@@ -452,6 +547,13 @@ function factsOf(view: SyncView): [string, string][] {
       ['Recovery code', view.isRecoveryConfirmed ? 'Confirmed as saved by you' : 'Never confirmed'],
       ['Passwords', view.isSecretsSynced ? 'Synced, encrypted with the sync key' : 'Stay on each computer'],
       ['CID', view.isIdentitySynced ? 'One for all your computers' : 'One per computer'],
+    ];
+  }
+  if (view.canUseAccount) {
+    return [
+      ['Encryption', 'On this computer, before anything leaves it'],
+      ['OpenTerm account', 'The account keeps the sync key: sign in and your data is there. Passwords and the CID never go to it'],
+      ['GitHub or a file', 'Only your computers hold the key. A recovery code unlocks a new one'],
     ];
   }
   return [
@@ -492,12 +594,12 @@ export function SyncSection() {
   return (
     <>
       <h2 className="settings-title">Sync across computers</h2>
-      <p className="settings-lead">Keep your layouts, drawings and settings the same on every computer. Everything is encrypted on this computer before it leaves, so GitHub only ever stores data it cannot read.</p>
+      <p className="settings-lead">Keep your layouts, drawings and settings the same on every computer. Sign in to an OpenTerm account, or keep the data in your own GitHub repository or a sync file. Everything is encrypted on this computer before it leaves.</p>
       {view ? (
         <div className="settings-columns">
           <div className="settings-column"><SyncStep view={view} /></div>
           <div className="settings-column">
-            {view.phase === 'on' && <SharingCard view={view} />}
+            {view.phase === 'on' && view.backend !== 'account' && <SharingCard view={view} />}
             <FactsCard view={view} />
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { syncStatuses } from '../../../shared/sync';
+import { syncProgressLabel, syncStatuses } from '../../../shared/sync';
 import { openApplicationLog } from '../../lib/commands';
 import { journalingStore, showJournaling } from '../../lib/journaling';
 import { journalStatus } from '../../lib/journaling-model';
@@ -88,7 +88,7 @@ function ConnectionRows({ onDone }: ConnectionRowsProps) {
     return () => clearInterval(timer);
   }, []);
   const isTrading = !!status?.isTradeAllowed && !!status.capabilities?.trading;
-  const syncLabel = !sync || sync.phase === 'off' ? 'Off' : `${syncStatuses.find((item) => item.key === syncStatus)?.label ?? 'On'}${sync.lastSyncedAt ? ` · last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : ''}`;
+  const syncLabel = !sync || sync.phase === 'off' ? 'Off' : sync.progress ? syncProgressLabel(sync.progress) : `${syncStatuses.find((item) => item.key === syncStatus)?.label ?? 'On'}${sync.lastSyncedAt ? ` · last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : ''}`;
   const updateLabel = !update ? 'Not checked yet' : update.phase === 'downloaded' ? `${update.version} ready: restart to update` : update.phase === 'restarting' ? `Restarting to install ${update.version}` : update.phase === 'downloading' ? `Downloading ${update.version}: ${Math.floor(update.percent)}%` : update.phase === 'available' ? `${update.version} is available` : 'Up to date';
   const go = (run: () => void) => () => { run(); onDone(); };
   return (
