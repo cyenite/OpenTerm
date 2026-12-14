@@ -38,7 +38,12 @@ export const analysisTourSteps: readonly TourStep[] = [
   { key: 'agent', title: 'The agent', body: 'Ask it to read the chart, mark levels or test a rule on history.', side: 'below', panel: null, targets: ['.agent-button'] },
 ];
 
-export const tourStepsFor = (hasTradingAccount: boolean): readonly TourStep[] => hasTradingAccount ? tourSteps : analysisTourSteps;
+// The browser build has no accounts page and no agent.
+export const webTourSteps: readonly TourStep[] = analysisTourSteps
+  .filter((step) => step.key !== 'agent')
+  .map((step) => step.key === 'pages' ? { ...step, title: 'Settings and search', body: 'Settings and search open from here.' } : step);
+
+export const tourStepsFor = (hasTradingAccount: boolean, isWeb = false): readonly TourStep[] => isWeb ? webTourSteps : hasTradingAccount ? tourSteps : analysisTourSteps;
 
 export interface Size {
   readonly width: number;

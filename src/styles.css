@@ -4039,3 +4039,5 @@ button.is-link {
   width: 64px;
   text-align: right;
 }
+
+.indicator-cell { display: contents; }

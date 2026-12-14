@@ -351,3 +351,11 @@
 .chart-area.is-arranging.is-resizing .chart-cell { transition: none; }
 .popout { animation: popout-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes popout-in { from { opacity: 0; transform: scale(0.985); } }
+
+/* On the web the flyout arrow sits beside its button instead of over its edge, so every button
+   keeps a whole 30px target; the button itself also opens the menu (hold, right-click, right arrow). */
+.platform-web .drawing-rail { width: 48px; }
+.platform-web .chart-body.has-rail { --rail-inset: 56px; }
+.platform-web .drawing-rail .mc-rail { width: 48px; align-items: flex-start; padding-left: 4px; }
+.platform-web .drawing-rail .mc-arrow { right: -13px; }
+.platform-web .drawing-rail .mc-rail-sep { margin-left: 5px; }

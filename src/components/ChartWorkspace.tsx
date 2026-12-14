@@ -261,6 +261,7 @@ function TabLabel({ tab, index, charts, popout, isActive, isDropBefore, onDragDo
   return (
     <div
       ref={anchor}
+      role="listitem"
       className={classes}
       data-tab-id={tab.id}
       title={count > 1 ? `${hint} ${count} charts.` : hint}
@@ -282,8 +283,7 @@ function TabLabel({ tab, index, charts, popout, isActive, isDropBefore, onDragDo
     >
       <button
         type="button"
-        role="tab"
-        aria-selected={isActive}
+        aria-current={isActive || undefined}
         className="wmain tap"
         onClick={() => {
           if (popout) popOutTab(tab.id, popout.mode);
@@ -355,7 +355,7 @@ export function TabBar() {
         dockTab(id, targetOf(event));
       }}
     >
-      <div className="chart-bar-tabs" role="tablist" aria-label="Workspaces">
+      <div className="chart-bar-tabs" role="list" aria-label="Workspaces">
         {tabs.map((candidate, index) => (
           <TabLabel
             key={candidate.id}

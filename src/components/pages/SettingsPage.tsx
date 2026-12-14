@@ -1,7 +1,7 @@
 import { useStore } from '../../lib/store';
 import { syncStore } from '../../lib/sync';
 import { updateStore } from '../../lib/updates';
-import { settingsSections, workspace, type SettingsSection } from '../../lib/workspace';
+import { offeredSettingsSections, workspace, type SettingsSection } from '../../lib/workspace';
 import { syncStatuses } from '../../../shared/sync';
 import { AboutSection } from '../settings/AboutSection';
 import { AppearanceControls } from '../settings/AppearanceControls';
@@ -75,7 +75,7 @@ export function SettingsPage() {
       <aside className="settings-nav" aria-label="Settings sections">
         <h1 className="h2">Settings</h1>
         <nav aria-label="Sections">
-          {settingsSections.map((item) => {
+          {offeredSettingsSections.map((item) => {
             const isOn = item.key === section;
             const note = notes[item.key];
             return (

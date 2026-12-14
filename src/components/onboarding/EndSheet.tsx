@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { isWeb } from '../../lib/platform';
 import { finishTour } from '../../lib/onboarding';
 import { session } from '../../lib/session';
 import { useStore } from '../../lib/store';
@@ -21,7 +22,7 @@ export function EndSheet() {
           : !hasTradingAccount ? (
             <>
               <button type="button" className="tap onb-go" data-autofocus onClick={explore}><span>Start charting</span></button>
-              <button type="button" className="pill tap onb-skip" onClick={() => finishTour(true)}>Connect a trading account</button>
+              {!isWeb && <button type="button" className="pill tap onb-skip" onClick={() => finishTour(true)}>Connect a trading account</button>}
             </>
           ) : (
             <>

@@ -153,9 +153,12 @@ function PopularBar() {
   );
 }
 
+const indicatorRowId = (index: number) => `indicator-row-${index}`;
+
 interface IndicatorRowProps {
   entry: IndicatorEntry;
   top: number;
+  index: number;
   isFavorite: boolean;
   isConfirming: boolean;
   isHighlighted: boolean;
@@ -166,33 +169,43 @@ interface IndicatorRowProps {
   onConfirm: (isConfirming: boolean) => void;
 }
 
-function IndicatorRow({ entry, top, isFavorite, isConfirming, isHighlighted, isAddable, onAdd, onHover, onRemove, onConfirm }: IndicatorRowProps) {
+function IndicatorRow({ entry, index, top, isFavorite, isConfirming, isHighlighted, isAddable, onAdd, onHover, onRemove, onConfirm }: IndicatorRowProps) {
   const details = [entry.author && `by ${entry.author}`, entry.license && `licence ${entry.license}`].filter(Boolean).join(', ');
   return (
     <div
+      id={indicatorRowId(index)}
       className={`indicator-row${isHighlighted ? ' is-highlighted' : ''}${isAddable ? '' : ' is-disabled'}`}
-      role="option"
+      role="row"
+      aria-rowindex={index + 1}
       aria-selected={isHighlighted}
       title={details ? `${entryLabel(entry)}, ${details}` : entryLabel(entry)}
       style={{ top, height: ROW_HEIGHT }}
       onMouseEnter={onHover}
       onClick={() => isAddable && onAdd()}
     >
-      <button
-        type="button"
-        className={`indicator-star${isFavorite ? ' is-favorite' : ''}`}
-        aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-        aria-pressed={isFavorite}
-        onClick={(event) => { event.stopPropagation(); toggleFavoriteIndicator(entry.type); }}
-      >
-        <Icon name="star" size={15} />
-      </button>
-      <span className="indicator-title">{entry.title}</span>
-      {entry.badge && <span className="indicator-badge">{entry.badge}</span>}
-      <span className="indicator-author">{entry.author ?? ''}</span>
-      {entry.scriptId && (isConfirming
-        ? <button type="button" className="is-danger indicator-confirm" autoFocus onBlur={() => onConfirm(false)} onClick={(event) => { event.stopPropagation(); onRemove(); }}>Remove from all charts</button>
-        : <button type="button" className="indicator-action" aria-label="Remove script" onClick={(event) => { event.stopPropagation(); onConfirm(true); }}><Icon name="trash" size={15} /></button>)}
+      <span className="indicator-cell" role="gridcell">
+        <button
+          type="button"
+          className={`indicator-star${isFavorite ? ' is-favorite' : ''}`}
+          aria-label={isFavorite ? `Remove ${entry.title} from favorites` : `Add ${entry.title} to favorites`}
+          aria-pressed={isFavorite}
+          onClick={(event) => { event.stopPropagation(); toggleFavoriteIndicator(entry.type); }}
+        >
+          <Icon name="star" size={15} />
+        </button>
+      </span>
+      <span className="indicator-cell" role="gridcell">
+        <span className="indicator-title">{entry.title}</span>
+        {entry.badge && <span className="indicator-badge">{entry.badge}</span>}
+        <span className="indicator-author">{entry.author ?? ''}</span>
+      </span>
+      {entry.scriptId && (
+        <span className="indicator-cell" role="gridcell">
+          {isConfirming
+            ? <button type="button" className="is-danger indicator-confirm" autoFocus onBlur={() => onConfirm(false)} onClick={(event) => { event.stopPropagation(); onRemove(); }}>Remove from all charts</button>
+            : <button type="button" className="indicator-action" aria-label={`Remove ${entry.title}`} onClick={(event) => { event.stopPropagation(); onConfirm(true); }}><Icon name="trash" size={15} /></button>}
+        </span>
+      )}
     </div>
   );
 }
@@ -275,7 +288,7 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
       <div className="indicators-dialog">
         <label className="indicators-search">
           <Icon name="search" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onKeyDown} placeholder="Search" aria-label="Search indicators" aria-controls="indicators-list" autoFocus />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onKeyDown} placeholder="Search" role="combobox" aria-label="Search indicators" aria-expanded="true" aria-haspopup="grid" aria-autocomplete="list" aria-controls="indicators-list" aria-activedescendant={shown.length ? indicatorRowId(highlight) : undefined} autoFocus />
         </label>
         <div className="indicators-body">
           <nav className="indicators-sidebar" aria-label="Indicator sources">
@@ -306,14 +319,15 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
               <span>{isSearching ? `Results for "${query.trim()}"` : 'Script name'}</span>
               {hasAuthors && <span className="indicator-author">Author</span>}
             </div>
-            <div className="indicators-list" id="indicators-list" role="listbox" aria-label="Indicators" ref={list} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
-              <div style={{ height: shown.length * ROW_HEIGHT, position: 'relative' }}>
+            <div className="indicators-list" id="indicators-list" role="grid" aria-label="Indicators" aria-rowcount={shown.length} ref={list} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
+              <div role="rowgroup" style={{ height: shown.length * ROW_HEIGHT, position: 'relative' }}>
                 {shown.slice(first, last).map((entry, offset) => {
                   const index = first + offset;
                   return (
                     <IndicatorRow
                       key={entry.type}
                       entry={entry}
+                      index={index}
                       top={index * ROW_HEIGHT}
                       isFavorite={favoriteSet.has(entry.type)}
                       isConfirming={confirming === entry.type}
@@ -327,11 +341,11 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
                   );
                 })}
               </div>
-              {!shown.length && <p className="indicators-empty">{isSearching ? 'No indicators match.' : emptyTexts[section]}</p>}
+              {!shown.length && <div role="row"><p className="indicators-empty" role="gridcell">{isSearching ? 'No indicators match.' : emptyTexts[section]}</p></div>}
             </div>
           </section>
         </div>
-        <footer className="indicators-footer" role="status">{chart ? notice : 'Open a chart to add indicators.'}</footer>
+        <div className="indicators-footer" role="status">{chart ? notice : 'Open a chart to add indicators.'}</div>
       </div>
     </Dialog>
   );

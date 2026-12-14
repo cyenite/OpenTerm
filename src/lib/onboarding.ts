@@ -1,4 +1,5 @@
 import { chooseMode, modeOf } from './backtest/runtime';
+import { isWeb } from './platform';
 import { confirmStore } from './confirm';
 import { closePalette, palette } from './palette';
 import { hasSeenOnboarding, panelsFor, restorePanels, stepFrom, tourStepsFor, type TourPanels } from './onboarding-model';
@@ -54,7 +55,7 @@ const isBusy = () => !!workspace.get().dialog || confirmStore.get().queue.length
 // The tour runs over Trade mode, or over Analysis when there is no trading account to trade with.
 const tourMode = (state: WorkspaceState) => state.hasTradingAccount ? 'trade' : 'analysis';
 const isTourPlace = (state: WorkspaceState) => state.page === 'trading' && modeOf(state) === tourMode(state);
-const steps = () => tourStepsFor(workspace.get().hasTradingAccount);
+const steps = () => tourStepsFor(workspace.get().hasTradingAccount, isWeb);
 
 function prepare(index: number): void {
   workspace.set(panelsFor(steps()[index].panel, window.innerWidth));

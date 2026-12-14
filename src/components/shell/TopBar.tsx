@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { isWeb } from '../../lib/platform';
 import { TabBar } from '../ChartWorkspace';
 import { SymbolButton } from '../Toolbar';
 import { TopBarPrice } from './TradeHeader';
@@ -24,7 +25,7 @@ function PagesMenu({ onDone }: PagesMenuProps) {
       {hasPages && <div className="popover-rule" />}
       {hasPages && <nav aria-label="Pages"><PageRows onPick={onDone} /></nav>}
       <div className="popover-actions">
-        <button type="button" className="row mi tap" onClick={() => { workspace.set({ page: 'accounts' }); onDone(); }}><Glyph name="accounts" />Accounts</button>
+        {!isWeb && <button type="button" className="row mi tap" onClick={() => { workspace.set({ page: 'accounts' }); onDone(); }}><Glyph name="accounts" />Accounts</button>}
         <button type="button" className="row mi tap" onClick={() => { openSettings(); onDone(); }}><Glyph name="cog" />Settings<span className="kbd">Ctrl ,</span></button>
         <button type="button" className="row mi tap" onClick={() => { openPalette(); onDone(); }}><Glyph name="search" />Search commands<span className="kbd">Ctrl K</span></button>
       </div>

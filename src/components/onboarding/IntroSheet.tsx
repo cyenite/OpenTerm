@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { isWeb } from '../../lib/platform';
 import { dismissIntro, startTour } from '../../lib/onboarding';
 import { useStore } from '../../lib/store';
 import { workspace } from '../../lib/workspace';
@@ -28,15 +29,15 @@ function IntroPoint({ icon, text, title }: IntroPointProps) {
 export function IntroSheet() {
   const hasTradingAccount = useStore(workspace, (state) => state.hasTradingAccount);
   return (
-    <OnboardingSheet title="Welcome to OpenTerm" titleId="onb-intro-title" onEscape={dismissIntro}>
+    <OnboardingSheet title={isWeb ? 'Welcome to OpenTerm Charts' : 'Welcome to OpenTerm'} titleId="onb-intro-title" onEscape={dismissIntro}>
       <div className="onb-brand" aria-hidden><BrandMark size={46} /></div>
-      <p className="onb-lead">{hasTradingAccount ? 'A trading terminal built around the chart.' : 'Charts and analysis, built around the chart.'} Three things it does:</p>
+      <p className="onb-lead">{hasTradingAccount ? 'A trading terminal built around the chart.' : 'Charts and analysis, built around the chart.'}{isWeb ? ' Two things it does:' : ' Three things it does:'}</p>
       <ul className="onb-points">
         {hasTradingAccount
           ? <IntroPoint icon={<Glyph name="candles" size={17} />} title="Trade from the chart" text="Place orders, then drag stops and targets where you see them." />
           : <IntroPoint icon={<Glyph name="candles" size={17} />} title="Chart any market" text="Live prices and history from the OpenTerm Feed, with no account needed." />}
         <IntroPoint icon={<Glyph name="pencil" size={17} />} title="Analyse, draw and replay" text="Indicators, drawing tools and bar-by-bar replay on any timeframe." />
-        <IntroPoint icon={<AgentMark size={19} />} title="Ask the agent" text="It reads the chart, marks levels and backtests your rules." />
+        {!isWeb && <IntroPoint icon={<AgentMark size={19} />} title="Ask the agent" text="It reads the chart, marks levels and backtests your rules." />}
       </ul>
       <div className="onb-acts">
         <button type="button" className="tap onb-go" data-autofocus onClick={startTour}>

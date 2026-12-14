@@ -1,4 +1,5 @@
 import { markets, type Market, type OrderTypeKey } from '../../shared/protocol';
+import { isWeb } from './platform';
 import { canTradeSymbol } from '../../shared/feeds';
 import type { ChartTimeframe } from './mt5-timeframes';
 import { defaultThemeId } from '@meridian/charts/themes';
@@ -79,18 +80,18 @@ export type ToolboxTab = (typeof tradeLists)[number]['key'] | 'journal';
 // Accounts and Settings are reached from the account chip, the status line and the palette.
 // `isAccountOnly` pages work on a trading account and are not offered without one.
 export const pages = [
-  { key: 'trading', label: 'Trading', shortcut: 'Ctrl+1', isUtility: false, isAccountOnly: false },
-  { key: 'copier', label: 'Trade Copier', shortcut: 'Ctrl+2', isUtility: false, isAccountOnly: true },
-  { key: 'signals', label: 'Signals', shortcut: 'Ctrl+3', isUtility: false, isAccountOnly: true },
-  { key: 'automation', label: 'Automation', shortcut: 'Ctrl+4', isUtility: false, isAccountOnly: true },
-  { key: 'journaling', label: 'Journal', shortcut: 'Ctrl+5', isUtility: false, isAccountOnly: true },
-  { key: 'accounts', label: 'Accounts', shortcut: 'Ctrl+6', isUtility: true, isAccountOnly: false },
-  { key: 'settings', label: 'Settings', shortcut: 'Ctrl+7', isUtility: true, isAccountOnly: false },
+  { key: 'trading', label: 'Trading', shortcut: 'Ctrl+1', isUtility: false, isAccountOnly: false, isDesktopOnly: false },
+  { key: 'copier', label: 'Trade Copier', shortcut: 'Ctrl+2', isUtility: false, isAccountOnly: true, isDesktopOnly: true },
+  { key: 'signals', label: 'Signals', shortcut: 'Ctrl+3', isUtility: false, isAccountOnly: true, isDesktopOnly: true },
+  { key: 'automation', label: 'Automation', shortcut: 'Ctrl+4', isUtility: false, isAccountOnly: true, isDesktopOnly: true },
+  { key: 'journaling', label: 'Journal', shortcut: 'Ctrl+5', isUtility: false, isAccountOnly: true, isDesktopOnly: true },
+  { key: 'accounts', label: 'Accounts', shortcut: 'Ctrl+6', isUtility: true, isAccountOnly: false, isDesktopOnly: true },
+  { key: 'settings', label: 'Settings', shortcut: 'Ctrl+7', isUtility: true, isAccountOnly: false, isDesktopOnly: false },
 ] as const;
 
 export type Page = (typeof pages)[number]['key'];
 
-export const offeredPages = (state: Pick<WorkspaceState, 'hasTradingAccount'>) => pages.filter((item) => state.hasTradingAccount || !item.isAccountOnly);
+export const offeredPages = (state: Pick<WorkspaceState, 'hasTradingAccount'>) => pages.filter((item) => (state.hasTradingAccount || !item.isAccountOnly) && !(isWeb && item.isDesktopOnly));
 
 // The working pages worth listing. Without a trading account the charts are the only one: listing it
 // on the charts offers nothing, but from Settings or Accounts it is the way back.
@@ -118,17 +119,19 @@ export const inspectorTabs = [
 export type InspectorTab = (typeof inspectorTabs)[number]['key'];
 
 export const settingsSections = [
-  { key: 'appearance', label: 'Appearance' },
-  { key: 'chart', label: 'Chart' },
-  { key: 'tradingview', label: 'TradingView' },
-  { key: 'sync', label: 'Sync' },
-  { key: 'connection', label: 'Connection' },
-  { key: 'updates', label: 'Updates' },
-  { key: 'shortcuts', label: 'Shortcuts' },
-  { key: 'about', label: 'About' },
+  { key: 'appearance', label: 'Appearance', isDesktopOnly: false },
+  { key: 'chart', label: 'Chart', isDesktopOnly: false },
+  { key: 'tradingview', label: 'TradingView', isDesktopOnly: true },
+  { key: 'sync', label: 'Sync', isDesktopOnly: true },
+  { key: 'connection', label: 'Connection', isDesktopOnly: true },
+  { key: 'updates', label: 'Updates', isDesktopOnly: true },
+  { key: 'shortcuts', label: 'Shortcuts', isDesktopOnly: false },
+  { key: 'about', label: 'About', isDesktopOnly: false },
 ] as const;
 
 export type SettingsSection = (typeof settingsSections)[number]['key'];
+
+export const offeredSettingsSections = settingsSections.filter((item) => !(isWeb && item.isDesktopOnly));
 
 // The three panels a person can drag wider or narrower, with the limits layout.md gives them.
 export const panelSizes = {
@@ -372,6 +375,23 @@ const accountOnlyPages = new Set<Page>(pages.filter((item) => item.isAccountOnly
 // Without a trading account only Analysis is offered: nothing can be traded, copied, journaled or
 // backtested, so those modes and pages are never shown, whoever asks for them.
 export function withoutTrading(state: WorkspaceState): WorkspaceState {
+  if (isWeb) return onTheWeb(withoutAccountTrading(state));
+  return withoutAccountTrading(state);
+}
+
+const desktopOnlyPages = new Set<Page>(pages.filter((item) => item.isDesktopOnly).map((item) => item.key));
+const desktopOnlySections = new Set<SettingsSection>(settingsSections.filter((item) => item.isDesktopOnly).map((item) => item.key));
+
+// The browser build keeps no page, section or panel only the desktop app can fill, even one a
+// synced or older workspace asks for.
+function onTheWeb(state: WorkspaceState): WorkspaceState {
+  const page = desktopOnlyPages.has(state.page) ? 'trading' : state.page;
+  const settingsSection = desktopOnlySections.has(state.settingsSection) ? 'appearance' : state.settingsSection;
+  if (page === state.page && settingsSection === state.settingsSection && !state.isAgentPanelShown) return state;
+  return { ...state, page, settingsSection, isAgentPanelShown: false };
+}
+
+function withoutAccountTrading(state: WorkspaceState): WorkspaceState {
   if (state.hasTradingAccount) return state;
   const page = accountOnlyPages.has(state.page) ? 'trading' : state.page;
   if (state.isAnalysisMode && !state.isBacktestMode && page === state.page && state.tool !== 'riskOrder' && !(state.dialog && isTradeDialog(state.dialog))) return state;
