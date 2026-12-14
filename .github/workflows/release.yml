@@ -29,7 +29,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # The feed and account server addresses are repository secrets so they stay out of the public source.
       - run: npm run build
+        env:
+          OPENTERM_FEED_URL: ${{ secrets.OPENTERM_FEED_URL }}
+          OPENTERM_ACCOUNT_URL: ${{ secrets.OPENTERM_ACCOUNT_URL }}
       # No signing certificates are configured as repository secrets yet: Windows is unsigned and macOS
       # is ad-hoc signed (electron-builder.yml `mac.identity`), so no keychain search is wanted.
       - run: npx electron-builder ${{ matrix.target }} --publish never

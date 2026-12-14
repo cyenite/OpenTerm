@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["electron/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts"]
+  "include": ["electron/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts", "server/**/*.ts"]
 }

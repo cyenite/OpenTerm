@@ -263,10 +263,10 @@ export function makeChart(symbol: string, timeframe: ChartTimeframe = 'H1'): Cha
   };
 }
 
-// A market shown for the first time starts with one BTC chart, set up to look like a working
-// chart: Bollinger Bands and SuperTrend over volume, RSI below. Hyperliquid's BTC needs no account,
-// so a new user sees it live before the first login; a crypto exchange lists BTC itself.
-const starterSymbols: Record<Market, string> = { fx: 'HYPERLIQUID:BTC', crypto: 'BTCUSDT' };
+// A market shown for the first time starts with one chart set up to look like a working chart:
+// Bollinger Bands and SuperTrend over volume, RSI below. The OpenTerm Feed needs no account, so a
+// new user sees EURUSD live before connecting one; a crypto exchange lists BTC itself.
+const starterSymbols: Record<Market, string> = { fx: 'OPENTERM:EURUSD', crypto: 'BTCUSDT' };
 const starterStudies = ['bollinger-bands', 'supertrend', 'rsi'] as const;
 
 function defaultTab(market: Market): { tab: ChartTab; charts: ChartConfig[] } {

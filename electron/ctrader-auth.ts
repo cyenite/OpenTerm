@@ -11,6 +11,7 @@ export const DEFAULT_REDIRECT_URI = 'http://localhost/openterm5/ctrader';
 
 // Trading covers everything the view-only "accounts" scope does, plus orders.
 export const CTRADER_SCOPE = 'trading';
+export const CTRADER_VIEW_SCOPE = 'accounts';
 
 export interface CTraderApp {
   readonly clientId: string;
@@ -31,8 +32,8 @@ interface TokenReply {
   refreshToken?: string;
 }
 
-export function grantUrl(clientId: string, redirectUri: string): string {
-  return `${CTRADER_GRANT_URL}?${queryString({ client_id: clientId, redirect_uri: redirectUri, scope: CTRADER_SCOPE, product: 'web' })}`;
+export function grantUrl(clientId: string, redirectUri: string, scope = CTRADER_SCOPE): string {
+  return `${CTRADER_GRANT_URL}?${queryString({ client_id: clientId, redirect_uri: redirectUri, scope, product: 'web' })}`;
 }
 
 export function isSecureAddress(address: string): boolean {

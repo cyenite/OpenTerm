@@ -22,15 +22,21 @@ export type WatchRow =
 
 export type Resolve = (name: string) => string | null;
 
+// A crypto account's first list. A forex list starts from `defaultFeedSections` instead.
 export const defaultSymbols: Record<Market, readonly string[]> = {
-  fx: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCHF', 'USDCAD', 'XAUUSD'],
+  fx: [],
   crypto: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT'],
 };
 
-// Hyperliquid needs no account, so a new forex list shows live prices before the first login.
-// Crypto accounts list these coins themselves.
-export const defaultFeedSymbols: Record<Market, readonly string[]> = {
-  fx: ['HYPERLIQUID:BTC', 'HYPERLIQUID:ETH', 'HYPERLIQUID:SOL', 'HYPERLIQUID:HYPE'],
+// The OpenTerm Feed needs no account, so a new forex list shows live prices before one is
+// connected, in sections in this order. Crypto accounts list their coins themselves.
+export const defaultFeedSections: Record<Market, readonly { readonly name: string; readonly symbols: readonly string[] }[]> = {
+  fx: [
+    { name: 'Forex', symbols: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCHF', 'USDCAD'] },
+    { name: 'Metals', symbols: ['XAUUSD', 'XAGUSD'] },
+    { name: 'Indices', symbols: ['US500', 'USTEC', 'US30', 'DE40', 'UK100'] },
+    { name: 'Crypto', symbols: ['BTCUSD', 'ETHUSD'] },
+  ].map((section) => ({ ...section, symbols: section.symbols.map((symbol) => `OPENTERM:${symbol}`) })),
   crypto: [],
 };
 
@@ -42,9 +48,9 @@ const symbolEntry = (name: string): WatchEntry => ({ name, kind: 'symbol' });
 const sectionEntry = (id: string, name: string): WatchEntry => ({ id, name, kind: 'section', isCollapsed: false });
 
 export function defaultWatchlists(id: string, market: Market = 'fx'): WatchlistsState {
-  const feeds = defaultFeedSymbols[market];
-  const entries = feeds.length
-    ? [sectionEntry(`${id}-crypto`, 'Crypto'), ...feeds.map(symbolEntry), sectionEntry(`${id}-forex`, 'Forex'), ...defaultSymbols[market].map(symbolEntry)]
+  const sections = defaultFeedSections[market];
+  const entries = sections.length
+    ? sections.flatMap((section) => [sectionEntry(`${id}-${section.name.toLowerCase()}`, section.name), ...section.symbols.map(symbolEntry)])
     : defaultSymbols[market].map(symbolEntry);
   return { activeId: id, lists: [{ id, entries, name: 'Watchlist' }] };
 }

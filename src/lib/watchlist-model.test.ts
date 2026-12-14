@@ -43,9 +43,9 @@ test('sections group the symbols below them, collapse and move as a block', () =
   assert.deepEqual(names(sortSymbols(list('US30', 'EURUSD'))), ['EURUSD', 'US30']);
 });
 
-test('a new forex list starts with live Hyperliquid markets above the forex symbols; a crypto list has only its own', () => {
+test('a new forex list starts with OpenTerm Feed markets in sections; a crypto list has only its own', () => {
   const [fx] = defaultWatchlists('a').lists;
-  assert.deepEqual(fx.entries.map((entry) => (entry.kind === 'section' ? `# ${entry.name}` : entry.name)), ['# Crypto', 'HYPERLIQUID:BTC', 'HYPERLIQUID:ETH', 'HYPERLIQUID:SOL', 'HYPERLIQUID:HYPE', '# Forex', 'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCHF', 'USDCAD', 'XAUUSD']);
+  assert.deepEqual(fx.entries.map((entry) => (entry.kind === 'section' ? `# ${entry.name}` : entry.name)), ['# Forex', 'OPENTERM:EURUSD', 'OPENTERM:GBPUSD', 'OPENTERM:USDJPY', 'OPENTERM:AUDUSD', 'OPENTERM:USDCHF', 'OPENTERM:USDCAD', '# Metals', 'OPENTERM:XAUUSD', 'OPENTERM:XAGUSD', '# Indices', 'OPENTERM:US500', 'OPENTERM:USTEC', 'OPENTERM:US30', 'OPENTERM:DE40', 'OPENTERM:UK100', '# Crypto', 'OPENTERM:BTCUSD', 'OPENTERM:ETHUSD']);
   assert.deepEqual(restoreWatchlists(JSON.parse(JSON.stringify(defaultWatchlists('a')))), defaultWatchlists('a'));
   assert.ok(defaultWatchlists('b', 'crypto').lists[0].entries.every((entry) => entry.kind === 'symbol' && !entry.name.includes(':')));
 });
