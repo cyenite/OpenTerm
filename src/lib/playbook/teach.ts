@@ -12,7 +12,7 @@ import { checkWatches, onWatchFired, removeWatch, setWatch } from '../watch/run-
 import type { Fired } from '../watch/watch-engine';
 import { activeChart, openChart, workspace, type ChartConfig } from '../workspace';
 import {
-  addCase, bookTickets, closedResults, freshEntries, newPlaybook, removeCase, sayCase, settleCases, withCard, type CaseMark, type FreshEntry, type TradingPlaybook,
+  addCase, BESIDE_BARS, bookTickets, closedResults, freshEntries, newPlaybook, removeCase, sayCase, settleCases, withCard, type CaseMark, type FreshEntry, type TradingPlaybook,
 } from './model';
 import { readTimeframes, sessionChart, timeframeInterval } from './reading';
 import { COOLDOWN_BARS, detectorsOf, isRepeatFiring, PASS_WINDOW_BARS, settlePassed, type Detector, type PassedSetup } from './passed';
@@ -36,8 +36,6 @@ type Saved = Pick<TeachState, 'sessionId' | 'playbookId' | 'timeframes'>;
 
 const STORAGE_KEY = 'openterm.playbookTeach.v1';
 const MAX_MARKS = 40;
-// How many bars of the focus timeframe lie between an entry and the bars saved beside it.
-const BESIDE_BARS = 2;
 
 const idle: Saved = { sessionId: null, playbookId: null, timeframes: [] };
 

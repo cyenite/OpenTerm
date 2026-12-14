@@ -42,6 +42,8 @@ export const judgmentAuthors = [
 export const examModes = [
   { key: 'recalled', label: 'Nearest cases' },
   { key: 'library', label: 'Whole library' },
+  // The baseline: the card's rules with no case and no judgment, to see what the playbook adds.
+  { key: 'rules', label: 'Rules only' },
 ] as const;
 
 export type CaseSide = (typeof caseSides)[number]['key'];
@@ -176,6 +178,9 @@ export interface FreshEntry {
   readonly side: CaseSide;
   readonly levels: CaseLevels;
 }
+
+// How many bars of the focus timeframe lie between an entry and the bars kept beside it.
+export const BESIDE_BARS = 2;
 
 const CASE_PREFIX = 'C';
 const MAX_SAID = 600;

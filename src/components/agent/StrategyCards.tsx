@@ -7,7 +7,7 @@ import { isOpen, openPoints, partLabel, periodLabel, setupEstimate, WAKE_COST, t
 import { startSetupRun } from '../../lib/agent/strategy-start';
 import { useStore } from '../../lib/store';
 import { DemoStart } from './DemoJournal';
-import { CasesRow, TeachStart } from './PlaybookCards';
+import { CasesRow, ImportEntries, TeachStart } from './PlaybookCards';
 
 interface RuleRowProps {
   rule: StrategyRule;
@@ -134,6 +134,7 @@ export function SetupCard() {
           <button type="button" className="is-primary" disabled={!isApproved || isRunGoing || !!progress} onClick={() => void startSetupRun()}>Start run</button>
           <DemoStart isBlocked={!isApproved || isRunGoing || !!progress} />
           <TeachStart isBlocked={!isApproved || isRunGoing || !!progress} />
+          <ImportEntries isBlocked={!isApproved || isRunGoing || !!progress} />
         </div>
       )}
       {hint && !progress && <p className="agent-card-note">{hint}</p>}

@@ -98,3 +98,12 @@ test('an exam message carries the approved judgment after the rules', () => {
   const playbook = addJudgment(taught(8), own('I wait for the close.'), 10);
   assert.match(examMessage(playbook, planExam(playbook.cases), 0, 'recalled', format), /- Trigger: [^\n]+\n\nThe trader's judgment, in their words or approved by them:\n- J1: I wait for the close\.\n\nMoment E/);
 });
+
+test('a rules-only exam message carries no judgment and no case', () => {
+  const playbook = addJudgment(taught(8), own('I wait for the close.'), 10);
+  const message = examMessage(playbook, planExam(playbook.cases), 0, 'rules', format);
+  assert.match(message, /The rules:\nCRT/);
+  assert.ok(!message.includes('I wait for the close.') && !message.includes('Their nearest cases') && !message.includes('Their past decisions') && !/- C\d+ /.test(message));
+  assert.match(message, /Moment E\d+: long XAUUSD/);
+});
+

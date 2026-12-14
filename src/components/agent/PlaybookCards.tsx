@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { formatChartTime } from '../../lib/agent/chart-tools-model';
 import { signedR } from '../../lib/agent/run-report-model';
 import { strategyStore } from '../../lib/agent/strategy';
@@ -8,6 +8,7 @@ import { runStore } from '../../lib/agent/run';
 import { addOwnJudgment, approveJudgment, distilStore, distilTokens, dropJudgment, rejectJudgment, rewordJudgment, startDistil } from '../../lib/playbook/distil';
 import { cancelExam, examStore, isExamRunning, proposeExam, startExam } from '../../lib/playbook/exam';
 import { examLines, MIN_ENTRIES } from '../../lib/playbook/exam-model';
+import { importEntries, importStore } from '../../lib/playbook/import';
 import { MIN_DISTIL_ENTRIES } from '../../lib/playbook/judgment';
 import { caseCounts, caseSides, examModes, isBeside, judgmentStates, rewardToRisk, sideLabel, type CaseCounts, type CaseSide, type JudgmentItem, type PlaybookCase, type ReviewItem, type TradingPlaybook } from '../../lib/playbook/model';
 import { playbookOf, playbookStore } from '../../lib/playbook/store';
@@ -35,6 +36,21 @@ interface TeachStartProps {
 // Teach on the setup card: the user trades the replay and each order is saved as a case.
 export function TeachStart({ isBlocked }: TeachStartProps) {
   return <button type="button" disabled={isBlocked} title="Trade this period yourself on replay; each order you place is saved as a case" onClick={() => void startTeaching()}>Teach</button>;
+}
+
+// Import entries on the setup card: a journal's trades from a file, read from the bar archive.
+export function ImportEntries({ isBlocked }: TeachStartProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const read = async (file: File | undefined) => {
+    if (file) await importEntries(await file.text());
+    if (input.current) input.current.value = '';
+  };
+  return (
+    <>
+      <button type="button" disabled={isBlocked} title="Add trades you took before, from a JSON file of entries: time, side, entry, stop and target" onClick={() => input.current?.click()}>Import entries</button>
+      <input ref={input} type="file" accept=".json,application/json" hidden aria-label="Entries file" onChange={(event) => void read(event.target.files?.[0])} />
+    </>
+  );
 }
 
 // The cases taught from this conversation's card, as a row on the strategy card.
@@ -348,6 +364,7 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
   const isLive = useStore(teachStore, (state) => isTeaching(state, playbook?.id));
   const passed = useStore(teachStore, (state) => state.passed);
   const detectors = useStore(teachStore, (state) => state.detectors);
+  const imported = useStore(importStore, (state) => (state.playbookId === playbook?.id ? state.summary : null));
   const [isAllShown, setAllShown] = useState(false);
   if (!playbook) return null;
   const newest = playbook.cases.filter((item) => !isBeside(item)).reverse();
@@ -360,6 +377,7 @@ export function PlaybookCard({ conversationId }: PlaybookCardProps) {
         {isLive && <span className="agent-card-tag is-up">Teaching</span>}
       </header>
       <p className="agent-card-source">{playbook.cases.length ? countsLine(caseCounts(playbook.cases)) : 'No cases yet'}</p>
+      {imported && <p className="agent-card-note">From the file: {imported}</p>}
       {isLive && <p className="agent-card-note">Trade the replay as you would. Each order you place is saved here as a case, with the chart as it read at that bar and your drawings.</p>}
       {isLive && detectors === 0 && <p className="agent-card-note">Setups you pass on are not being caught: the card has no tested condition for this market. Ask the agent to test the rules (its honesty check), then start teaching again.</p>}
       {isLive && passed.length > 0 && <ol className="agent-card-rules">{passed.map((setup) => <PassedRow key={setup.id} setup={setup} />)}</ol>}
