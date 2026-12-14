@@ -9,7 +9,8 @@ import { newId, updateChart, workspace, type ChartConfig } from '../workspace';
 import { pineOverrides, readPineInputs, studyInputs, type PineInput } from './pine-inputs';
 import { inspectPine, runPine, setPineBarSource } from './pine-runtime';
 import { chartTimeframeOf, pineSourceProblem, pineStudyType, pineTimeframeOf, readPineHeader } from './pine-script';
-import { deleteScripts, loadScriptRecords, loadSource, saveScript } from './pine-storage';
+import { tradingViewScriptSource } from '../tradingview';
+import { deleteScripts, loadScriptRecords, loadSource, saveScript, saveSource } from './pine-storage';
 
 // Pine scripts the user imported, each registered as a chart study that runs in the Pine
 // workers. They load from IndexedDB at startup; charts wait for `pineScriptsReady` before
@@ -69,10 +70,22 @@ function restore(value: readonly unknown[]): PineScript[] {
 
 export const pineScripts = new Store<{ scripts: readonly PineScript[] }>({ scripts: [] });
 
+// A TradingView script synced from another computer arrives without its source (sync carries a
+// thousand imported scripts as references, not megabytes of code), so it is fetched on first use.
+async function savedOrFetchedSource(id: string): Promise<string> {
+  const saved = await loadSource(id);
+  if (saved !== undefined) return saved;
+  const origin = (pineScripts.get().scripts.find((script) => script.id === id) ?? pending.get(id))?.origin;
+  if (origin?.kind !== 'tradingview') throw new Error('The script\'s source is missing; import it again.');
+  const fetched = await tradingViewScriptSource(origin.scriptId, origin.version);
+  await saveSource(id, fetched);
+  return fetched;
+}
+
 function sourceOf(id: string): Promise<string> {
   let source = sources.get(id);
   if (!source) {
-    source = loadSource(id).then((found) => found ?? Promise.reject(new Error('The script\'s source is missing; import it again.')));
+    source = savedOrFetchedSource(id);
     source.catch(() => sources.delete(id));
     sources.set(id, source);
   }
@@ -237,10 +250,14 @@ export async function importPineScript(source: string, origin: PineOrigin, isQui
 export const pineScriptSource = (id: string): Promise<string> => sourceOf(id);
 
 // A script from another computer: saved and registered as it is, keeping its id. Charts showing
-// it get their new study ids through their own synced records.
-export async function putSyncedPineScript(script: PineScript, source: string): Promise<void> {
-  await saveScript(script, source);
-  sources.set(script.id, Promise.resolve(source));
+// it get their new study ids through their own synced records. Without a source (a TradingView
+// script) the one saved here is kept while it is the same version, else fetched on first use.
+export async function putSyncedPineScript(script: PineScript, source: string | undefined): Promise<void> {
+  const saved = pineScripts.get().scripts.find((candidate) => candidate.id === script.id)?.origin;
+  const isSameVersion = saved?.kind === 'tradingview' && script.origin.kind === 'tradingview' && saved.scriptId === script.origin.scriptId && saved.version === script.origin.version;
+  await saveScript(script, source ?? (isSameVersion ? undefined : null));
+  if (source !== undefined) sources.set(script.id, Promise.resolve(source));
+  else if (!isSameVersion) sources.delete(script.id);
   noticed.delete(script.id);
   register(script);
   pineScripts.set((state) => ({ scripts: [...state.scripts.filter((candidate) => candidate.id !== script.id), script].sort(byRank) }));
