@@ -32,9 +32,11 @@ export interface Wake {
 }
 
 // A price a watch has read from the bars (asia.high on M15), remembered for the rest of the backtest.
+// Saved before runs had several markets, it has no market and belongs to the run's own.
 export interface WatchedName {
   readonly on: WatchFrame;
   readonly name: string;
+  readonly market?: string;
 }
 
 export interface WatchState {
@@ -45,25 +47,28 @@ export interface WatchState {
 
 export const watchStore = new Store<WatchState & { readonly isPlaying: boolean }>({ sessionId: null, levels: [], watches: [], isPlaying: false });
 
-// The account a watch reads: open positions with the time each opened, orders, and closed trades.
+// The account a watch reads: open positions with the time each opened, orders, and closed trades, each
+// in its market.
 export interface VenueBook {
-  readonly trades: readonly { readonly openTime: number }[];
-  readonly orders: readonly { readonly ticket: number }[];
-  readonly positions: readonly { readonly side: string; readonly time: number; readonly ticket: number; readonly volume: number; readonly priceOpen: number }[];
+  readonly trades: readonly { readonly symbol: string; readonly openTime: number }[];
+  readonly orders: readonly { readonly symbol: string; readonly ticket: number }[];
+  readonly positions: readonly { readonly side: string; readonly time: number; readonly symbol: string; readonly ticket: number; readonly volume: number; readonly priceOpen: number }[];
 }
 
 export interface WatchVenue {
   // The backtest session's id, or the demo run's.
   readonly id: string;
   readonly isLive: boolean;
+  // The run's own market, first of the markets its watches may read (a backtest has only its own).
   readonly symbol: string;
+  readonly markets: readonly string[];
   readonly timeframe: string;
   // The chart's clock (epoch ms), the account, and the charts whose drawings conditions can name.
   readonly clock: () => number | null;
   readonly book: () => VenueBook | null;
   readonly chartIds: () => readonly string[];
-  // A timeframe's bars as archive rows on the broker's clock, with the newest closed ones when live.
-  readonly rows: (seconds: number) => Promise<Float64Array | null>;
+  // A market's bars of a timeframe as archive rows on the broker's clock, with the newest closed ones when live.
+  readonly rows: (market: string, seconds: number) => Promise<Float64Array | null>;
 }
 
 let liveVenue: WatchVenue | null = null;
@@ -74,12 +79,13 @@ function backtestVenue(): WatchVenue | null {
     id: item.id,
     isLive: false,
     symbol: item.symbol,
+    markets: [item.symbol],
     timeframe: item.timeframe,
     // The replay's own clock. Asking `venue()` here would ask this very object again, without end.
     clock: () => replay.get().session?.time ?? null,
     book: () => activeBacktest(backtest.get())?.book ?? null,
     chartIds: () => replay.get().session?.chartIds ?? [],
-    rows: (seconds) => archiveRows(item.symbol, seconds),
+    rows: (market, seconds) => archiveRows(market, seconds),
   } : null;
 }
 
@@ -99,8 +105,9 @@ interface Running {
   readonly sessionId: string;
   readonly symbol: string;
   readonly engine: WatchEngine;
-  readonly tapes: Map<WatchFrame, WatchTape>;
-  readonly levels: Map<string, WatchFrame>;
+  // Keyed by tapeKey (market and timeframe) and levelKey (market and name).
+  readonly tapes: Map<string, WatchTape>;
+  readonly levels: Map<string, WatchedName>;
   toUtc: (time: number) => number;
   lastDay: number | null;
   // Watches that lapsed since the agent last looked; told at its next wake rather than waking it.
@@ -116,11 +123,20 @@ export const isWake = (wake: Wake) => wake.fired.length + wake.events.length > 0
 // Watches check on the run's own timeframe unless they say otherwise (M5 above an hour).
 const defaultFrame = (): WatchFrame => watchFrames.find((frame) => frame.key === venue()?.timeframe)?.key ?? 'M5';
 
-// The AI's labelled drawings on the run's charts (a rectangle as Z3.top, Z3.bottom and Z3.mid, a
-// level as its price) and the account (flat, positions, orders), as a condition reads them now.
-function liveNames(): Record<string, number> {
+const tapeKey = (market: string, frame: WatchFrame) => `${market}|${frame}`;
+const levelKey = (level: WatchedName) => `${level.market}|${level.name}`;
+
+// A book item saved or sent without a market is the run's own market's.
+const isIn = (item: { readonly symbol?: string }, market: string, own: string | undefined) => (item.symbol || own) === market;
+
+// In one market: the AI's labelled drawings on the run's charts of it (a rectangle as Z3.top, Z3.bottom
+// and Z3.mid, a level as its price) and the account (flat, positions, orders, the trades today, the
+// trading days the oldest open trade has been held), as a condition reads them now.
+function liveNames(market: string): Record<string, number> {
   const ids = venue()?.chartIds() ?? [];
-  const charts = workspace.get().charts.filter((chart) => ids.includes(chart.id));
+  const own = venue()?.symbol;
+  const isOnly = (venue()?.markets.length ?? 1) === 1;
+  const charts = workspace.get().charts.filter((chart) => ids.includes(chart.id) && (isOnly || chart.symbol === market));
   const names: Record<string, number> = {};
   for (const drawing of charts.flatMap((chart) => chart.drawings as readonly SerializedDrawing[])) {
     const name = isAgentDrawing(drawing) ? drawingName(drawing.text) : null;
@@ -134,11 +150,17 @@ function liveNames(): Record<string, number> {
       names[name] = prices[0];
     }
   }
-  const book = venue()?.book() ?? null;
+  const whole = venue()?.book() ?? null;
+  const book = whole && {
+    trades: whole.trades.filter((trade) => isIn(trade, market, own)),
+    orders: whole.orders.filter((order) => isIn(order, market, own)),
+    positions: whole.positions.filter((position) => isIn(position, market, own)),
+  };
   names.flat = book && !book.positions.length ? 1 : 0;
   names.positions = book?.positions.length ?? 0;
   names.orders = book?.orders.length ?? 0;
   names.tradesToday = book ? tradesToday(book) : 0;
+  names.daysHeld = book ? daysHeld(book) : 0;
   return names;
 }
 
@@ -153,15 +175,32 @@ function tradesToday(book: VenueBook): number {
   return opened.filter((time) => tradingDay(current, time) === today).length;
 }
 
-async function tapeFor(current: Running, frame: WatchFrame): Promise<WatchTape> {
-  const known = current.tapes.get(frame);
+// Trading days since the oldest open trade opened (17:00 New York turns them), 0 when flat: a trade
+// opened today has been held 0 days, and "daysHeld >= 5" holds from the fifth day's close.
+function daysHeld(book: VenueBook): number {
+  const current = running;
+  const clock = current?.venue.clock() ?? null;
+  if (!current || clock === null || !book.positions.length) return 0;
+  return tradingDay(current, clock) - tradingDay(current, Math.min(...book.positions.map((position) => position.time)));
+}
+
+async function tapeFor(current: Running, market: string, frame: WatchFrame): Promise<WatchTape> {
+  const known = current.tapes.get(tapeKey(market, frame));
   if (known) return known;
-  const rows = await current.venue.rows(frameSeconds(frame));
-  if (!rows?.length) throw new WatchError(`The bar history holds no ${current.symbol} bars to build ${frame} from; download them with history first.`);
+  const rows = await current.venue.rows(market, frameSeconds(frame));
+  if (!rows?.length) throw new WatchError(`The bar history holds no ${market} bars to build ${frame} from; download them with history first.`);
   const tape = buildTape(rows, frameSeconds(frame), current.toUtc);
   const built = { tape, scope: knownScope(tape) };
-  current.tapes.set(frame, built);
+  current.tapes.set(tapeKey(market, frame), built);
   return built;
+}
+
+// The market a watch names, among the run's: matched without regard to case, the run's own when not named.
+function marketOf(current: Running, value: string | undefined): string {
+  const named = value?.trim();
+  if (!named) return current.symbol;
+  return current.venue.markets.find((market) => market.toUpperCase() === named.toUpperCase())
+    ?? (() => { throw new WatchError(`market "${named}" is not one of this run's: ${current.venue.markets.join(', ')}.`); })();
 }
 
 async function runningNow(): Promise<Running> {
@@ -169,25 +208,26 @@ async function runningNow(): Promise<Running> {
   if (!current) throw new WatchError('Watches belong to a backtest or a demo run; start a backtest with backtest_start first.');
   if (running?.sessionId === current.id) return running;
   const clock = await cachedBrokerClock();
-  const tapes = new Map<WatchFrame, WatchTape>();
-  const tapeOf = (frame: WatchFrame) => {
-    const tape = tapes.get(frame);
-    if (!tape) throw new WatchError(`The ${frame} bars are not ready.`);
+  const tapes = new Map<string, WatchTape>();
+  const tapeOf = (market: string, frame: WatchFrame) => {
+    const tape = tapes.get(tapeKey(market, frame));
+    if (!tape) throw new WatchError(`The ${market} ${frame} bars are not ready.`);
     return tape;
   };
-  running = { venue: current, sessionId: current.id, symbol: current.symbol, engine: new WatchEngine(tapeOf, liveNames, defaultFrame()), tapes, levels: new Map(), toUtc: (time) => chartToUtc(clock, time * 1000) / 1000, lastDay: null, lapsed: [] };
+  running = { venue: current, sessionId: current.id, symbol: current.symbol, engine: new WatchEngine(tapeOf, liveNames, defaultFrame(), current.symbol), tapes, levels: new Map(), toUtc: (time) => chartToUtc(clock, time * 1000) / 1000, lastDay: null, lapsed: [] };
   watchStore.set({ sessionId: current.id, levels: [], watches: [] });
   return running;
 }
 
-const publish = () => watchStore.set({ levels: [...(running?.levels ?? [])].map(([name, on]) => ({ on, name })), watches: running?.engine.list() ?? [] });
+const publish = () => watchStore.set({ levels: [...(running?.levels.values() ?? [])], watches: running?.engine.list() ?? [] });
 
 // The prices a watch reads from the bars stay known after the agent removes it (as it does once the
 // day's trade is taken), so the chart's day lines and the wake's levels carry on.
 function remember(current: Running, watch: Watch): void {
-  const tape = current.tapes.get(watch.on);
+  const tape = current.tapes.get(tapeKey(watch.market, watch.on));
   for (const name of Object.keys(tape?.scope.values ?? {})) {
-    if (!unmarked.has(name) && !current.levels.has(name) && mentions(watch.when, name)) current.levels.set(name, watch.on);
+    const level = { on: watch.on, name, market: watch.market };
+    if (!isUnmarked(name) && !current.levels.has(levelKey(level)) && mentions(watch.when, name)) current.levels.set(levelKey(level), level);
   }
 }
 
@@ -196,8 +236,9 @@ export async function setWatch(input: WatchInput): Promise<Watch> {
   const clock = current.venue.clock();
   if (clock === null) throw new WatchError('The run has no clock yet: the backtest has not started, or the live feed has no bars.');
   const frame = watchFrameOf(input.on, defaultFrame());
-  await tapeFor(current, frame);
-  const watch = current.engine.add({ ...input, on: frame }, clock);
+  const market = marketOf(current, input.market);
+  await tapeFor(current, market, frame);
+  const watch = current.engine.add({ ...input, market, on: frame }, clock);
   remember(current, watch);
   publish();
   return watch;
@@ -207,10 +248,11 @@ export async function setWatch(input: WatchInput): Promise<Watch> {
 export async function restoreWatches(watches: readonly Watch[], levels: readonly WatchedName[] = []): Promise<number> {
   const current = await runningNow();
   let restored = 0;
-  for (const level of levels) {
+  for (const saved of levels) {
+    const level = { ...saved, market: saved.market ?? current.symbol };
     try {
-      await tapeFor(current, level.on);
-      if (!current.levels.has(level.name)) current.levels.set(level.name, level.on);
+      await tapeFor(current, level.market, level.on);
+      if (!current.levels.has(levelKey(level))) current.levels.set(levelKey(level), level);
     } catch {
       // Without its bars the level is left off the chart; a watch that needs them says so when set.
     }
@@ -218,7 +260,7 @@ export async function restoreWatches(watches: readonly Watch[], levels: readonly
   for (const watch of watches) {
     if (current.engine.list().some((known) => known.id === watch.id)) continue;
     try {
-      await tapeFor(current, watch.on);
+      await tapeFor(current, watch.market ?? current.symbol, watch.on);
       current.engine.restore(watch);
       remember(current, watch);
       restored++;
@@ -264,7 +306,7 @@ export async function checkWatches(before: VenueBook, options: { isDaily?: boole
   if (fired.length) firedListeners.forEach((listener) => listener(fired));
   const events: string[] = [];
   const opened = book.positions.filter((position) => !before.positions.some((known) => known.ticket === position.ticket));
-  if (opened.length) events.push(`A trade opened: ${opened.map((position) => `#${position.ticket} ${position.side} ${position.volume} at ${position.priceOpen}`).join('; ')}.`);
+  if (opened.length) events.push(`A trade opened: ${opened.map((position) => `#${position.ticket} ${position.side} ${position.volume} ${position.symbol} at ${position.priceOpen}`).join('; ')}.`);
   if (!current.engine.list().length && !book.positions.length && !book.orders.length && !fired.length) events.push('Nothing is watched and no trade is open: set a watch or a trade, or the backtest would never wake you.');
   const day = tradingDay(current, clock);
   if (options.isDaily && current.lastDay !== null && day !== current.lastDay) events.push('A new trading day began (17:00 New York).');
@@ -310,7 +352,7 @@ const mentions = (when: string, name: string) => new RegExp(`(^|[^\\w.])${name.r
 // The price bands a watch waits on among the AI's labelled drawings: a zone from bottom to top, a
 // level as a point.
 function bandsOf(watch: Watch, names: Readonly<Record<string, number>>): [number, number][] {
-  const used = Object.keys(names).filter((name) => !['flat', 'positions', 'orders', 'tradesToday'].includes(name) && mentions(watch.when, name));
+  const used = Object.keys(names).filter((name) => !['flat', 'positions', 'orders', 'tradesToday', 'daysHeld'].includes(name) && mentions(watch.when, name));
   const zones = [...new Set(used.filter((name) => /\.(top|bottom|mid)$/.test(name)).map((name) => name.replace(/\.(top|bottom|mid)$/, '')))];
   const levels = used.filter((name) => !/\.(top|bottom|mid)$/.test(name));
   return [
@@ -320,7 +362,9 @@ function bandsOf(watch: Watch, names: Readonly<Record<string, number>>): [number
 }
 
 // Names a condition reads that are not levels to mark: the bar itself, times, counts and sizes.
-const unmarked = new Set(['open', 'high', 'low', 'close', 'volume', 'range', 'body', 'atr', 'dayAtr', 'nyTime', 'minute', 'phase', 'weekday', 'vwap.sd', 'saty.atr', 'saty.week.atr', 'flat', 'positions', 'orders', 'tradesToday']);
+const unmarked = new Set(['open', 'high', 'low', 'close', 'volume', 'range', 'body', 'atr', 'change', 'tr', 'dayAtr', 'nyTime', 'minute', 'phase', 'weekday', 'vwap.sd', 'saty.atr', 'saty.week.atr', 'flat', 'positions', 'orders', 'tradesToday', 'daysHeld']);
+// A higher timeframe's change and true range are sizes, not prices (d1.change, h4.tr).
+const isUnmarked = (name: string) => unmarked.has(name) || /\.(change|tr)$/.test(name);
 
 export interface WatchedLevel {
   readonly key: string;
@@ -344,22 +388,23 @@ function priceAt(watchTape: WatchTape, name: string, clock: number): number | nu
 // The prices a watch's condition reads from the bars (asia.high, prev.low, day.high) at the clock,
 // leaving out the AI's own drawings.
 function pricesRead(watch: Watch, names: Readonly<Record<string, number>>, clock: number | null): WatchedPrice[] {
-  const tape = running?.tapes.get(watch.on);
+  const tape = running?.tapes.get(tapeKey(watch.market, watch.on));
   if (!tape || clock === null) return [];
   return Object.keys(tape.scope.values)
-    .filter((name) => !unmarked.has(name) && !(name in names) && mentions(watch.when, name))
+    .filter((name) => !isUnmarked(name) && !(name in names) && mentions(watch.when, name))
     .flatMap((name) => {
       const price = priceAt(tape, name, clock);
       return price === null ? [] : [{ name, price }];
     });
 }
 
-// The levels each watch waits on, for the chart to mark as the clock moves: the AI's labelled zones
-// (by their middle) and levels, and every price the condition reads, whether or not the AI drew it.
-export function watchedLevels(watches: readonly Watch[]): WatchedLevel[] {
-  const names = liveNames();
+// The levels each watch of a market waits on, for its chart to mark as the clock moves: the AI's
+// labelled zones (by their middle) and levels, and every price the condition reads, whether or not the
+// AI drew it.
+export function watchedLevels(watches: readonly Watch[], market: string): WatchedLevel[] {
+  const names = liveNames(market);
   const clock = venue()?.clock() ?? null;
-  return watches.flatMap((watch) => {
+  return watches.filter((watch) => (watch.market ?? venue()?.symbol) === market).flatMap((watch) => {
     const band = bandsOf(watch, names)[0];
     const drawn: WatchedLevel[] = band ? [{ key: `${watch.id}:drawing`, label: `${watch.id} ${watch.name}`, price: (band[0] + band[1]) / 2 }] : [];
     return [...drawn, ...pricesRead(watch, names, clock).map(({ name, price }) => ({ key: `${watch.id}:${name}`, label: `${watch.id} ${name}`, price }))];
@@ -381,24 +426,25 @@ function segmentsOf(watchTape: WatchTape, name: string): LevelSegment[] {
 export function watchedLines(symbol: string): LevelLine[] {
   const current = running;
   const clock = venue()?.clock() ?? null;
-  if (!current || current.symbol !== symbol || clock === null) return [];
-  return [...current.levels].flatMap(([name, on]) => {
-    const tape = current.tapes.get(on);
+  if (!current || clock === null) return [];
+  return [...current.levels.values()].filter((level) => level.market === symbol).flatMap(({ name, on }) => {
+    const tape = current.tapes.get(tapeKey(symbol, on));
     return tape && dayLevelNames.has(name) ? levelLinesAt(tape.tape, segmentsOf(tape, name), clock) : [];
   });
 }
 
 // Every price the backtest's watches have read, at the clock, for the wake message: the agent draws
 // and trades from these so its lines match what the watches test (session_ranges uses exchange
-// hours, which differ).
+// hours, which differ). With several markets each name carries its market ("US30 prev.high").
 export function watchedPrices(): WatchedPrice[] {
   const current = running;
   const clock = venue()?.clock() ?? null;
   if (!current || clock === null) return [];
-  return [...current.levels].flatMap(([name, on]) => {
-    const tape = current.tapes.get(on);
+  const isSeveral = current.venue.markets.length > 1;
+  return [...current.levels.values()].flatMap(({ name, on, market }) => {
+    const tape = current.tapes.get(tapeKey(market ?? current.symbol, on));
     const price = tape ? priceAt(tape, name, clock) : null;
-    return price === null ? [] : [{ name, price }];
+    return price === null ? [] : [{ name: isSeveral ? `${market} ${name}` : name, price }];
   });
 }
 
@@ -406,10 +452,10 @@ export function watchedPrices(): WatchedPrice[] {
 // its last bar ended by `clock`: 0 inside a zone, null with no watched level or bars yet.
 export function watchProximity(clock: number): { readonly watch: string; readonly atrs: number } | null {
   if (!running) return null;
-  const names = liveNames();
   let nearest: { watch: string; atrs: number } | null = null;
   for (const watch of running.engine.list()) {
-    const tape = running.tapes.get(watch.on)?.tape;
+    const names = liveNames(watch.market);
+    const tape = running.tapes.get(tapeKey(watch.market, watch.on))?.tape;
     const index = tape ? lastClosed(tape, clock) : -1;
     if (!tape || index < 0 || !(tape.atr[index] > 0)) continue;
     const price = tape.close[index];
@@ -427,11 +473,12 @@ export async function refreshLiveTapes(): Promise<boolean> {
   const current = running;
   if (!current?.venue.isLive) return false;
   let isNew = false;
-  for (const [frame, known] of [...current.tapes]) {
-    const rows = await current.venue.rows(frameSeconds(frame));
+  for (const [key, known] of [...current.tapes]) {
+    const [market, frame] = key.split('|') as [string, WatchFrame];
+    const rows = await current.venue.rows(market, frameSeconds(frame));
     if (!rows?.length || rows[rows.length - 6] <= known.tape.time[known.tape.length - 1]) continue;
     const tape = buildTape(rows, frameSeconds(frame), current.toUtc);
-    current.tapes.set(frame, { tape, scope: knownScope(tape) });
+    current.tapes.set(key, { tape, scope: knownScope(tape) });
     isNew = true;
   }
   if (isNew) current.engine.rebind();

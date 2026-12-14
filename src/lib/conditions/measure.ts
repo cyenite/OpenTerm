@@ -20,7 +20,7 @@ export const weekdayNames = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as
 // Names whose values are only known after the bar; `when`, `stop` and `target` may not use them.
 export const outcomeNames = ['up30', 'down30', 'up60', 'down60', 'up120', 'down120', 'upToClose', 'downToClose', 'closeChange', 'final.high', 'final.low', 'final.close', 'newYork.high', 'newYork.low'] as const;
 
-const seriesNames = ['open', 'high', 'low', 'close', 'volume', 'range', 'body', 'atr'] as const;
+const seriesNames = ['open', 'high', 'low', 'close', 'volume', 'range', 'body', 'atr', 'change', 'tr'] as const;
 // Saty ATR levels as fractions of the ATR from the last close: the trigger, the golden gate and the full ATR.
 const satyLevels = [
   { key: 'trigger', ratio: 0.236 },
@@ -113,6 +113,9 @@ export interface Measurement {
   readonly thenMean: TTest | null;
 }
 
+// A higher timeframe's closed bars as names (d1.close), read back in that timeframe's bars (d1.close[3]).
+const frameValueNames = ['open', 'high', 'low', 'close', 'change', 'tr'] as const;
+
 const at = (column: ArrayLike<number>): Reader => (index) => (index >= 0 && index < column.length ? column[index] : Number.NaN);
 
 function dayReader(tape: Tape, field: (day: TradingDay) => number): Reader {
@@ -150,6 +153,8 @@ export function knownScope(tape: Tape): ExpressionScope {
     range: (index) => high(index) - low(index),
     body: (index) => Math.abs(close(index) - open(index)),
     atr: at(tape.atr),
+    change: (index) => close(index) / close(index - 1) - 1,
+    tr: (index) => Math.max(high(index), close(index - 1)) - Math.min(low(index), close(index - 1)),
     nyTime: (index) => (minute(index) + DAY_START) % 1440,
     minute,
     phase: at(tape.phase),
@@ -183,7 +188,19 @@ export function knownScope(tape: Tape): ExpressionScope {
   }
   const constants = Object.fromEntries([...tapePhases.map((phase, index) => [phase.key, index]), ...weekdayNames.map((name, index) => [name, index])]);
   const frames = Object.fromEntries(frameTimeframes.map((timeframe) => [timeframe.key, () => frameOf(tape, timeframe.key)]));
-  return { values, series: new Set(seriesNames), constants, frames };
+  const frameSeries: Record<string, (back: number) => Reader> = {};
+  for (const timeframe of frameTimeframes.filter((candidate) => candidate.key === 'd1' || candidate.seconds > tape.period)) {
+    for (const value of frameValueNames) {
+      const name = `${timeframe.key}.${value}`;
+      frameSeries[name] = (back) => (index) => {
+        const frame = frameOf(tape, timeframe.key);
+        const latest = frame ? frame.latest(index) : -1;
+        return latest - back < 0 ? Number.NaN : frame!.values[value](latest - back);
+      };
+      values[name] = frameSeries[name](0);
+    }
+  }
+  return { values, series: new Set(seriesNames), constants, frames, frameSeries };
 }
 
 // Adds what is known only afterwards, for `then`.

@@ -20,6 +20,8 @@ export type WatchExpiry =
   | { readonly kind: 'condition'; readonly when: string };
 
 export interface WatchInput {
+  // The market it reads, among the run's; the run's own when not given.
+  readonly market?: string;
   readonly name: string;
   readonly when: string;
   readonly note: string;
@@ -31,6 +33,7 @@ export interface WatchInput {
 export interface Watch {
   readonly id: string;
   readonly on: WatchFrame;
+  readonly market: string;
   readonly name: string;
   readonly note: string;
   readonly when: string;

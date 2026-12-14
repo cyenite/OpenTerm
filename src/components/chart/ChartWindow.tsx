@@ -386,7 +386,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       <ChartStatus chartId={chart.id} isActive={isActive} isBacktesting={isBacktesting} />
       {isBacktesting && <TradeMarks controller={instance} symbol={chart.symbol} />}
       {isBacktesting && <WatchLines symbol={chart.symbol} controller={instance} />}
-      {isBacktesting && <WatchMarks controller={instance} />}
+      {isBacktesting && <WatchMarks symbol={chart.symbol} controller={instance} />}
       {(isTradeOverlayShown || isBacktesting) && <TradeOverlay chart={instance} symbol={chart.symbol} digits={digits} isReplaying={isReplaying} isBacktesting={isBacktesting} />}
       {isOneClickEnabled && canTradeSymbol(chart.symbol) && (!isReplaying || isBacktesting) && <OneClickPanel symbol={chart.symbol} digits={digits} isBacktesting={isBacktesting} />}
       {isOneClickEnabled && canTradeSymbol(chart.symbol) && isReplaying && !isBacktesting && <div className="one-click-off" role="status">{replayTradingHint}</div>}

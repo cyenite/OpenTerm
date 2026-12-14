@@ -1,4 +1,5 @@
 import type { Order, Position, TradeRequest, TradeResult, TradeSnapshot } from '../../../shared/protocol';
+import type { ArchiveTimeframe } from '../../../shared/bar-archive';
 import { isBrokerSymbol } from '../../../shared/feeds';
 import { resampleRows } from '../archive-history-model';
 import { placeRiskOrder } from '../automation';
@@ -26,14 +27,28 @@ export interface DemoState {
   readonly isOn: boolean;
   readonly day: DemoDay | null;
   readonly login: number | null;
+  // The run's own market, and every market it trades, its own first.
   readonly symbol: string | null;
+  readonly markets: readonly string[];
   readonly limits: DemoLimits;
+  // Swing trades keep their positions over the weekend and may open while a market trades then.
+  readonly canHoldOverWeekend: boolean;
   readonly journal: readonly DemoEntry[];
   readonly chartIds: readonly string[];
   readonly timeframe: string | null;
-  // The agent's tickets open at the last look, and the open times of its trades closed today.
-  readonly openTickets: readonly number[];
-  readonly closedToday: readonly number[];
+  // The agent's trades open at the last look, and the times of its trades closed today, each in its market.
+  readonly openTickets: readonly DemoTicket[];
+  readonly closedToday: readonly DemoClose[];
+}
+
+export interface DemoTicket {
+  readonly ticket: number;
+  readonly symbol: string;
+}
+
+export interface DemoClose {
+  readonly time: number;
+  readonly symbol: string;
 }
 
 const STORAGE_KEY = 'openterm.agentDemo.v1';
@@ -41,12 +56,22 @@ const JOURNAL_KEPT = 200;
 const POLL_MS = 15_000;
 const MIN_RISK = 0.25;
 
-const idle: DemoState = { isOn: false, day: null, login: null, symbol: null, limits: normalizeLimits(null), journal: [], chartIds: [], timeframe: null, openTickets: [], closedToday: [] };
+const idle: DemoState = { isOn: false, day: null, login: null, symbol: null, markets: [], limits: normalizeLimits(null), canHoldOverWeekend: false, journal: [], chartIds: [], timeframe: null, openTickets: [], closedToday: [] };
 
+// A run saved before runs had several markets kept bare tickets and times, all in its own market.
 function restored(): DemoState {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<DemoState> | null;
-    return saved ? { ...idle, ...saved, limits: normalizeLimits(saved.limits) } : idle;
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as (Partial<Omit<DemoState, 'openTickets' | 'closedToday'>> & { openTickets?: readonly (DemoTicket | number)[]; closedToday?: readonly (DemoClose | number)[] }) | null;
+    if (!saved) return idle;
+    const own = saved.symbol ?? '';
+    return {
+      ...idle,
+      ...saved,
+      markets: saved.markets?.length ? saved.markets : own ? [own] : [],
+      limits: normalizeLimits(saved.limits),
+      openTickets: (saved.openTickets ?? []).map((item) => (typeof item === 'number' ? { ticket: item, symbol: own } : item)),
+      closedToday: (saved.closedToday ?? []).map((item) => (typeof item === 'number' ? { time: item, symbol: own } : item)),
+    };
   } catch {
     return idle;
   }
@@ -73,6 +98,10 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function setDemoLimits(limits: Partial<Record<keyof DemoLimits, unknown>>): void {
   patch({ limits: normalizeLimits({ ...demo().limits, ...limits }) });
+}
+
+export function setHoldOverWeekend(canHold: boolean): void {
+  patch({ canHoldOverWeekend: canHold });
 }
 
 function entry(kind: DemoEntryKind, text: string): void {
@@ -121,27 +150,39 @@ let nowCache: number | null = null;
 
 function book(): VenueBook {
   return {
-    trades: demo().closedToday.map((openTime) => ({ openTime })),
-    orders: agentOrders(lastSnapshot).map((order) => ({ ticket: order.ticket })),
-    positions: agentPositions(lastSnapshot).map((position) => ({ side: position.side, time: position.time, ticket: position.ticket, volume: position.volume, priceOpen: position.priceOpen })),
+    trades: demo().closedToday.map((close) => ({ symbol: close.symbol, openTime: close.time })),
+    orders: agentOrders(lastSnapshot).map((order) => ({ symbol: order.symbol, ticket: order.ticket })),
+    positions: agentPositions(lastSnapshot).map((position) => ({ side: position.side, time: position.time, symbol: position.symbol, ticket: position.ticket, volume: position.volume, priceOpen: position.priceOpen })),
   };
 }
 
+// A watch's timeframe from the broker's own bars (the archive and the newest from the feed, 3,000 when
+// nothing is archived, about four months of H1, so a daily average of 50 needs no download) or from
+// M5 resampled, whichever reaches further back: a market with years of M5 archived keeps them.
+const liveTimeframes: Readonly<Record<number, ArchiveTimeframe>> = { 60: 'M1', 300: 'M5', 900: 'M15', 1800: 'M30', 3600: 'H1' };
+
+async function liveRows(market: string, seconds: number): Promise<Float64Array | null> {
+  const own = liveTimeframes[seconds];
+  const [direct, fine] = await Promise.all([
+    own ? terminal.request('archive.live', { symbol: market, timeframe: own }).then(({ rows }) => rows) : Promise.resolve(null),
+    own === 'M5' || own === 'M1' ? Promise.resolve(null) : terminal.request('archive.live', { symbol: market, timeframe: 'M5' }).then(({ rows }) => (rows.length ? resampleRows(rows, 300, seconds) : null)),
+  ]);
+  const choices = [direct, fine].filter((rows): rows is Float64Array => !!rows?.length);
+  return choices.sort((a, b) => a[0] - b[0])[0] ?? null;
+}
+
 function venue(): WatchVenue {
-  const { symbol, timeframe } = demo();
+  const { symbol, markets, timeframe } = demo();
   return {
     id: runId()!,
     isLive: true,
     symbol: symbol!,
+    markets: markets.length ? markets : [symbol!],
     timeframe: timeframe ?? 'M15',
     clock: () => nowCache,
     book,
     chartIds: () => demo().chartIds,
-    rows: async (seconds) => {
-      const source = seconds < 300 ? 60 : 300;
-      const { rows } = await terminal.request('archive.live', { symbol: symbol!, timeframe: source === 60 ? 'M1' : 'M5' });
-      return rows.length ? resampleRows(rows, source, seconds) : null;
-    },
+    rows: liveRows,
   };
 }
 
@@ -149,13 +190,13 @@ function venue(): WatchVenue {
 // for tradesToday, and the journal says so.
 function noteCloses(snap: TradeSnapshot): string[] {
   const open = agentPositions(snap);
-  const gone = demo().openTickets.filter((ticket) => !open.some((position) => position.ticket === ticket));
-  if (gone.length) {
-    for (const ticket of gone) entry('close', `#${ticket} closed (its stop, its target or the user).`);
-  }
-  patch({ openTickets: open.map((position) => position.ticket), closedToday: [...demo().closedToday, ...gone.map(() => Date.now())] });
-  return gone.map((ticket) => `Closed since you last looked: #${ticket}.`);
+  const gone = demo().openTickets.filter((known) => !open.some((position) => position.ticket === known.ticket));
+  for (const known of gone) entry('close', `#${known.ticket} ${known.symbol} closed (its stop, its target or the user).`);
+  patch({ openTickets: ticketsOf(snap), closedToday: [...demo().closedToday, ...gone.map((known) => ({ time: Date.now(), symbol: known.symbol }))] });
+  return gone.map((known) => `Closed since you last looked: #${known.ticket} ${known.symbol}.`);
 }
+
+const ticketsOf = (snap: TradeSnapshot | null): DemoTicket[] => agentPositions(snap).map((position) => ({ ticket: position.ticket, symbol: position.symbol }));
 
 async function cancelPending(why: string): Promise<void> {
   for (const order of agentOrders(await snapshot())) {
@@ -181,7 +222,7 @@ async function guard(): Promise<string | null> {
   if (problem) return problem;
   const day = await today();
   const clock = newYorkClock(Date.now());
-  if (isWeekendClose(clock) && !day.isFlat) {
+  if (!demo().canHoldOverWeekend && isWeekendClose(clock) && !day.isFlat) {
     await flatten('the weekend is near; nothing is held over it');
     patch({ day: { ...demo().day!, isFlat: true } });
   }
@@ -233,14 +274,14 @@ function wakeText(wake: Wake, number: number, playbook: string | null): string {
     time: nowCache ?? Date.now(),
     startedAt: runStore.get().startedAt ?? nowCache ?? Date.now(),
     until: runStore.get().until,
-    fired: wake.fired.map((firing) => ({ id: firing.watch.id, name: firing.watch.name, when: firing.watch.when, note: firing.watch.note, time: firing.time, values: firing.values })),
+    fired: wake.fired.map((firing) => ({ id: firing.watch.id, name: firing.watch.name, when: firing.watch.when, note: firing.watch.note, time: firing.time, values: firing.values, market: firing.watch.market })),
     expired: wake.expired.map((watch) => `${watch.id} "${watch.name}" (${watch.expires})`),
     events: wake.events,
     book: {
       balance: snap?.account?.balance ?? 0,
       trades: [],
-      orders: agentOrders(snap).map((order: Order) => ({ ticket: order.ticket, type: order.type, volume: order.volume, price: order.priceOpen })),
-      positions: agentPositions(snap).map((position) => ({ sl: position.sl, tp: position.tp, side: position.side, ticket: position.ticket, volume: position.volume, priceOpen: position.priceOpen })),
+      orders: agentOrders(snap).map((order: Order) => ({ ticket: order.ticket, type: order.type, volume: order.volume, price: order.priceOpen, symbol: order.symbol })),
+      positions: agentPositions(snap).map((position) => ({ sl: position.sl, tp: position.tp, side: position.side, ticket: position.ticket, volume: position.volume, priceOpen: position.priceOpen, symbol: position.symbol })),
       maxDrawdownPercent: 0,
     },
     results: `Today on demo: ${day?.trades ?? 0} of ${demo().limits.maxTrades} trades opened${change === null ? '' : `, ${change >= 0 ? '+' : ''}${change.toFixed(2)} ${snap?.account?.currency ?? ''} since the day began`}${day?.isHalted ? '; the daily loss limit is reached' : ''}.`,
@@ -250,6 +291,8 @@ function wakeText(wake: Wake, number: number, playbook: string | null): string {
     memory: runStore.get().memory,
     playbook,
     digits,
+    digitsOf: (symbol) => session.get().symbols[symbol]?.digits ?? digits,
+    isSeveral: demo().markets.length > 1,
     currency: snap?.account?.currency ?? '',
     format: (time) => formatTime(time, false),
   });
@@ -291,6 +334,14 @@ export async function demoStateTool() {
   };
 }
 
+// The market an order names, among the run's; the run's own when not named.
+function marketArg(value: unknown): string {
+  const { markets, symbol } = demo();
+  if (value === undefined || value === '') return symbol!;
+  const named = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return (markets.length ? markets : [symbol!]).find((market) => market.toUpperCase() === named) ?? refuse(`symbol must be one of this run's markets: ${(markets.length ? markets : [symbol!]).join(', ')}.`);
+}
+
 // Every price the agent gives must be a real one: a stop or target of 0 would mean none to the broker.
 function number(value: unknown, name: string): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : refuse(`${name} must be a price above 0.`);
@@ -319,7 +370,7 @@ export function demoOrderTool(args: Args) {
   return guarded('demo_order', async () => {
     const problem = await accountCheck();
     if (problem) refuse(problem);
-    const symbol = demo().symbol!;
+    const symbol = marketArg(args.symbol);
     const side = args.side === 'long' || args.side === 'short' ? args.side : refuse('side must be "long" or "short".');
     const isLong = side === 'long';
     const stop = number(args.stop, 'stop');
@@ -329,9 +380,9 @@ export function demoOrderTool(args: Args) {
     const reason = reasonOf(args);
     const day = await today();
     const snap = lastSnapshot!;
-    const open = openProblem({ day, clock: newYorkClock(Date.now()), equity: snap.account!.equity, limits: demo().limits, openCount: agentPositions(snap).length + agentOrders(snap).length });
+    const open = openProblem({ day, clock: newYorkClock(Date.now()), equity: snap.account!.equity, limits: demo().limits, openCount: agentPositions(snap).length + agentOrders(snap).length, canHoldOverWeekend: demo().canHoldOverWeekend });
     if (open) refuse(open);
-    const tick = session.get().ticks[symbol] ?? refuse(`There is no live quote for ${symbol}.`);
+    const tick = session.get().ticks[symbol] ?? await terminal.request('symbols.quote', { symbol }).catch(() => null) ?? refuse(`There is no live quote for ${symbol}.`);
     const at = entryPrice ?? (isLong ? tick.ask : tick.bid);
     const levels = levelProblem(isLong, at, stop, target);
     if (levels) refuse(levels);
@@ -357,7 +408,7 @@ export function demoOrderTool(args: Args) {
     const placed = `${side} ${outcome.lots} ${symbol} ${entryPrice === null ? 'at market' : `${type} at ${entryPrice}`}, stop ${outcome.stopLoss}${target === null ? '' : `, target ${target}`}, risking ${outcome.riskMoney.toFixed(2)}${ticket ? `, ticket #${ticket}` : ''}. ${reason}`;
     entry('order', placed);
     await snapshot();
-    patch({ openTickets: agentPositions(lastSnapshot).map((position) => position.ticket) });
+    patch({ openTickets: ticketsOf(lastSnapshot) });
     return { placed, ticket, lots: outcome.lots, warnings: outcome.warnings };
   });
 }
@@ -406,17 +457,18 @@ export function demoCloseTool(args: Args) {
     const closed = `${position ? `Closed #${position.ticket} at about ${position.priceCurrent}, profit ${position.profit.toFixed(2)}` : `Cancelled order #${order!.ticket}`}. ${reason}`;
     entry('close', closed);
     await snapshot();
-    patch({ openTickets: agentPositions(lastSnapshot).map((open) => open.ticket) });
+    patch({ openTickets: ticketsOf(lastSnapshot) });
     return { closed };
   });
 }
 
 function readyMessage(card: StrategyCard, setup: RunSetup, login: number): string {
-  const { limits } = demo();
+  const { limits, markets, canHoldOverWeekend } = demo();
+  const others = markets.filter((market) => market !== setup.symbol);
   return [
-    `The demo run is ready: "${card.name}" on ${setup.symbol}, live on demo account ${login}, in a tab of its own with ${[setup.focus, ...setup.context].join(', ')} (${setup.focus} large). The clock is now.`,
+    `The demo run is ready: "${card.name}" on ${setup.symbol}${others.length ? ` and ${others.join(', ')}` : ''}, live on demo account ${login}, in a tab of its own with ${setup.symbol} on ${[setup.focus, ...setup.context].join(', ')} (${setup.focus} large). The clock is now.`,
     `The approved rules:\n${strategyText(card)}`,
-    `Limits: ${limits.riskPercent}% of balance a trade, ${limits.maxTrades} trades a day, ${limits.maxOpen} open at once, stop for the day at ${limits.dailyLossPercent}% down. Set your watches, write run_note from these rules, then call run_start with budget ${setup.budget} and no until, and end your turn. At each wake, trade with demo_order, demo_modify and demo_close.`,
+    `Limits: ${limits.riskPercent}% of balance a trade, ${limits.maxTrades} trades a day, ${limits.maxOpen} open at once, stop for the day at ${limits.dailyLossPercent}% down. ${canHoldOverWeekend ? 'Trades are held over the weekend.' : 'Everything is closed before the weekend.'} Set your watches${others.length ? ' (market names the one each reads; demo_order symbol the one it trades)' : ''}, write run_note from these rules, then call run_start with budget ${setup.budget} and no until, and end your turn. At each wake, trade with demo_order, demo_modify and demo_close.`,
   ].join('\n\n');
 }
 
@@ -436,11 +488,11 @@ export async function startDemoRun(): Promise<string | null> {
   if (setup.context.length) await runAgentTool({ name: 'layout_set', args: { chartId: chart.id, focus: setup.focus, context: [...setup.context] } }).catch(() => undefined);
   const tab = workspace.get().tabs.find((candidate) => candidate.chartIds.includes(chart.id));
   const login = snap!.account!.login;
-  patch({ isOn: true, login, symbol: setup.symbol, timeframe: setup.focus, chartIds: tab?.chartIds ?? [chart.id], openTickets: agentPositions(snap).map((position) => position.ticket), closedToday: [] });
+  patch({ isOn: true, login, symbol: setup.symbol, markets: [setup.symbol, ...(setup.markets ?? [])], timeframe: setup.focus, chartIds: tab?.chartIds ?? [chart.id], openTickets: ticketsOf(snap), closedToday: [] });
   nowCache = await chartNow(setup.symbol);
   setLiveVenue(venue());
   await today();
-  entry('decision', `Demo run set up on account ${login}: ${card.name}, ${setup.symbol} ${setup.focus}.`);
+  entry('decision', `Demo run set up on account ${login}: ${card.name}, ${demo().markets.join(', ')} on ${setup.focus}${demo().canHoldOverWeekend ? ', held over weekends' : ''}.`);
   markRunStarted(runId()!);
   await sendToAgent(readyMessage(card, setup, login));
   return null;

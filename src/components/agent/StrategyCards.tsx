@@ -121,7 +121,7 @@ export function SetupCard() {
     <section className="agent-card" aria-label="Run setup">
       <header className="agent-card-head"><strong>Run setup</strong></header>
       <dl className="agent-card-rows">
-        <div><dt>Market</dt><dd>{setup.symbol}</dd></div>
+        <div><dt>{setup.markets?.length ? 'Markets' : 'Market'}</dt><dd>{[setup.symbol, ...(setup.markets ?? [])].join(', ')}</dd></div>
         <div><dt>Period</dt><dd>{periodLabel(setup)}</dd></div>
         <div><dt>Charts</dt><dd>{[`${setup.focus} large`, ...setup.context].join(', ')}</dd></div>
         <div><dt>Risk per trade</dt><dd>{setup.riskPercent}%</dd></div>

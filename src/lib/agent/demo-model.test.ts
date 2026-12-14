@@ -27,12 +27,14 @@ test('a new trade is refused late on Friday, past the loss limit, the day\'s cou
   const limits = normalizeLimits({ maxTrades: 2, maxOpen: 1, dailyLossPercent: 1 });
   const tuesday = newYorkClock(Date.parse('2025-12-16T09:00:00Z'));
   const day = { ...newDemoDay('2025-12-16'), startBalance: 10_000 };
-  assert.equal(openProblem({ day, clock: tuesday, equity: 10_000, limits, openCount: 0 }), null);
-  assert.match(openProblem({ day, clock: newYorkClock(Date.parse('2025-12-19T20:40:00Z')), equity: 10_000, limits, openCount: 0 })!, /Friday after 15:30/);
-  assert.match(openProblem({ day, clock: newYorkClock(Date.parse('2025-12-20T12:00:00Z')), equity: 10_000, limits, openCount: 0 })!, /weekend/);
-  assert.match(openProblem({ day, clock: tuesday, equity: 9_900, limits, openCount: 0 })!, /daily loss limit/);
+  assert.equal(openProblem({ day, clock: tuesday, equity: 10_000, limits, openCount: 0, canHoldOverWeekend: false }), null);
+  assert.match(openProblem({ day, clock: newYorkClock(Date.parse('2025-12-19T20:40:00Z')), equity: 10_000, limits, openCount: 0, canHoldOverWeekend: false })!, /Friday after 15:30/);
+  assert.match(openProblem({ day, clock: newYorkClock(Date.parse('2025-12-20T12:00:00Z')), equity: 10_000, limits, openCount: 0, canHoldOverWeekend: false })!, /weekend/);
+  assert.equal(openProblem({ day, clock: newYorkClock(Date.parse('2025-12-19T20:40:00Z')), equity: 10_000, limits, openCount: 0, canHoldOverWeekend: true }), null, 'a swing run may open late on Friday');
+  assert.equal(openProblem({ day, clock: newYorkClock(Date.parse('2025-12-20T12:00:00Z')), equity: 10_000, limits, openCount: 0, canHoldOverWeekend: true }), null, 'and while a market trades over the weekend');
+  assert.match(openProblem({ day, clock: tuesday, equity: 9_900, limits, openCount: 0, canHoldOverWeekend: false })!, /daily loss limit/);
   assert.equal(isOverLoss(day, 9_901, limits), false);
-  assert.match(openProblem({ day: { ...day, trades: 2 }, clock: tuesday, equity: 10_000, limits, openCount: 0 })!, /2 trades have opened today/);
+  assert.match(openProblem({ day: { ...day, trades: 2 }, clock: tuesday, equity: 10_000, limits, openCount: 0, canHoldOverWeekend: false })!, /2 trades have opened today/);
   assert.match(openProblem({ day, clock: tuesday, equity: 10_000, limits, openCount: 1 })!, /1 trade or order is open/);
 });
 
