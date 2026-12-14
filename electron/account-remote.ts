@@ -24,19 +24,25 @@ const ownRow = (userId: string) => [`read("user:${userId}")`, `delete("user:${us
 
 const isObjectPath = (path: string) => path.startsWith('objects/');
 
-// The sync key of an OpenTerm account lives in a row named by the user's id, readable only by that
-// user. Creating it is the compare-and-swap: two computers signing in for the first time at once
-// both end up with whichever key was created first.
+// The sync key of an OpenTerm account is the oldest key row the account can read. Only the user a
+// row's permissions name can read it, and nobody can grant that to someone else, so another account
+// cannot plant or squat a key; row ids are the server's own. Two computers signing in for the first
+// time at once each create a row, then both settle on the older one.
 export async function accountRootKey(account: OpenTermAccount, userId: string): Promise<Buffer> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const found = await account.request('GET', `${rows('keys')}/${encodeURIComponent(userId)}`);
-    if (found.status === 200 && typeof found.body.rootKey === 'string') return Buffer.from(found.body.rootKey, 'base64');
-    if (found.status !== 404) throw new AccountRequestError(found.status, String(found.body.type ?? ''), `The OpenTerm server answered ${found.status} for the sync key.`);
-    const created = await account.request('POST', rows('keys'), { rowId: userId, data: { rootKey: randomBytes(ROOT_KEY_BYTES).toString('base64') }, permissions: [`read("user:${userId}")`] });
-    if (created.status === 201 && typeof created.body.rootKey === 'string') return Buffer.from(created.body.rootKey, 'base64');
-    if (created.status !== 409) throw new AccountRequestError(created.status, String(created.body.type ?? ''), `The OpenTerm server answered ${created.status} when making the sync key.`);
-  }
-  throw new AccountRequestError(409, 'key', 'The sync key of this account could not be read.');
+  const oldest = async () => {
+    const reply = await account.request('GET', withQueries(rows('keys'), [query('limit', undefined, [PAGE])]));
+    if (reply.status !== 200) throw new AccountRequestError(reply.status, String(reply.body.type ?? ''), `The OpenTerm server answered ${reply.status} for the sync key.`);
+    const keys = ((reply.body.rows as Record<string, unknown>[] | undefined) ?? []).filter((row) => typeof row.rootKey === 'string');
+    keys.sort((left, right) => Date.parse(String(left.$createdAt)) - Date.parse(String(right.$createdAt)) || String(left.$id).localeCompare(String(right.$id)));
+    return keys.length ? Buffer.from(String(keys[0].rootKey), 'base64') : null;
+  };
+  const found = await oldest();
+  if (found) return found;
+  const created = await account.request('POST', rows('keys'), { rowId: 'unique()', data: { rootKey: randomBytes(ROOT_KEY_BYTES).toString('base64') }, permissions: [`read("user:${userId}")`] });
+  if (created.status !== 201) throw new AccountRequestError(created.status, String(created.body.type ?? ''), `The OpenTerm server answered ${created.status} when making the sync key.`);
+  const settled = await oldest();
+  if (!settled) throw new AccountRequestError(404, 'key', 'The sync key of this account could not be read.');
+  return settled;
 }
 
 // A stable group id for the manifest's context, from the account rather than a repository.

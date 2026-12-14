@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { PasswordCipher } from './account-registry';
 import { AccountRemote, accountRootKey, AccountSyncChangedError } from './account-remote';
 import { FAKE_ACCOUNT_ENDPOINT, FakeAppwrite } from './appwrite-fixtures';
-import { OpenTermAccount } from './openterm-account';
+import { AccountAuthError, OpenTermAccount } from './openterm-account';
 import type { SyncSource } from './sync-engine';
 import { FakeTimers, MemorySource } from './sync-engine-fixtures';
 import { SyncService } from './sync-service';
@@ -46,6 +46,19 @@ test('the first sign-in on two computers at once ends with one sync key', async 
   assert.deepEqual(first, second);
   assert.equal(first.length, 32);
   assert.deepEqual(await accountRootKey(account, user.id), first);
+});
+
+test('another account cannot plant or squat a sync key', async () => {
+  const server = new FakeAppwrite();
+  const victim = await signedIn(server);
+  const intruder = await signedIn(server, 'mallory@example.com');
+  const planted = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: victim.user.id, data: { rootKey: Buffer.alloc(32, 7).toString('base64') }, permissions: [`read("user:${intruder.user.id}")`] });
+  assert.equal(planted.status, 201, 'the old key id was the victim\'s user id, free for anyone to take');
+  const shared = intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 9).toString('base64') }, permissions: [`read("user:${victim.user.id}")`] });
+  await assert.rejects(shared, AccountAuthError, 'nobody can make a row the victim reads');
+  const key = await accountRootKey(victim.account, victim.user.id);
+  assert.notDeepEqual(key, Buffer.alloc(32, 7));
+  assert.deepEqual(await accountRootKey(victim.account, victim.user.id), key);
 });
 
 test('a commit lands only on the head it was based on, and reads give back what was written', async () => {

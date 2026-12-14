@@ -122,13 +122,13 @@ export class FakeAppwrite {
     if (method === 'POST') {
       if (this.writeLimit <= 0) return json(429, { message: 'rate', code: 429, type: 'general_rate_limit_exceeded' }, { 'x-ratelimit-reset': String(1_800_000_060) });
       this.writeLimit -= 1;
-      const id = String(body.rowId);
+      const id = body.rowId === 'unique()' ? randomBytes(10).toString('hex') : String(body.rowId);
       if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/.test(id)) return failure(400, 'general_argument_invalid');
       if (rows.has(id)) return failure(409, 'row_already_exists');
       const permissions = (body.permissions as string[] | undefined) ?? [];
       if (permissions.some((permission) => !permission.includes(`"user:${userId}"`))) return failure(401, 'user_unauthorized');
       rows.set(id, { id, readers: permissions, createdAt: this.rowTime, data: body.data as Record<string, unknown> });
-      return json(201, { $id: id, ...body.data as Record<string, unknown> });
+      return json(201, { $id: id, $createdAt: this.rowTime, ...body.data as Record<string, unknown> });
     }
     if (method === 'DELETE' && rowId) {
       const row = rows.get(rowId);
@@ -157,7 +157,7 @@ export class FakeAppwrite {
         else return failure(400, 'general_query_invalid');
       }
       const shown = found.slice(0, limit).map((row) => {
-        const full: Record<string, unknown> = { $id: row.id, ...row.data };
+        const full: Record<string, unknown> = { $id: row.id, $createdAt: row.createdAt, ...row.data };
         return select ? Object.fromEntries(Object.entries(full).filter(([key]) => select!.includes(key))) : full;
       });
       return json(200, { total: found.length, rows: shown });
