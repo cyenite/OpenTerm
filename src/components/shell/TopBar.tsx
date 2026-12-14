@@ -7,7 +7,7 @@ import { Popover } from '../ui/Popover';
 import { useStore } from '../../lib/store';
 import { openPalette } from '../../lib/palette';
 import { modeOf } from '../../lib/backtest/runtime';
-import { openSettings, workspace } from '../../lib/workspace';
+import { listedPages, openSettings, workspace } from '../../lib/workspace';
 import { AccountChip } from './AccountChip';
 import { ControlCluster } from './ControlCluster';
 import { PageRows } from './PageNav';
@@ -17,11 +17,12 @@ interface PagesMenuProps {
 }
 
 function PagesMenu({ onDone }: PagesMenuProps) {
+  const hasPages = useStore(workspace, (state) => listedPages(state).length > 0);
   return (
     <>
       <AccountChip />
-      <div className="popover-rule" />
-      <nav aria-label="Pages"><PageRows onPick={onDone} /></nav>
+      {hasPages && <div className="popover-rule" />}
+      {hasPages && <nav aria-label="Pages"><PageRows onPick={onDone} /></nav>}
       <div className="popover-actions">
         <button type="button" className="row mi tap" onClick={() => { workspace.set({ page: 'accounts' }); onDone(); }}><Glyph name="accounts" />Accounts</button>
         <button type="button" className="row mi tap" onClick={() => { openSettings(); onDone(); }}><Glyph name="cog" />Settings<span className="kbd">Ctrl ,</span></button>

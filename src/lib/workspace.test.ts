@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultSettings } from '@meridian/charts';
 import { makeTab } from './chart-tabs';
-import { activeTab, applyChartSettingsToAll, closeChart, closeTab, loadProfile, marketTabs, makeChart, openChart, openDialog, openTab, toggleAnalysisMode, removeProfile, saveProfile, setChartSymbol, setMarket, setChartTimeframe, setLinkGroup, setTabLayout, toggleLayoutSync, updateActiveChart, workspace } from './workspace';
+import { activeTab, applyChartSettingsToAll, listedPages, closeChart, closeTab, loadProfile, marketTabs, makeChart, openChart, openDialog, openTab, toggleAnalysisMode, removeProfile, saveProfile, setChartSymbol, setMarket, setChartTimeframe, setLinkGroup, setTabLayout, toggleLayoutSync, updateActiveChart, workspace } from './workspace';
 
 test('profile switches retain current edits and persist them without transient UI state', () => {
   const writes = new Map<string, string>();
@@ -33,7 +33,7 @@ test('profile switches retain current edits and persist them without transient U
 });
 
 test('analysis mode refuses trade tickets but keeps charting dialogs', () => {
-  workspace.set({ isAnalysisMode: true, dialog: null });
+  workspace.set({ hasTradingAccount: true, isAnalysisMode: true, dialog: null });
   openDialog({ kind: 'order', symbol: 'EURUSD' });
   openDialog({ kind: 'modifyPosition', ticket: 1 });
   openDialog({ kind: 'manage', ticket: 1 });
@@ -47,7 +47,7 @@ test('analysis mode refuses trade tickets but keeps charting dialogs', () => {
 });
 
 test('entering analysis mode leaves trading state behind but keeps charting state', () => {
-  workspace.set({ isAnalysisMode: false, page: 'copier', tool: 'riskOrder', depthSymbol: 'EURUSD', dialog: { kind: 'order', symbol: 'EURUSD' } });
+  workspace.set({ hasTradingAccount: true, isAnalysisMode: false, page: 'copier', tool: 'riskOrder', depthSymbol: 'EURUSD', dialog: { kind: 'order', symbol: 'EURUSD' } });
   toggleAnalysisMode();
   let state = workspace.get();
   assert.equal(state.isAnalysisMode, true);
@@ -151,4 +151,30 @@ test('tabs show only on accounts of their market, each market keeping the tab it
   setMarket('fx');
   assert.deepEqual(marketTabs(workspace.get()), [], 'a market whose tabs were all closed stays empty');
   workspace.set({ market: 'fx', marketTabIds: {} });
+});
+
+test('without a trading account the window stays in Analysis, whatever asks for Trade, Backtest or a trading page', () => {
+  workspace.set({ hasTradingAccount: true, isAnalysisMode: false, isBacktestMode: false, page: 'copier', tool: 'riskOrder', dialog: { kind: 'order', symbol: 'EURUSD' } });
+  workspace.set({ hasTradingAccount: false });
+  assert.deepEqual(pick(workspace.get()), { isAnalysisMode: true, isBacktestMode: false, page: 'trading', tool: 'cursor', dialog: null });
+  toggleAnalysisMode();
+  workspace.set({ isBacktestMode: true, page: 'journaling' });
+  openDialog({ kind: 'order', symbol: 'EURUSD' });
+  assert.deepEqual(pick(workspace.get()), { isAnalysisMode: true, isBacktestMode: false, page: 'trading', tool: 'cursor', dialog: null });
+  workspace.set({ page: 'settings' });
+  assert.equal(workspace.get().page, 'settings', 'Settings and Accounts stay open');
+  workspace.set({ hasTradingAccount: true, isAnalysisMode: false, page: 'trading' });
+  assert.equal(workspace.get().isAnalysisMode, false, 'with an account Trade is allowed again');
+});
+
+const pick = ({ isAnalysisMode, isBacktestMode, page, tool, dialog }: ReturnType<typeof workspace.get>) => ({ isAnalysisMode, isBacktestMode, page, tool, dialog });
+
+test('without a trading account the page list offers Charts only as the way back from Settings or Accounts', () => {
+  const keys = (page: 'trading' | 'settings' | 'accounts', hasTradingAccount: boolean) => listedPages({ page, hasTradingAccount }).map((item) => item.key);
+  assert.deepEqual(keys('trading', false), []);
+  assert.deepEqual(keys('settings', false), ['trading']);
+  assert.deepEqual(keys('accounts', false), ['trading']);
+  assert.equal(listedPages({ page: 'settings', hasTradingAccount: false })[0].label, 'Charts', 'there is no trading without an account');
+  assert.ok(keys('trading', true).length > 1);
+  assert.deepEqual(keys('settings', true), keys('trading', true));
 });

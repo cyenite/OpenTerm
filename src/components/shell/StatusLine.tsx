@@ -7,7 +7,7 @@ import { session, signInName } from '../../lib/session';
 import { useStore } from '../../lib/store';
 import { syncStore } from '../../lib/sync';
 import { requestUpdate, updateStore } from '../../lib/updates';
-import { openSettings } from '../../lib/workspace';
+import { openSettings, workspace } from '../../lib/workspace';
 import { Glyph } from '../ui/Glyph';
 import { Popover } from '../ui/Popover';
 
@@ -25,8 +25,10 @@ export function useConnection(): Connection {
   const link = useStore(session, (state) => state.link);
   const status = useStore(session, (state) => state.status);
   const signIn = useStore(session, (state) => state.signIn);
+  const hasTradingAccount = useStore(workspace, (state) => state.hasTradingAccount);
   const isOpen = link.state === 'open';
   const title = link.url || 'Connection settings';
+  if (!hasTradingAccount && !signIn) return { tone: 'off', text: 'Analysis only', meta: '', title: 'Charts come from the OpenTerm Feed. Connect a trading account to trade.' };
   if (signIn?.state === 'signing-in' || isOpen && status?.connectionState === 'authenticating') return { tone: 'wait', text: 'Signing in…', meta: '', title };
   if (!isOpen) return { tone: link.state === 'connecting' ? 'wait' : 'bad', text: link.error ?? (link.state === 'connecting' ? 'Connecting…' : 'No connection'), meta: '', title };
   if (signIn?.state === 'failed') return { tone: 'bad', text: 'Sign-in failed', meta: '', title: `${signInName(signIn)}: ${signIn.error ?? 'sign-in failed'}` };

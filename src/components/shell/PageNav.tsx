@@ -1,7 +1,7 @@
 import { automationStore } from '../../lib/automation';
 import { journalingStore } from '../../lib/journaling';
 import { useStore } from '../../lib/store';
-import { pages, workspace, type Page } from '../../lib/workspace';
+import { listedPages, workspace, type Page } from '../../lib/workspace';
 import { Glyph, type GlyphName } from '../ui/Glyph';
 
 const pageIcons: Record<Page, GlyphName> = { trading: 'candles', copier: 'copier', signals: 'signals', automation: 'bolt', journaling: 'journal', accounts: 'accounts', settings: 'cog' };
@@ -46,10 +46,12 @@ interface PageRowsProps {
 // The working pages, in `pages` order, each with its note.
 export function PageRows({ onPick }: PageRowsProps) {
   const page = useStore(workspace, (state) => state.page);
+  const shown = useStore(workspace, listedPages);
   const notes = usePageNotes();
+  if (!shown.length) return null;
   return (
     <>
-      {pages.filter((item) => !item.isUtility).map((item) => {
+      {shown.map((item) => {
         const note = notes[item.key];
         return (
           <button key={item.key} type="button" className={`row page-row tap${page === item.key ? ' is-sel' : ''}`} aria-current={page === item.key ? 'page' : undefined} title={`${item.label} (${item.shortcut})`} onClick={() => { workspace.set({ page: item.key, ...(item.key === 'trading' ? {} : { isAnalysisMode: workspace.get().isBacktestMode ? workspace.get().isAnalysisMode : false }) }); onPick?.(); }}>

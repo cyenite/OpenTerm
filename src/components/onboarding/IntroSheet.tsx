@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { dismissIntro, startTour } from '../../lib/onboarding';
+import { useStore } from '../../lib/store';
+import { workspace } from '../../lib/workspace';
 import { AgentMark } from '../ui/AgentMark';
 import { Glyph } from '../ui/Glyph';
 import { BrandMark } from './BrandMark';
@@ -21,14 +23,18 @@ function IntroPoint({ icon, text, title }: IntroPointProps) {
 }
 
 // Shown once, the first time the app opens: what OpenTerm is in one breath, and the offer of a
-// one-minute tour. Declining is as easy as accepting.
+// one-minute tour. Declining is as easy as accepting. Without a trading account it says nothing
+// about trading, since none of that is on screen.
 export function IntroSheet() {
+  const hasTradingAccount = useStore(workspace, (state) => state.hasTradingAccount);
   return (
     <OnboardingSheet title="Welcome to OpenTerm" titleId="onb-intro-title" onEscape={dismissIntro}>
       <div className="onb-brand" aria-hidden><BrandMark size={46} /></div>
-      <p className="onb-lead">A trading terminal built around the chart. Three things it does:</p>
+      <p className="onb-lead">{hasTradingAccount ? 'A trading terminal built around the chart.' : 'Charts and analysis, built around the chart.'} Three things it does:</p>
       <ul className="onb-points">
-        <IntroPoint icon={<Glyph name="candles" size={17} />} title="Trade from the chart" text="Place orders, then drag stops and targets where you see them." />
+        {hasTradingAccount
+          ? <IntroPoint icon={<Glyph name="candles" size={17} />} title="Trade from the chart" text="Place orders, then drag stops and targets where you see them." />
+          : <IntroPoint icon={<Glyph name="candles" size={17} />} title="Chart any market" text="Live prices and history from the OpenTerm Feed, with no account needed." />}
         <IntroPoint icon={<Glyph name="pencil" size={17} />} title="Analyse, draw and replay" text="Indicators, drawing tools and bar-by-bar replay on any timeframe." />
         <IntroPoint icon={<AgentMark size={19} />} title="Ask the agent" text="It reads the chart, marks levels and backtests your rules." />
       </ul>

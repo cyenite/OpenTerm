@@ -33,6 +33,7 @@ export function AccountChip({ isCompact = false }: AccountChipProps) {
   const isBacktest = useStore(workspace, (state) => state.isBacktestMode);
   const backtestName = useStore(backtest, (state) => activeBacktest(state)?.name ?? null);
   const isReadOnly = useStore(session, (state) => state.status?.isTradeAllowed === false || state.status?.capabilities?.trading === false);
+  const hasTradingAccount = useStore(workspace, (state) => state.hasTradingAccount);
   const className = `account-chip${isCompact ? ' is-compact' : ''}`;
 
   if (isBacktest) {
@@ -54,6 +55,20 @@ export function AccountChip({ isCompact = false }: AccountChipProps) {
           <span className="account-name"><span className="account-name-text">{signIn.label || signIn.login}</span></span>
           <span className="account-sub">Signing in…</span>
         </span>
+      </div>
+    );
+  }
+  if (!account && !hasTradingAccount && signIn?.state !== 'failed') {
+    return (
+      <div className={`${className} is-out`}>
+        <div className="account-row">
+          <span className="account-avatar is-off" aria-hidden><Glyph name="candles" size={14} /></span>
+          <span className="account-text">
+            <span className="account-name">Analysis</span>
+            {!isCompact && <span className="account-sub" title="No trading account is connected, so nothing can be traded.">Charts from the OpenTerm Feed</span>}
+          </span>
+        </div>
+        <button type="button" className="tap account-login" onClick={() => openDialog({ kind: 'login' })}>Connect a trading account</button>
       </div>
     );
   }

@@ -11,7 +11,7 @@ test('a data feed chart refuses tickets, depth, alerts and chart-menu trading; a
   const [{ makeTab }, { chartMenu }, { newOrder, toggleDepth }, { session }, { focusChart, makeChart, openDialog, workspace }] = await modules;
   const charts = [makeChart('HYPERLIQUID:BTC', 'M15'), makeChart('EURUSD', 'M15')];
   const [feed, broker] = charts.map((chart) => chart.id);
-  workspace.set({ charts, tabs: [makeTab('tab', [feed, broker], '2h')], activeTabId: 'tab', dialog: null, depthSymbol: null, isAnalysisMode: false });
+  workspace.set({ charts, tabs: [makeTab('tab', [feed, broker], '2h')], activeTabId: 'tab', dialog: null, depthSymbol: null, hasTradingAccount: true, isAnalysisMode: false });
   session.set({ profileId: 'demo' });
 
   openDialog({ kind: 'order', symbol: 'EURUSD', chartId: feed, type: 'buy' });

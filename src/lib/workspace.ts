@@ -77,17 +77,28 @@ export type ToolboxTab = (typeof tradeLists)[number]['key'] | 'journal';
 
 // Ctrl+1 to Ctrl+9 follow this order. The first five are the working pages the side panel lists;
 // Accounts and Settings are reached from the account chip, the status line and the palette.
+// `isAccountOnly` pages work on a trading account and are not offered without one.
 export const pages = [
-  { key: 'trading', label: 'Trading', shortcut: 'Ctrl+1', isUtility: false },
-  { key: 'copier', label: 'Trade Copier', shortcut: 'Ctrl+2', isUtility: false },
-  { key: 'signals', label: 'Signals', shortcut: 'Ctrl+3', isUtility: false },
-  { key: 'automation', label: 'Automation', shortcut: 'Ctrl+4', isUtility: false },
-  { key: 'journaling', label: 'Journal', shortcut: 'Ctrl+5', isUtility: false },
-  { key: 'accounts', label: 'Accounts', shortcut: 'Ctrl+6', isUtility: true },
-  { key: 'settings', label: 'Settings', shortcut: 'Ctrl+7', isUtility: true },
+  { key: 'trading', label: 'Trading', shortcut: 'Ctrl+1', isUtility: false, isAccountOnly: false },
+  { key: 'copier', label: 'Trade Copier', shortcut: 'Ctrl+2', isUtility: false, isAccountOnly: true },
+  { key: 'signals', label: 'Signals', shortcut: 'Ctrl+3', isUtility: false, isAccountOnly: true },
+  { key: 'automation', label: 'Automation', shortcut: 'Ctrl+4', isUtility: false, isAccountOnly: true },
+  { key: 'journaling', label: 'Journal', shortcut: 'Ctrl+5', isUtility: false, isAccountOnly: true },
+  { key: 'accounts', label: 'Accounts', shortcut: 'Ctrl+6', isUtility: true, isAccountOnly: false },
+  { key: 'settings', label: 'Settings', shortcut: 'Ctrl+7', isUtility: true, isAccountOnly: false },
 ] as const;
 
 export type Page = (typeof pages)[number]['key'];
+
+export const offeredPages = (state: Pick<WorkspaceState, 'hasTradingAccount'>) => pages.filter((item) => state.hasTradingAccount || !item.isAccountOnly);
+
+// The working pages worth listing. Without a trading account the charts are the only one: listing it
+// on the charts offers nothing, but from Settings or Accounts it is the way back.
+export const listedPages = (state: Pick<WorkspaceState, 'hasTradingAccount' | 'page'>) => {
+  const working = offeredPages(state).filter((item) => !item.isUtility);
+  if (working.length > 1) return working;
+  return working.some((item) => item.key === state.page) ? [] : working.map((item) => item.key === 'trading' ? { ...item, label: 'Charts' } : item);
+};
 
 export const sideTabs = [
   { key: 'watch', label: 'Watchlist', shortcut: 'Ctrl+M' },
@@ -234,6 +245,8 @@ export interface WorkspaceState {
   // Analysis mode swaps the terminal chrome for a chart-first layout. Accounts, copiers, signals
   // and automation keep running; only the controls that place or change trades are withdrawn.
   isAnalysisMode: boolean;
+  // A trading account is saved on this computer. Without one the app is analysis only.
+  hasTradingAccount: boolean;
   isAnalysisPositionsShown: boolean;
   // The active tab's active chart fills the layout; not saved.
   isChartMaximized: boolean;
@@ -319,6 +332,7 @@ function initialState(): WorkspaceState {
     isOneClickEnabled: false,
     hasAcceptedOneClick: false,
     isAnalysisMode: false,
+    hasTradingAccount: false,
     isAnalysisPositionsShown: false,
     isChartMaximized: false,
     isCrosshairSyncedByDefault: true,
@@ -337,7 +351,7 @@ function initialState(): WorkspaceState {
       const market = markets.find((candidate) => candidate.key === saved.market)?.key ?? defaults.market;
       const page = pages.find((candidate) => candidate.key === saved.page)?.key ?? defaults.page;
       const marketTabIds = Object.fromEntries(markets.flatMap(({ key }) => typeof saved.marketTabIds?.[key] === 'string' ? [[key, saved.marketTabIds[key]]] : []));
-      const restored = { ...defaults, ...saved, ...charts, page, market, marketTabIds, drawingSync, dock: restoreDockLayout(saved.dock), look: restoreLook(saved.look), panelWidths: restorePanelWidths(saved.panelWidths), sideTab: sideTabs.find((candidate) => candidate.key === saved.sideTab)?.key ?? defaults.sideTab, inspectorTab: inspectorTabs.find((candidate) => candidate.key === saved.inspectorTab)?.key ?? defaults.inspectorTab, settingsSection: settingsSections.find((candidate) => candidate.key === saved.settingsSection)?.key ?? defaults.settingsSection, toolboxTab: saved.toolboxTab === 'journal' || tradeLists.some((candidate) => candidate.key === saved.toolboxTab) ? saved.toolboxTab as ToolboxTab : defaults.toolboxTab, replayMode, replaySpeed, profiles: restoreProfiles(saved.profiles), templates: restoreTemplates(saved.templates), dialog: null, depthSymbol: null, tool: 'cursor' as const, isChartMaximized: false, isBacktestMode: false };
+      const restored = { ...defaults, ...saved, ...charts, page, market, marketTabIds, drawingSync, dock: restoreDockLayout(saved.dock), look: restoreLook(saved.look), panelWidths: restorePanelWidths(saved.panelWidths), sideTab: sideTabs.find((candidate) => candidate.key === saved.sideTab)?.key ?? defaults.sideTab, inspectorTab: inspectorTabs.find((candidate) => candidate.key === saved.inspectorTab)?.key ?? defaults.inspectorTab, settingsSection: settingsSections.find((candidate) => candidate.key === saved.settingsSection)?.key ?? defaults.settingsSection, toolboxTab: saved.toolboxTab === 'journal' || tradeLists.some((candidate) => candidate.key === saved.toolboxTab) ? saved.toolboxTab as ToolboxTab : defaults.toolboxTab, replayMode, replaySpeed, hasTradingAccount: typeof saved.hasTradingAccount === 'boolean' ? saved.hasTradingAccount : true, profiles: restoreProfiles(saved.profiles), templates: restoreTemplates(saved.templates), dialog: null, depthSymbol: null, tool: 'cursor' as const, isChartMaximized: false, isBacktestMode: false };
       if (!restored.profiles.some((profile) => profile.name === restored.activeProfile)) restored.activeProfile = 'Default';
       if (!restored.profiles.some((profile) => profile.name === 'Default')) restored.profiles = [captureProfile(restored, 'Default'), ...restored.profiles];
       if (saved.defaultChartSettings === undefined) delete restored.defaultChartSettings;
@@ -351,7 +365,20 @@ function initialState(): WorkspaceState {
   return defaults;
 }
 
-export const workspace = new Store<WorkspaceState>(initialState());
+const tradeDialogs: ReadonlySet<Dialog['kind']> = new Set(['order', 'modifyPosition', 'modifyOrder', 'closeBy', 'manage']);
+
+const accountOnlyPages = new Set<Page>(pages.filter((item) => item.isAccountOnly).map((item) => item.key));
+
+// Without a trading account only Analysis is offered: nothing can be traded, copied, journaled or
+// backtested, so those modes and pages are never shown, whoever asks for them.
+export function withoutTrading(state: WorkspaceState): WorkspaceState {
+  if (state.hasTradingAccount) return state;
+  const page = accountOnlyPages.has(state.page) ? 'trading' : state.page;
+  if (state.isAnalysisMode && !state.isBacktestMode && page === state.page && state.tool !== 'riskOrder' && !(state.dialog && isTradeDialog(state.dialog))) return state;
+  return { ...state, page, isAnalysisMode: true, isBacktestMode: false, tool: state.tool === 'riskOrder' ? 'cursor' : state.tool, dialog: state.dialog && isTradeDialog(state.dialog) ? null : state.dialog };
+}
+
+export const workspace = new Store<WorkspaceState>(initialState(), withoutTrading);
 
 workspace.subscribe(() => {
   const state = workspace.get();
@@ -683,8 +710,6 @@ export function applyIndicatorsToLayout(chartId: string): void {
 export function addIndicator(chartId: string, kind: string, params: Record<string, InputValue> = {}): void {
   updateChart(chartId, (chart) => ({ indicators: [...chart.indicators, { id: newId(), kind, params }] }));
 }
-
-const tradeDialogs: ReadonlySet<Dialog['kind']> = new Set(['order', 'modifyPosition', 'modifyOrder', 'closeBy', 'manage']);
 
 export function isTradeDialog(dialog: Dialog): boolean {
   return tradeDialogs.has(dialog.kind);

@@ -68,6 +68,8 @@ export function isUnknownOutcome(comment: string): boolean {
 export interface SessionState {
   profileId: string | null;
   accounts: AccountProfile[];
+  // The saved accounts have been read at least once, so an empty list means there are none.
+  hasListedAccounts: boolean;
   link: LinkState;
   status: TerminalStatus | null;
   signIn: AccountSignIn | null;
@@ -87,6 +89,7 @@ export interface SessionState {
 export const session = new Store<SessionState>({
   profileId: null,
   accounts: [],
+  hasListedAccounts: false,
   link: { url: '', state: 'idle' },
   status: null,
   signIn: null,
@@ -254,7 +257,7 @@ export function closePosition(position: Position, volume = position.volume): Pro
 }
 
 export function startSession(): void {
-  terminal.on('accounts', (accounts) => session.set({ accounts, profileId: accounts.find((profile) => profile.isActive)?.id ?? null }));
+  terminal.on('accounts', (accounts) => session.set({ accounts, hasListedAccounts: true, profileId: accounts.find((profile) => profile.isActive)?.id ?? null }));
   terminal.on('accountChanged', ({ id }) => {
     if (id === null) {
       contextVersion++;
@@ -264,7 +267,7 @@ export function startSession(): void {
   });
   terminal.on('signIn', applySignIn);
   void terminal.request('accounts.signIn', {}).then(applySignIn).catch((error: Error) => log(error.message, 'Accounts'));
-  void terminal.request('accounts.list', {}).then((accounts) => session.set({ accounts, profileId: accounts.find((profile) => profile.isActive)?.id ?? null })).catch((error: Error) => log(error.message, 'Accounts'));
+  void terminal.request('accounts.list', {}).then((accounts) => session.set({ accounts, hasListedAccounts: true, profileId: accounts.find((profile) => profile.isActive)?.id ?? null })).catch((error: Error) => log(error.message, 'Accounts'));
   terminal.on('status', (status) => session.set({ status }));
   terminal.on('symbols', (symbols) => session.set((state) => ({ symbols: { ...state.symbols, ...Object.fromEntries(symbols.map((symbol) => [symbol.name, symbol])) } })));
   terminal.on('link', (link) => {

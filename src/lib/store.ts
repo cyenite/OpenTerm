@@ -4,8 +4,9 @@ export class Store<T extends object> {
   private listeners = new Set<() => void>();
   private state: T;
 
-  constructor(initial: T) {
-    this.state = initial;
+  // `normalize` holds a rule every state must keep, however a patch was written.
+  constructor(initial: T, private readonly normalize: (state: T) => T = (state) => state) {
+    this.state = normalize(initial);
   }
 
   get = (): T => this.state;
@@ -15,7 +16,7 @@ export class Store<T extends object> {
     // Setters return an empty patch for "no change" (setMarket does on every tick); telling every
     // listener anyway re-saved the whole workspace dozens of times a second.
     if (!Object.keys(next).length) return;
-    this.state = { ...this.state, ...next };
+    this.state = this.normalize({ ...this.state, ...next });
     this.listeners.forEach((listener) => listener());
   }
 

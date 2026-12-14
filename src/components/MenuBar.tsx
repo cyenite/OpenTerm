@@ -104,7 +104,7 @@ export function useMenus(): { label: string; items: MenuItem[] }[] {
         { label: 'Sync Across Computers...', action: () => openDialog({ kind: 'sync' }) },
         separator,
         { label: 'Accounts...', shortcut: 'Ctrl+6', action: () => workspace.set({ page: 'accounts' }) },
-        { label: 'Login to Trade Account', action: () => openDialog({ kind: 'login' }) },
+        { label: state.hasTradingAccount ? 'Login to Trade Account' : 'Connect a Trading Account...', action: () => openDialog({ kind: 'login' }) },
         { label: 'Connection...', action: () => openDialog({ kind: 'connection' }) },
         separator,
         { label: 'Exit', action: () => window.close() },
@@ -113,10 +113,12 @@ export function useMenus(): { label: string; items: MenuItem[] }[] {
     {
       label: 'View',
       items: [
-        { label: 'Analysis Mode', shortcut: 'Ctrl+Shift+A', isChecked: modeOf(state) === 'analysis', action: () => chooseMode(modeOf(state) === 'analysis' ? 'trade' : 'analysis') },
-        { label: 'Backtest Mode', isChecked: state.isBacktestMode, action: () => chooseMode(state.isBacktestMode ? 'trade' : 'backtest') },
-        { label: 'Show Positions in Analysis', isChecked: state.isAnalysisPositionsShown, isDisabled: !isAnalysis, action: toggleAnalysisPositions },
-        separator,
+        ...(state.hasTradingAccount ? [
+          { label: 'Analysis Mode', shortcut: 'Ctrl+Shift+A', isChecked: modeOf(state) === 'analysis', action: () => chooseMode(modeOf(state) === 'analysis' ? 'trade' : 'analysis') },
+          { label: 'Backtest Mode', isChecked: state.isBacktestMode, action: () => chooseMode(state.isBacktestMode ? 'trade' : 'backtest') },
+          { label: 'Show Positions in Analysis', isChecked: state.isAnalysisPositionsShown, isDisabled: !isAnalysis, action: toggleAnalysisPositions },
+          separator,
+        ] : []),
         { label: 'Side Panel', isChecked: state.isSideShown, action: () => togglePanel('isSideShown') },
         { label: 'Market Watch', shortcut: 'Ctrl+M', isChecked: state.isSideShown && state.sideTab === 'watch', action: () => showSide('watch', true) },
         { label: 'Data Window', shortcut: 'Ctrl+D', isChecked: state.isSideShown && state.sideTab === 'data', action: () => showSide('data', true) },

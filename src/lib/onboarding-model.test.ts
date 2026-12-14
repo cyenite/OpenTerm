@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasSeenOnboarding, panelsFor, placeCard, restorePanels, stepFrom, tourSteps, unionBox } from './onboarding-model';
+import { hasSeenOnboarding, panelsFor, placeCard, restorePanels, stepFrom, tourSteps, tourStepsFor, unionBox } from './onboarding-model';
 
 const view = { width: 1440, height: 900 };
 const card = { width: 320, height: 180 };
 const longDashes = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`);
 
-test('the tour is a short list of steps with unique keys, each with something to point at', () => {
-  assert.ok(tourSteps.length >= 5 && tourSteps.length <= 8);
-  assert.equal(new Set(tourSteps.map((step) => step.key)).size, tourSteps.length);
-  for (const step of tourSteps) {
-    assert.ok(step.targets.length > 0, step.key);
-    assert.ok(step.title.length <= 24, step.key);
-    assert.ok(step.body.length <= 190, step.key);
-    assert.doesNotMatch(step.title + step.body, longDashes, step.key);
+test('both tours are short lists of steps with unique keys, each with something to point at', () => {
+  for (const steps of [tourStepsFor(true), tourStepsFor(false)]) {
+    assert.ok(steps.length >= 5 && steps.length <= 8);
+    assert.equal(new Set(steps.map((step) => step.key)).size, steps.length);
+    for (const step of steps) {
+      assert.ok(step.targets.length > 0, step.key);
+      assert.ok(step.title.length <= 24, step.key);
+      assert.ok(step.body.length <= 190, step.key);
+      assert.doesNotMatch(step.title + step.body, longDashes, step.key);
+    }
   }
+  assert.equal(tourStepsFor(true), tourSteps);
+  assert.ok(tourStepsFor(false).every((step) => !/order|one-click|trade copier/i.test(step.body)), 'the analysis tour mentions no trading');
 });
 
 test('only a saved "seen" mark counts as seen', () => {
