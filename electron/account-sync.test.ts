@@ -52,12 +52,18 @@ test('another account cannot plant or squat a sync key', async () => {
   const server = new FakeAppwrite();
   const victim = await signedIn(server);
   const intruder = await signedIn(server, 'mallory@example.com');
+  server.rowTime = new Date(1_800_000_000_000 - 3_600_000).toISOString();
   const planted = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: victim.user.id, data: { rootKey: Buffer.alloc(32, 7).toString('base64') }, permissions: [`read("user:${intruder.user.id}")`] });
   assert.equal(planted.status, 201, 'the old key id was the victim\'s user id, free for anyone to take');
+  const everyone = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 5).toString('base64') }, permissions: ['read("any")', `read("user:${intruder.user.id}")`] });
+  assert.equal(everyone.status, 201, 'anyone can publish a key every account reads, older than the victim\'s first');
+  const users = await intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 6).toString('base64') }, permissions: ['read("users")'] });
+  assert.equal(users.status, 201);
+  server.rowTime = new Date(1_800_000_000_000).toISOString();
   const shared = intruder.account.request('POST', '/tablesdb/sync/tables/keys/rows', { rowId: 'unique()', data: { rootKey: Buffer.alloc(32, 9).toString('base64') }, permissions: [`read("user:${victim.user.id}")`] });
   await assert.rejects(shared, AccountAuthError, 'nobody can make a row the victim reads');
   const key = await accountRootKey(victim.account, victim.user.id);
-  assert.notDeepEqual(key, Buffer.alloc(32, 7));
+  for (const planted of [5, 6, 7]) assert.notDeepEqual(key, Buffer.alloc(32, planted), 'a row anyone else can read is never the key');
   assert.deepEqual(await accountRootKey(victim.account, victim.user.id), key);
 });
 

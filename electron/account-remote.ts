@@ -24,15 +24,22 @@ const ownRow = (userId: string) => [`read("user:${userId}")`, `delete("user:${us
 
 const isObjectPath = (path: string) => path.startsWith('objects/');
 
-// The sync key of an OpenTerm account is the oldest key row the account can read. Only the user a
-// row's permissions name can read it, and nobody can grant that to someone else, so another account
-// cannot plant or squat a key; row ids are the server's own. Two computers signing in for the first
-// time at once each create a row, then both settle on the older one.
+const isOnlyFor = (row: Record<string, unknown>, userId: string) => {
+  const permissions = row.$permissions;
+  const roleOf = (permission: unknown) => typeof permission === 'string' ? /^[a-z]+\("([^"]*)"\)$/.exec(permission)?.[1] : undefined;
+  return Array.isArray(permissions) && permissions.includes(`read("user:${userId}")`) && permissions.every((permission) => roleOf(permission) === `user:${userId}`);
+};
+
+// The sync key of an OpenTerm account is the oldest key row whose permissions name this user and
+// nobody else. Anyone can make a row everyone reads (read("any"), read("users")), so a row is only
+// trusted when no other role is on it: nobody can grant a role of someone else's. Row ids are the
+// server's own, so nothing can be squatted. Two computers signing in for the first time at once each
+// create a row, then both settle on the older one.
 export async function accountRootKey(account: OpenTermAccount, userId: string): Promise<Buffer> {
   const oldest = async () => {
     const reply = await account.request('GET', withQueries(rows('keys'), [query('limit', undefined, [PAGE])]));
     if (reply.status !== 200) throw new AccountRequestError(reply.status, String(reply.body.type ?? ''), `The OpenTerm server answered ${reply.status} for the sync key.`);
-    const keys = ((reply.body.rows as Record<string, unknown>[] | undefined) ?? []).filter((row) => typeof row.rootKey === 'string');
+    const keys = ((reply.body.rows as Record<string, unknown>[] | undefined) ?? []).filter((row) => typeof row.rootKey === 'string' && isOnlyFor(row, userId));
     keys.sort((left, right) => Date.parse(String(left.$createdAt)) - Date.parse(String(right.$createdAt)) || String(left.$id).localeCompare(String(right.$id)));
     return keys.length ? Buffer.from(String(keys[0].rootKey), 'base64') : null;
   };
