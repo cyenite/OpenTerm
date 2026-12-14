@@ -8,6 +8,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The app no longer lags while sync is on.** With many Pine scripts imported (a thousand from
+  the Popular list), sync kept re-reading a state file of tens of megabytes, about once a second
+  while a copier or signal account was connected in the background and on every edit. Moving the
+  pointer, clicking and dragging stalled, most noticeably on Linux. Sync now keeps its state in
+  memory, and scripts imported from TradingView sync without their code: another computer fetches
+  a script's code from TradingView the first time it runs it. Scripts you pasted in still sync in
+  full.
+
 ## [2.2.0] - 2026-12-07
 
 ### Added
