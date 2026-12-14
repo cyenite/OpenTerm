@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Fetch } from './github-auth';
 import type { AccountEndpoint } from './shipped-endpoints';
 
-export const FAKE_ACCOUNT_ENDPOINT: AccountEndpoint = { url: 'https://accounts.test/v1', projectId: 'openterm' };
+export const FAKE_ACCOUNT_ENDPOINT: AccountEndpoint = { url: 'https://accounts.test/v1', projectId: 'openterm', resetUrl: 'https://accounts.test/reset' };
 
 interface FakeUser {
   readonly id: string;
@@ -36,6 +36,7 @@ export class FakeAppwrite {
   readonly requests: string[] = [];
   readonly users = new Map<string, FakeUser>();
   readonly sessions = new Map<string, string>();
+  readonly recoveryMails: { readonly email: string; readonly url: string }[] = [];
   readonly tables = new Map<string, Map<string, FakeRow>>();
   isOffline = false;
   // Row writes allowed before the server answers 429, like Appwrite's abuse limit.
@@ -103,6 +104,12 @@ export class FakeAppwrite {
       if (owner !== `token:${String(body.userId)}`) return failure(401, 'user_invalid_token');
       this.sessions.delete(String(body.secret));
       return this.session(String(body.userId));
+    }
+    if (method === 'POST' && path === '/account/recovery') {
+      if (String(body.url) !== FAKE_ACCOUNT_ENDPOINT.resetUrl) return failure(400, 'general_argument_invalid');
+      if (![...this.users.values()].some((user) => user.email === body.email)) return failure(404, 'user_not_found');
+      this.recoveryMails.push({ email: String(body.email), url: String(body.url) });
+      return json(201, { $id: randomBytes(6).toString('hex') });
     }
     if (!userId || userId.startsWith('token:')) return failure(401, 'user_unauthorized');
     if (method === 'GET' && path === '/account') {

@@ -284,6 +284,7 @@ export class SyncService {
         await this.useAccount(() => this.requireAccount().signUp(name, email, password));
       }
       else if (method === 'sync.signInWithGoogle') this.signInWithGoogle();
+      else if (method === 'sync.sendPasswordReset') await this.requireAccount().sendPasswordReset((params as SyncMethods['sync.sendPasswordReset'][0]).email);
       else if (method === 'sync.create') await this.create((params as SyncMethods['sync.create'][0]).passphrase);
       else if (method === 'sync.confirmRecovery') await this.confirmRecovery((params as SyncMethods['sync.confirmRecovery'][0]).answers);
       else if (method === 'sync.join') await this.join(params as SyncMethods['sync.join'][0]);
@@ -319,7 +320,7 @@ export class SyncService {
       isPairingApproved: !!this.pairedKey, pairingConfirmation: this.pairingConfirmation,
       isRecoveryConfirmed: credentials.isRecoveryConfirmed,
       isSecretsSynced: credentials.isSecretsSynced && this.credentials.canKeepSecrets, isIdentitySynced: credentials.isIdentitySynced,
-      isIdentityChoiceNeeded: this.isIdentityChoiceNeeded, canUseAccount: !!this.account, isAccountSigningIn: this.isAccountSigningIn, progress: this.progress,
+      isIdentityChoiceNeeded: this.isIdentityChoiceNeeded, canUseAccount: !!this.account, isAccountSigningIn: this.isAccountSigningIn, canResetPassword: !!this.account?.canResetPassword, progress: this.progress,
     };
   }
 

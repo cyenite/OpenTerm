@@ -61,6 +61,17 @@ test('another account cannot plant or squat a sync key', async () => {
   assert.deepEqual(await accountRootKey(victim.account, victim.user.id), key);
 });
 
+test('a password reset emails a link to the reset page, and says the same for an unknown email', async () => {
+  const server = new FakeAppwrite();
+  server.addUser('ada@example.com', 'correct horse');
+  const office = await computer(server, 'Office PC', []);
+  assert.equal(office.view().canResetPassword, true);
+  await office.service.handle('sync.sendPasswordReset', { email: 'ada@example.com' });
+  await office.service.handle('sync.sendPasswordReset', { email: 'nobody@example.com' });
+  assert.deepEqual(server.recoveryMails, [{ email: 'ada@example.com', url: FAKE_ACCOUNT_ENDPOINT.resetUrl }]);
+  assert.equal(office.view().error, null);
+});
+
 test('a commit lands only on the head it was based on, and reads give back what was written', async () => {
   const server = new FakeAppwrite();
   const { account, user } = await signedIn(server);

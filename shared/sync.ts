@@ -194,6 +194,7 @@ export interface SyncView {
   // This copy knows the OpenTerm account server, and a Google sign-in is open in the browser.
   readonly canUseAccount: boolean;
   readonly isAccountSigningIn: boolean;
+  readonly canResetPassword: boolean;
   // A transfer big enough to take a while; it stays while sync waits out the server's limit.
   readonly progress: SyncProgress | null;
 }
@@ -225,6 +226,7 @@ export interface SyncMethods {
   'sync.signIn': [{ email: string; password: string }, SyncView];
   'sync.signUp': [{ name: string; email: string; password: string }, SyncView];
   'sync.signInWithGoogle': [Record<string, never>, SyncView];
+  'sync.sendPasswordReset': [{ email: string }, SyncView];
   'sync.requestPairing': [Record<string, never>, SyncView];
   'sync.cancelPairing': [Record<string, never>, SyncView];
   'sync.answerPairing': [{ deviceId: string; isApproved: boolean }, SyncView];

@@ -9,12 +9,15 @@ import { SwitchRow } from '../ui/SwitchRow';
 function useAction() {
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
-  const run = async <M extends SyncMethod>(method: M, params: SyncMethods[M][0]) => {
-    if (isBusy) return;
+  // Resolves to the error, or null when the request went through.
+  const run = async <M extends SyncMethod>(method: M, params: SyncMethods[M][0]): Promise<string | null> => {
+    if (isBusy) return 'busy';
     setIsBusy(true);
     setError(null);
-    setError(await requestSync(method, params));
+    const failure = await requestSync(method, params);
+    setError(failure);
     setIsBusy(false);
+    return failure;
   };
   return { error, isBusy, run };
 }
@@ -59,9 +62,50 @@ interface AccountSignInProps {
 }
 
 // The password goes to the OpenTerm server only to sign in; OpenTerm keeps the session, never the password.
+interface PasswordResetProps {
+  initialEmail: string;
+  onDone: (email: string) => void;
+}
+
+// Sends the reset email. The link opens Tradescribe's reset page, since the account is shared.
+function PasswordReset({ initialEmail, onDone }: PasswordResetProps) {
+  const { error, isBusy, run } = useAction();
+  const [email, setEmail] = useState(initialEmail);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const isReady = email.trim().includes('@');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isReady || isBusy) return;
+    if (await run('sync.sendPasswordReset', { email: email.trim() }) === null) setSentTo(email.trim());
+  };
+  if (sentTo) {
+    return (
+      <>
+        <p className="st-sub" role="status">If an account uses <b>{sentTo}</b>, a reset link is on its way. Open it, choose a new password on the page it opens, then sign in here with the new password.</p>
+        <div className="st-row">
+          <button type="button" className="st-go tap" onClick={() => onDone(sentTo)}>Back to sign in</button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <form onSubmit={(event) => void submit(event)}>
+      <p className="st-sub">Enter your account's email to get a link for choosing a new password.</p>
+      <label className="st-lab" htmlFor="account-reset-email">Email</label>
+      <input id="account-reset-email" className="st-inp plain" type="email" value={email} autoComplete="username" spellCheck={false} onChange={(event) => setEmail(event.target.value)} />
+      <div className="st-row">
+        <button type="submit" className="st-go tap" aria-disabled={isBusy || !isReady}>{isBusy ? 'Sending…' : 'Send reset link'}</button>
+        <button type="button" className="st-link plain tap" onClick={() => onDone(email.trim())}>Back to sign in</button>
+      </div>
+      <ErrorLine error={error} />
+    </form>
+  );
+}
+
 function AccountSignIn({ view, isReconnect = false }: AccountSignInProps) {
   const { error, isBusy, run } = useAction();
   const [isNew, setIsNew] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState(isReconnect ? view.repository ?? '' : '');
   const [password, setPassword] = useState('');
@@ -84,6 +128,7 @@ function AccountSignIn({ view, isReconnect = false }: AccountSignInProps) {
       </>
     );
   }
+  if (isResetting) return <PasswordReset initialEmail={email.trim()} onDone={(sent) => { setEmail(sent); setPassword(''); setIsResetting(false); }} />;
   return (
     <form onSubmit={submit}>
       {isNew && (
@@ -101,6 +146,7 @@ function AccountSignIn({ view, isReconnect = false }: AccountSignInProps) {
         <button type="submit" className="st-go tap" aria-disabled={isBusy || !isReady}>{isBusy ? 'Signing in…' : isNew ? 'Create account' : 'Sign in'}</button>
         <button type="button" className="pill st-btn tap" aria-disabled={isBusy} onClick={() => void run('sync.signInWithGoogle', {})}>Continue with Google</button>
         {!isReconnect && <button type="button" className="st-link plain tap" onClick={() => { setIsNew(!isNew); setPassword(''); }}>{isNew ? 'I have an account' : 'Create an account'}</button>}
+        {!isNew && view.canResetPassword && <button type="button" className="st-link plain tap" onClick={() => setIsResetting(true)}>Forgot password?</button>}
       </div>
       <ErrorLine error={error ?? view.error} />
     </form>

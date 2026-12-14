@@ -9,6 +9,8 @@ export interface FeedEndpoint {
 export interface AccountEndpoint {
   readonly url: string;
   readonly projectId: string;
+  // The page a password reset email links to; without one the app offers no reset.
+  readonly resetUrl?: string;
 }
 
 export interface ShippedEndpoints {
@@ -20,6 +22,8 @@ export const EMBEDDED_ENDPOINTS_FILE = 'embedded-endpoints.bin';
 
 // OpenTerm signs in with Tradescribe accounts, so one account covers both products.
 const DEFAULT_ACCOUNT_PROJECT = '6abde11700358583c7a8';
+// Tradescribe's page finishes a reset sent from either product.
+const DEFAULT_RESET_URL = 'https://tradescribe.io/reset-password';
 
 // Masks the addresses so they are not readable strings in the package. The key ships beside them,
 // so this only keeps them out of a casual search; it is not secret from anyone who looks.
@@ -38,15 +42,15 @@ export function feedEndpointOf(url: string, filesUrl?: string): FeedEndpoint {
   return { url: checkedUrl(url, 'The feed address'), ...(filesUrl ? { filesUrl: checkedUrl(filesUrl, 'The feed files address') } : {}) };
 }
 
-export function accountEndpointOf(url: string, projectId = DEFAULT_ACCOUNT_PROJECT): AccountEndpoint {
+export function accountEndpointOf(url: string, projectId = DEFAULT_ACCOUNT_PROJECT, resetUrl = projectId === DEFAULT_ACCOUNT_PROJECT ? DEFAULT_RESET_URL : undefined): AccountEndpoint {
   if (!/^[a-z0-9][a-z0-9_-]{0,35}$/i.test(projectId)) throw new Error('The account project id is not valid');
-  return { url: checkedUrl(url, 'The account server address'), projectId };
+  return { url: checkedUrl(url, 'The account server address'), projectId, ...(resetUrl ? { resetUrl: checkedUrl(resetUrl, 'The password reset page') } : {}) };
 }
 
 export function endpointsFromEnv(env: NodeJS.ProcessEnv): ShippedEndpoints {
   return {
     ...(env.OPENTERM_FEED_URL ? { feed: feedEndpointOf(env.OPENTERM_FEED_URL, env.OPENTERM_FEED_FILES_URL || undefined) } : {}),
-    ...(env.OPENTERM_ACCOUNT_URL ? { account: accountEndpointOf(env.OPENTERM_ACCOUNT_URL, env.OPENTERM_ACCOUNT_PROJECT || undefined) } : {}),
+    ...(env.OPENTERM_ACCOUNT_URL ? { account: accountEndpointOf(env.OPENTERM_ACCOUNT_URL, env.OPENTERM_ACCOUNT_PROJECT || undefined, env.OPENTERM_ACCOUNT_RESET_URL || undefined) } : {}),
   };
 }
 
@@ -59,7 +63,7 @@ export function decodeEndpoints(text: string): ShippedEndpoints {
   const { feed, account } = value;
   return {
     ...(typeof feed?.url === 'string' ? { feed: feedEndpointOf(feed.url, typeof feed.filesUrl === 'string' ? feed.filesUrl : undefined) } : {}),
-    ...(typeof account?.url === 'string' ? { account: accountEndpointOf(account.url, typeof account.projectId === 'string' ? account.projectId : undefined) } : {}),
+    ...(typeof account?.url === 'string' ? { account: accountEndpointOf(account.url, typeof account.projectId === 'string' ? account.projectId : undefined, typeof account.resetUrl === 'string' ? account.resetUrl : undefined) } : {}),
   };
 }
 

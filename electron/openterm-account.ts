@@ -17,7 +17,7 @@ export class AccountAuthError extends Error {}
 export class AccountNetworkError extends Error {}
 
 export class AccountRateLimitError extends Error {
-  constructor(readonly until: number) { super(`The OpenTerm server asked to wait until ${new Date(until).toLocaleTimeString()}.`); }
+  constructor(readonly until: number, message = `The OpenTerm server asked to wait until ${new Date(until).toLocaleTimeString()}.`) { super(message); }
 }
 
 export class AccountRequestError extends Error {
@@ -106,6 +106,23 @@ export class OpenTermAccount {
   async signIn(email: string, password: string): Promise<AccountUser> {
     await this.startSession('/account/sessions/email', { email, password });
     return this.user();
+  }
+
+  get canResetPassword(): boolean {
+    return !!this.deps.endpoint.resetUrl;
+  }
+
+  // An email with a link to the reset page. An address with no account is answered the same way, so
+  // the form cannot be used to find out who has one.
+  async sendPasswordReset(email: string): Promise<void> {
+    const { resetUrl } = this.deps.endpoint;
+    if (!resetUrl) throw new Error('This copy of OpenTerm cannot reset passwords.');
+    const reply = await this.request('POST', '/account/recovery', { email, url: resetUrl }, false).catch((error: Error) => {
+      if (error instanceof AccountRateLimitError) throw new AccountRateLimitError(error.until, `Too many reset emails were asked for. Try again after ${new Date(error.until).toLocaleTimeString()}.`);
+      throw error;
+    });
+    if (reply.status === 404 && reply.body.type === 'user_not_found') return;
+    if (reply.status < 200 || reply.status >= 300) throw new AccountRequestError(reply.status, String(reply.body.type ?? ''), friendlyMessages[String(reply.body.type ?? '')] ?? `The OpenTerm server refused that (${reply.status}).`);
   }
 
   async signUp(name: string, email: string, password: string): Promise<AccountUser> {
