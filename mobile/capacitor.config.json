@@ -1,0 +1,19 @@
+{
+  "appId": "io.tradescribe.charts",
+  "appName": "OpenTerm Charts",
+  "webDir": "../dist-mobile",
+  "backgroundColor": "#0C0C0E",
+  "android": {
+    "backgroundColor": "#0C0C0E"
+  },
+  "ios": {
+    "backgroundColor": "#0C0C0E",
+    "contentInset": "never"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

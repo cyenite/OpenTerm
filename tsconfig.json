@@ -18,6 +18,6 @@
       "@meridian/charts/*": ["./packages/meridian-charts/src/*"]
     }
   },
-  "include": ["src", "shared", "packages/meridian-charts/src"],
+  "include": ["src", "shared", "packages/meridian-charts/src", "mobile/src"],
   "exclude": ["src/**/*.test.ts", "src/**/*-fixtures.ts", "shared/**/*.test.ts", "packages/**/*.test.ts"]
 }
