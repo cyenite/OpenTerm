@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { displaySymbol } from '../shared/tradingview';
-import { EventStreamParser, savedRecord, parseChartPage, parseLayoutList, parseScriptList, parseScriptPage, parseScriptSource, scriptListPages, scriptPageUrl, TradingViewClient, unescapeHtml } from './tradingview-client';
+import { displaySymbol, scriptListPages } from '../shared/tradingview';
+import { EventStreamParser, savedRecord, parseChartPage, parseLayoutList, parseScriptList, parseScriptPage, parseScriptSource, scriptPageUrl, TradingViewClient, unescapeHtml } from './tradingview-client';
 
 const signedInPage = `<html><head><link rel="chart-storage" href="https://charts-storage.tradingview.com/charts-storage" crossorigin="use-credentials">
 <link rel="preconnect chart-storage-notifications" href="https://notifications.example.invalid/charts-storage/layout/DK4Z/subscribe"></head><body><script>
