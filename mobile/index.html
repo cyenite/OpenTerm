@@ -17,6 +17,9 @@
     <title>OpenTerm Charts</title>
   </head>
   <body>
+    <!-- iOS 26 blurs the top of a home-screen app unless a fixed, full-width, opaque box covers the top
+         centre (a sticky header did not count). This strip is that box, in the theme's background. -->
+    <div class="status-bar-fill" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>
   </body>

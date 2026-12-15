@@ -66,9 +66,9 @@ li { list-style: none; }
 /* chart: a flat top bar, the chart, and the controls under it, all on the chart's own background */
 .chart-screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 .chart-screen > .notice { margin: 0 calc(16px + env(safe-area-inset-right)) 6px calc(16px + env(safe-area-inset-left)); }
-/* iOS 26 blurs the top of a home-screen app unless a full-width, opaque, fixed or sticky box covers
-   the top centre; sticky with a solid background is what turns its blur into this bar's colour. */
-.top-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); flex: none; overflow: hidden; touch-action: pan-y; padding: calc(env(safe-area-inset-top) + 6px) calc(16px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left)); }
+/* Only as tall as the top bar's empty top padding, and below the sheets, which cover the top themselves. */
+.status-bar-fill { position: fixed; top: 0; left: 0; right: 0; z-index: 10; height: calc(env(safe-area-inset-top) + 6px); background: var(--bg); }
+.top-bar { flex: none; overflow: hidden; touch-action: pan-y; padding: calc(env(safe-area-inset-top) + 6px) calc(16px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left)); }
 .top-bar-slide { display: flex; align-items: center; gap: 12px; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.28s; }
 .top-bar.is-swiping .top-bar-slide { transition: none; }
 .top-bar-slide[data-arrival="next"] { animation: arrive-next 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -330,6 +330,7 @@ li { list-style: none; }
 
 @media (orientation: landscape) and (max-height: 540px) {
   .top-bar { padding-top: calc(env(safe-area-inset-top) + 4px); padding-bottom: 2px; }
+  .status-bar-fill { height: calc(env(safe-area-inset-top) + 4px); }
   .top-symbol, .top-quote { display: flex; align-items: baseline; gap: 10px; }
   .top-quote { justify-content: flex-end; }
   .top-symbol b, .top-quote b { font-size: 17px; }
