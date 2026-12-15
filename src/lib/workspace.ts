@@ -122,7 +122,7 @@ export const settingsSections = [
   { key: 'appearance', label: 'Appearance', isDesktopOnly: false },
   { key: 'chart', label: 'Chart', isDesktopOnly: false },
   { key: 'tradingview', label: 'TradingView', isDesktopOnly: true },
-  { key: 'sync', label: 'Sync', isDesktopOnly: true },
+  { key: 'sync', label: 'Sync', isDesktopOnly: false },
   { key: 'connection', label: 'Connection', isDesktopOnly: true },
   { key: 'updates', label: 'Updates', isDesktopOnly: true },
   { key: 'shortcuts', label: 'Shortcuts', isDesktopOnly: false },
