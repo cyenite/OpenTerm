@@ -2059,6 +2059,8 @@ export class MeridianChart {
       return true;
     }
     if (this.touches.size > 2) return true;
+    // With a drawing tool armed a still finger is placing an anchor, not asking for the crosshair.
+    if (this.tool || this.draft || this.replay?.isSelecting) return false;
     this.pressStart = p;
     this.pressTimer = setTimeout(() => this.startTouchCrosshair(), TOUCH_PRESS_MS);
     return false;
