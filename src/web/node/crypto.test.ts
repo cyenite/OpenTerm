@@ -80,3 +80,10 @@ test('raw inflate stops at the output limit and refuses a cut stream', () => {
   const whole = zlib.deflateRawSync(Buffer.from('x'.repeat(5000) + Math.random()));
   assert.throws(() => shimZlib.inflateRawSync(whole.subarray(0, whole.length - 4)));
 });
+
+test('a large bomb stops long before it is inflated whole', () => {
+  const bomb = zlib.deflateRawSync(Buffer.alloc(256 * 1024 * 1024), { level: 9 });
+  const started = performance.now();
+  assert.throws(() => shimZlib.inflateRawSync(bomb, { maxOutputLength: 1024 * 1024 }), RangeError);
+  assert.ok(performance.now() - started < 500, 'inflated far past the limit before stopping');
+});

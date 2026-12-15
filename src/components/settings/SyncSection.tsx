@@ -162,6 +162,7 @@ function StartStep({ view }: SyncStepProps) {
   const { error, isBusy, run } = useAction();
   return (
     <>
+      {isWeb && !view.canUseAccount && <p className="card st-pad st-sub" role="note">This copy of OpenTerm Charts was built without an account server, so it cannot sync. Sync from the OpenTerm desktop app.</p>}
       {view.canUseAccount && !view.userCode && (
         <div className="card st-pad">
           <div className="st-ttl">Sync with an OpenTerm account</div>
