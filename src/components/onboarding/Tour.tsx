@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { endTour, nextStep, onboarding, previousStep, skipMissingStep } from '../../lib/onboarding';
-import { placeCard, tourSteps, unionBox, type Box, type Size, type TourStep } from '../../lib/onboarding-model';
+import { placeCard, tourStepsFor, unionBox, type Box, type Size, type TourStep } from '../../lib/onboarding-model';
 import { useStore } from '../../lib/store';
+import { workspace } from '../../lib/workspace';
 import { useModalKeys } from './useModalKeys';
 
 // How long a step waits for its target (a panel sliding in) before it is passed over.
@@ -61,12 +62,13 @@ function useLit(step: TourStep): Lit | null {
 
 interface TourDotsProps {
   index: number;
+  steps: readonly TourStep[];
 }
 
-function TourDots({ index }: TourDotsProps) {
+function TourDots({ index, steps }: TourDotsProps) {
   return (
     <span className="tour-dots" aria-hidden>
-      {tourSteps.map((step, at) => <i key={step.key} className={at === index ? 'is-on' : at < index ? 'is-past' : undefined} />)}
+      {steps.map((step, at) => <i key={step.key} className={at === index ? 'is-on' : at < index ? 'is-past' : undefined} />)}
     </span>
   );
 }
@@ -75,6 +77,7 @@ function TourDots({ index }: TourDotsProps) {
 // it is for. Nothing under the dim can be pressed while it runs.
 export function Tour() {
   const index = useStore(onboarding, (state) => state.index);
+  const tourSteps = useStore(workspace, (state) => tourStepsFor(state.hasTradingAccount));
   const step = tourSteps[index];
   const lit = useLit(step);
   const card = useRef<HTMLDivElement>(null);
@@ -117,7 +120,7 @@ export function Tour() {
         style={place ? { transform: `translate(${place.left}px, ${place.top}px)` } : undefined}
       >
         <div className="tour-head">
-          <TourDots index={shownIndex} />
+          <TourDots index={shownIndex} steps={tourSteps} />
           <span className="tour-count">{shownIndex + 1} of {tourSteps.length}</span>
         </div>
         <h2 id="tour-title" className="tour-title">{(shown ?? step).title}</h2>

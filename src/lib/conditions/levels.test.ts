@@ -69,3 +69,26 @@ test('a higher timeframe is read only once its bar has closed', () => {
   const ema = compileExpression('ema(close, 2, d1)', knownScope(tape));
   near(ema.evaluate(tape.days[2].first), (tape.days[0].close + tape.days[1].close) / 2, 'the first two days seed it');
 });
+
+test('a higher timeframe\'s bars are names read back in its own bars', () => {
+  const tape = weekdays(5);
+  const scope = knownScope(tape);
+  const at = tape.days[4].first;
+  const read = (source: string) => compileExpression(source, scope).evaluate(at);
+  near(read('d1.close'), tape.days[3].close, 'the last day closed');
+  near(read('d1.close[2]'), tape.days[1].close, 'two days back, not two hours');
+  near(read('d1.change'), tape.days[3].close / tape.days[2].close - 1, 'the day\'s change from the close before');
+  near(read('d1.tr'), Math.max(tape.days[3].high, tape.days[2].close) - Math.min(tape.days[3].low, tape.days[2].close), 'the true range');
+  assert.ok(Number.isNaN(read('d1.close[4]')), 'no day before the first');
+  assert.ok(!('h1.close' in scope.values), 'an hour is not above an hourly tape');
+  near(compileExpression('change', scope).evaluate(at), tape.close[at] / tape.close[at - 1] - 1, 'the bar\'s own change');
+});
+
+test('a condition reports the value of each indicator it calls', () => {
+  const tape = weekdays(5);
+  const compiled = compileExpression('stdev(change, 2, d1) > 0 and sma(tr, 2, d1) > 0 and sma(tr, 2, d1) < 1', knownScope(tape));
+  assert.deepEqual(compiled.readouts.map((readout) => readout.text), ['stdev(change, 2, d1)', 'sma(tr, 2, d1)']);
+  const at = tape.days[4].first;
+  const ranges = [3, 2].map((day) => Math.max(tape.days[day].high, tape.days[day - 1].close) - Math.min(tape.days[day].low, tape.days[day - 1].close));
+  near(compiled.readouts[1].read(at), (ranges[0] + ranges[1]) / 2, 'the average of the last two days\' true ranges');
+});

@@ -10,10 +10,11 @@ import { JsonStore } from './json-store';
 
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
 
-// Where this computer's sync lives: a GitHub repository, or a sync file for people without GitHub.
+// Where this computer's sync lives: an OpenTerm account, a GitHub repository, or a sync file.
 export type SyncTarget =
   | { readonly kind: 'github'; readonly repository: RepositoryInfo }
-  | { readonly kind: 'file'; readonly path: string; readonly groupId: number };
+  | { readonly kind: 'file'; readonly path: string; readonly groupId: number }
+  | { readonly kind: 'account'; readonly email: string; readonly userId: string; readonly groupId: number };
 
 export interface SyncCredentials {
   readonly epoch: number;
@@ -22,6 +23,7 @@ export interface SyncCredentials {
   readonly rootKey: Buffer | null;
   readonly tokens: GitHubTokens | null;
   readonly deviceKeys: DeviceKeyPair | null;
+  readonly accountSession: string | null;
   readonly target: SyncTarget | null;
   readonly isRecoveryConfirmed: boolean;
   // This computer's opt-ins: saved passwords, API keys and webhook secrets; one CID for all.
@@ -55,6 +57,7 @@ interface Secrets {
   readonly rootKey: string | null;
   readonly tokens: GitHubTokens | null;
   readonly deviceKeys: DeviceKeyPair | null;
+  readonly accountSession?: string | null;
 }
 
 const newDeviceId = () => randomBytes(8).toString('hex');
@@ -66,6 +69,9 @@ function parseTarget(value: unknown): SyncTarget | null {
     return { kind: 'github', repository: { id: repository.id!, fullName: repository.fullName, branch: repository.branch, isPrivate: repository.isPrivate === true } };
   }
   if (target.kind === 'file' && typeof target.path === 'string' && Number.isSafeInteger(target.groupId)) return { kind: 'file', path: target.path, groupId: target.groupId as number };
+  if (target.kind === 'account' && typeof target.email === 'string' && typeof target.userId === 'string' && Number.isSafeInteger(target.groupId)) {
+    return { kind: 'account', email: target.email, userId: target.userId, groupId: target.groupId as number };
+  }
   return null;
 }
 
@@ -85,7 +91,7 @@ function parseStored(value: unknown): StoredCredentials {
   };
 }
 
-// The sync key, this computer's private key and the GitHub tokens are kept only through the OS
+// The sync key, this computer's private key, the GitHub tokens and the OpenTerm account session are kept only through the OS
 // keychain. Where it cannot encrypt (Linux without a keyring), they stay in memory for this run.
 export class CredentialStore {
   private current: SyncCredentials | null = null;
@@ -106,13 +112,15 @@ export class CredentialStore {
       this.journal(`${(error as Error).message}. Sync starts over.`);
       stored = parseStored(null);
     }
-    let secrets: Secrets = { rootKey: null, tokens: null, deviceKeys: null };
+    let secrets: Secrets = { rootKey: null, tokens: null, deviceKeys: null, accountSession: null };
     if (stored.secrets && this.cipher.canEncrypt()) {
       try { secrets = JSON.parse(this.cipher.decrypt(stored.secrets)) as Secrets; }
       catch { this.journal('The sync key could not be read from the system keychain. Connect sync again.'); }
     }
     const { secrets: _sealed, ...rest } = stored;
-    this.current = { ...rest, rootKey: secrets.rootKey ? Buffer.from(secrets.rootKey, 'base64') : null, tokens: secrets.tokens, deviceKeys: secrets.deviceKeys };
+    this.current = {
+      ...rest, rootKey: secrets.rootKey ? Buffer.from(secrets.rootKey, 'base64') : null, tokens: secrets.tokens, deviceKeys: secrets.deviceKeys, accountSession: secrets.accountSession ?? null,
+    };
     if (!stored.secrets) await this.write(this.current);
     return this.current;
   }
@@ -132,7 +140,7 @@ export class CredentialStore {
   async clear(): Promise<SyncCredentials> {
     const { deviceId } = this.get();
     this.current = {
-      epoch: 1, deviceId, login: null, rootKey: null, tokens: null, deviceKeys: null, target: null, isRecoveryConfirmed: true,
+      epoch: 1, deviceId, login: null, rootKey: null, tokens: null, deviceKeys: null, accountSession: null, target: null, isRecoveryConfirmed: true,
       isSecretsSynced: false, isIdentitySynced: false, isIdentityAdopting: false, pendingJoin: null,
     };
     await this.write(this.current);
@@ -140,9 +148,9 @@ export class CredentialStore {
   }
 
   private write(credentials: SyncCredentials): Promise<void> {
-    const { rootKey, tokens, deviceKeys, ...rest } = credentials;
-    const secrets: Secrets = { rootKey: rootKey?.toString('base64') ?? null, tokens, deviceKeys };
-    const isEmpty = !rootKey && !tokens && !deviceKeys;
+    const { rootKey, tokens, deviceKeys, accountSession, ...rest } = credentials;
+    const secrets: Secrets = { rootKey: rootKey?.toString('base64') ?? null, tokens, deviceKeys, accountSession };
+    const isEmpty = !rootKey && !tokens && !deviceKeys && !accountSession;
     return this.store.save({ ...rest, secrets: isEmpty || !this.cipher.canEncrypt() ? null : this.cipher.encrypt(JSON.stringify(secrets)) });
   }
 }

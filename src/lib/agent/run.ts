@@ -9,6 +9,7 @@ import { checkWatches, isWake, restoreWatches, watchedPrices, watchProximity, wa
 import type { Watch } from '../watch/watch-model';
 import { agentStore, sendToAgent } from './agent';
 import { autoPace, paceDelay, type RunPace, type RunSpeed } from './run-pace';
+import { playbookWakeSection } from '../playbook/wake';
 import { wakePacket } from './wake-packet';
 
 // A backtest run: once the agent has set up a backtest and its watches and called run_start, the app
@@ -113,10 +114,11 @@ export interface LiveDriver {
   // The demo run set up from an approved card, or null.
   readonly id: () => string | null;
   readonly clock: () => number | null;
+  readonly symbol: () => string | null;
   readonly play: () => Promise<void>;
   readonly stop: () => void;
   readonly problem: () => Promise<string | null>;
-  readonly wakeText: (wake: Wake, number: number) => string;
+  readonly wakeText: (wake: Wake, number: number, playbook: string | null) => string;
 }
 
 let liveDriver: LiveDriver | null = null;
@@ -213,8 +215,8 @@ export async function sendDuringRun(text: string): Promise<boolean> {
   return sendToAgent(text);
 }
 
-function wakeFor(wake: Wake): string {
-  if (run().kind === 'demo' && liveDriver) return liveDriver.wakeText(wake, run().wakes + 1);
+function wakeFor(wake: Wake, playbook: string | null): string {
+  if (run().kind === 'demo' && liveDriver) return liveDriver.wakeText(wake, run().wakes + 1, playbook);
   const item = current()!;
   const symbol = session.get().symbols[item.symbol];
   return wakePacket({
@@ -230,6 +232,7 @@ function wakeFor(wake: Wake): string {
     watches: watchStore.get().watches,
     levels: watchedPrices(),
     memory: run().memory,
+    playbook,
     digits: symbol?.digits ?? 5,
     currency: item.currency,
     format: (time) => formatTime(time, false),
@@ -289,6 +292,15 @@ async function play(): Promise<void> {
   }
 }
 
+// The run's symbol and clock, for the playbook to recall its nearest cases by.
+function recalledFor(wake: Wake): Promise<string | null> {
+  const item = current();
+  const symbol = run().kind === 'demo' ? liveDriver?.symbol() ?? null : item?.symbol ?? null;
+  if (!symbol) return Promise.resolve(null);
+  const time = wake.fired[0]?.time ?? replay.get().session?.time ?? Date.now();
+  return playbookWakeSection(run().conversationId, symbol, time, session.get().symbols[symbol]?.digits ?? 5);
+}
+
 export async function sendWake(wake: Wake): Promise<void> {
   const state = run();
   if (state.wakes >= MAX_WAKES) {
@@ -299,7 +311,7 @@ export async function sendWake(wake: Wake): Promise<void> {
     patch({ state: 'paused', note: `Paused: the run has cost $${state.spent.toFixed(2)}, its budget is $${state.budget!.toFixed(2)}.` });
     return;
   }
-  const text = wakeFor(wake);
+  const text = wakeFor(wake, await recalledFor(wake));
   patch({ state: 'thinking', wakes: state.wakes + 1, tradesSeen: current()?.book.trades.length ?? state.tradesSeen, watches: watchStore.get().watches, levels: watchStore.get().levels });
   const isSent = await sendToAgent(text, { isWake: true, isDemo: state.kind === 'demo' });
   if (!isSent) patch({ state: 'paused', note: 'The wake could not be sent to the agent; resume to try again.' });

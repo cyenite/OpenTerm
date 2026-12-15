@@ -2,12 +2,15 @@ import { randomInt } from 'node:crypto';
 import path from 'node:path';
 import {
   isSameJson, normalizeCodeGroup, passphraseProblem, recordKey, rendererSyncKinds, splitRecordKey, syncKindInfo, type SyncSharing, type SyncAttention, type SyncAttentionReason, type SyncDeviceView, type SyncMassChange, type SyncMethod, type SyncMethods,
-  type SyncPage, type SyncPairingRequest, type SyncPhase, type SyncRepositoryChoice, type SyncResolution, type SyncStatus, type SyncView,
+  type SyncPage, type SyncPairingRequest, type SyncPhase, type SyncProgress, type SyncRepositoryChoice, type SyncResolution, type SyncStatus, type SyncView,
 } from '../shared/sync';
 import type { PasswordCipher } from './account-registry';
+import { accountGroupId, AccountRemote, accountRootKey, AccountSyncChangedError } from './account-remote';
 import { FileRemote, SyncFileDamagedError, SyncFileUnavailableError } from './file-remote';
 import { GITHUB_APP_SLUG, GITHUB_WEB, GitHubAuth, GitHubAuthError, type DeviceCode, type Fetch } from './github-auth';
 import { GitHubApi, GitHubNetworkError, GitHubRateLimitError, GitHubRemote, GitHubRequestError } from './github-remote';
+import { AccountAuthError, AccountNetworkError, AccountRateLimitError, AccountRequestError, OpenTermAccount, type AccountUser } from './openterm-account';
+import type { AccountEndpoint } from './shipped-endpoints';
 import { deriveKeys, newDeviceKeyPair, SyncCryptoError } from './sync-crypto';
 import { SyncEngine, SyncSourceUnavailableError, type SyncOptions, type SyncRemote, type SyncSource } from './sync-engine';
 import {
@@ -29,6 +32,11 @@ const CODE_GROUPS = 7;
 const MAX_GROUP_ID = 2 ** 47;
 const PRESENCE_DELAY_MS = 2000;
 const PEEK_TIMEOUT_MS = 5000;
+const PROGRESS_EMIT_MS = 250;
+// Unused rows go a few at a time, so the deletes leave most of the server's write limit to syncing.
+const PRUNE_BATCH = 50;
+const PRUNE_AGAIN_MS = 5 * 60_000;
+const PRUNE_EVERY_MS = 6 * 3_600_000;
 const HANDOFF_POLL_MS = 3000;
 const HANDOFF_POLLS = 20;
 // A head older than one this computer already saw is read again for this long before it is
@@ -63,6 +71,8 @@ export interface SyncServiceDeps {
   readonly timers?: Timers;
   readonly pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly passphraseCost?: { readonly N: number; readonly r: number; readonly p: number };
+  // The OpenTerm account server; without one, sync offers GitHub and sync files only.
+  readonly account?: AccountEndpoint;
 }
 
 const heldMessage = (changes: readonly SyncMassChange[]) => changes.some((change) => change.side === 'local')
@@ -80,7 +90,9 @@ const joinOptions: Record<Exclude<PendingJoin, 'ask'>, SyncOptions> = {
 
 const groupIdOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.id : target.groupId;
 
-const labelOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.fullName : target.path;
+const labelOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.fullName : target.kind === 'file' ? target.path : target.email;
+
+const accountReconnectMessage = 'Sign in to your OpenTerm account again to keep syncing.';
 
 export class SyncService {
   private phase: SyncPhase = 'off';
@@ -127,6 +139,11 @@ export class SyncService {
   private readonly timers: Timers;
   private readonly scheduler: SyncScheduler;
   private readonly credentials: CredentialStore;
+  private readonly account: OpenTermAccount | null;
+  private isAccountSigningIn = false;
+  private progress: SyncProgress | null = null;
+  private progressShownAt = 0;
+  private nextPruneAt = 0;
 
   constructor(private readonly deps: SyncServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -137,6 +154,10 @@ export class SyncService {
       load: () => this.credentials.get().tokens, save: async (tokens) => { await this.credentials.update({ tokens }); },
     });
     this.api = new GitHubApi(deps.fetch, () => this.auth.accessToken(), this.now, () => this.auth.renewAccessToken());
+    this.account = deps.account ? new OpenTermAccount({
+      endpoint: deps.account, fetch: deps.fetch, now: this.now,
+      load: () => this.credentials.get().accountSession, save: async (accountSession) => { await this.credentials.update({ accountSession }); },
+    }) : null;
     this.scheduler = new SyncScheduler({ stamp: () => this.stamp(), run: (request) => this.scheduledRun(request), now: this.now, timers: this.timers });
   }
 
@@ -146,9 +167,10 @@ export class SyncService {
       this.phase = 'on';
       this.startEngine(target);
       if (target.kind === 'github' && !this.auth.isSignedIn) this.attend('reconnect', 'Reconnect GitHub to keep syncing.');
+      else if (target.kind === 'account' && !this.account?.isSignedIn) this.attend('reconnect', accountReconnectMessage);
       else if (this.credentials.get().pendingJoin === 'ask') this.attend('join', joinMessage);
       else this.scheduler.start();
-    } else if (target && (target.kind === 'file' || this.auth.isSignedIn)) {
+    } else if (target && (target.kind === 'file' || (target.kind === 'github' && this.auth.isSignedIn))) {
       [this.choice, this.phase] = [target, 'joining'];
     } else if (this.auth.isSignedIn) {
       this.phase = 'choosingRepository';
@@ -254,6 +276,15 @@ export class SyncService {
       else if (method === 'sync.refreshRepositories') await this.loadRepositories();
       else if (method === 'sync.chooseRepository') await this.chooseRepository((params as SyncMethods['sync.chooseRepository'][0]).id);
       else if (method === 'sync.useFile') await this.useFile((params as SyncMethods['sync.useFile'][0]).mode);
+      else if (method === 'sync.signIn') {
+        const { email, password } = params as SyncMethods['sync.signIn'][0];
+        await this.useAccount(() => this.requireAccount().signIn(email, password));
+      } else if (method === 'sync.signUp') {
+        const { name, email, password } = params as SyncMethods['sync.signUp'][0];
+        await this.useAccount(() => this.requireAccount().signUp(name, email, password));
+      }
+      else if (method === 'sync.signInWithGoogle') this.signInWithGoogle();
+      else if (method === 'sync.sendPasswordReset') await this.requireAccount().sendPasswordReset((params as SyncMethods['sync.sendPasswordReset'][0]).email);
       else if (method === 'sync.create') await this.create((params as SyncMethods['sync.create'][0]).passphrase);
       else if (method === 'sync.confirmRecovery') await this.confirmRecovery((params as SyncMethods['sync.confirmRecovery'][0]).answers);
       else if (method === 'sync.join') await this.join(params as SyncMethods['sync.join'][0]);
@@ -289,7 +320,7 @@ export class SyncService {
       isPairingApproved: !!this.pairedKey, pairingConfirmation: this.pairingConfirmation,
       isRecoveryConfirmed: credentials.isRecoveryConfirmed,
       isSecretsSynced: credentials.isSecretsSynced && this.credentials.canKeepSecrets, isIdentitySynced: credentials.isIdentitySynced,
-      isIdentityChoiceNeeded: this.isIdentityChoiceNeeded,
+      isIdentityChoiceNeeded: this.isIdentityChoiceNeeded, canUseAccount: !!this.account, isAccountSigningIn: this.isAccountSigningIn, canResetPassword: !!this.account?.canResetPassword, progress: this.progress,
     };
   }
 
@@ -303,8 +334,87 @@ export class SyncService {
     return target;
   }
 
-  private remoteFor(target: SyncTarget, isNew = false): SyncRemote {
-    return target.kind === 'github' ? new GitHubRemote(this.api, target.repository, this.now) : new FileRemote(target.path, isNew);
+  private remoteFor(target: SyncTarget, isNew = false, rootKey = this.credentials.get().rootKey): SyncRemote {
+    if (target.kind === 'github') return new GitHubRemote(this.api, target.repository, this.now);
+    if (target.kind === 'file') return new FileRemote(target.path, isNew);
+    if (!rootKey) throw new Error('Sign in to your OpenTerm account first.');
+    return new AccountRemote(this.requireAccount(), target.userId, rootKey, (progress) => this.showProgress(progress));
+  }
+
+  // Runs after the sync that made it due, without holding up its result. A failure just waits for the
+  // next turn: rows left behind cost space, never correctness.
+  private pruneSoon(): void {
+    const { engine } = this;
+    if (!engine || this.now() < this.nextPruneAt) return;
+    this.nextPruneAt = this.now() + PRUNE_AGAIN_MS;
+    void engine.prune(PRUNE_BATCH)
+      .then((result) => {
+        if (result && !result.hasMore) this.nextPruneAt = this.now() + PRUNE_EVERY_MS;
+        if (result?.deleted) this.deps.journal(`Removed ${result.deleted} unused item(s) from the OpenTerm server.`);
+      })
+      .catch(() => undefined);
+  }
+
+  private showProgress(progress: SyncProgress): void {
+    this.progress = progress;
+    if (progress.done < progress.total && this.now() - this.progressShownAt < PROGRESS_EMIT_MS) return;
+    this.progressShownAt = this.now();
+    this.emit();
+  }
+
+  private requireAccount(): OpenTermAccount {
+    if (!this.account) throw new Error('This copy of OpenTerm has no account server.');
+    return this.account;
+  }
+
+  // An OpenTerm account holds its own sync key, so signing in is the whole setup: no repository,
+  // recovery code or pairing. Signing in again after the session ended picks sync up where it was.
+  // A sign-in that finishes ends any other one still open, such as a Google page left in the browser.
+  private async useAccount(signIn: () => Promise<AccountUser>, own: AbortController | null = null): Promise<void> {
+    if (this.phase !== 'off' && this.credentials.get().target?.kind !== 'account') throw new Error('Stop the current sync before switching to an OpenTerm account.');
+    const user = await signIn();
+    if (this.signIn !== own) this.signIn?.abort();
+    [this.signIn, this.isAccountSigningIn] = [null, false];
+    await this.finishAccount(user);
+  }
+
+  private signInWithGoogle(): void {
+    this.signIn?.abort();
+    const abort = new AbortController();
+    this.signIn = abort;
+    this.isAccountSigningIn = true;
+    void this.useAccount(() => this.requireAccount().signInWithGoogle(this.deps.openExternal, abort.signal), abort)
+      .catch((error: Error) => { if (!abort.signal.aborted) this.error = error.message; })
+      .finally(() => {
+        if (this.signIn === abort) [this.signIn, this.isAccountSigningIn] = [null, false];
+        this.emit();
+      });
+  }
+
+  private async finishAccount(user: AccountUser): Promise<void> {
+    const account = this.requireAccount();
+    const current = this.credentials.get();
+    if (current.target?.kind === 'account' && current.rootKey) {
+      if (current.target.userId !== user.id) {
+        await account.signOut();
+        throw new Error(`This computer syncs with ${current.target.email}. Sign in with that account, or stop syncing first.`);
+      }
+      await this.credentials.update({ login: user.email, target: { ...current.target, email: user.email } });
+      if (this.attention?.reason === 'reconnect') [this.attention, this.status] = [null, 'idle'];
+      this.scheduler.start();
+      this.syncNow();
+      return;
+    }
+    const rootKey = await accountRootKey(account, user.id);
+    const target: SyncTarget = { kind: 'account', email: user.email, userId: user.id, groupId: accountGroupId(user.id) };
+    const deviceKeys = current.deviceKeys ?? newDeviceKeyPair();
+    await this.credentials.update({ target, rootKey, deviceKeys, login: user.email, epoch: 1, isRecoveryConfirmed: true, isSecretsSynced: false, isIdentitySynced: false });
+    [this.phase, this.choice] = ['on', null];
+    this.startEngine(target);
+    if (await this.hasSyncedContent(target, rootKey, 1)) {
+      await this.credentials.update({ pendingJoin: 'ask' });
+      this.attend('join', joinMessage);
+    } else this.scheduler.start();
   }
 
   private async open(page: SyncPage): Promise<boolean> {
@@ -365,7 +475,7 @@ export class SyncService {
   // Leaving setup before it finished forgets the sign-in too; once sync is on, cancel only stops a reconnect.
   private async cancel(): Promise<void> {
     this.signIn?.abort();
-    this.signIn = null;
+    [this.signIn, this.isAccountSigningIn] = [null, false];
     this.userCode = null;
     if (this.phase === 'on' || this.phase === 'savingCode') return;
     if (this.phase === 'pairing') await this.cancelPairing();
@@ -483,7 +593,7 @@ export class SyncService {
   private async hasSyncedContent(target: SyncTarget, rootKey: Buffer, epoch: number): Promise<boolean> {
     if (await this.stateStore?.load()) return false;
     try {
-      const remote = this.remoteFor(target);
+      const remote = this.remoteFor(target, false, rootKey);
       const head = await remote.head();
       const envelope = head === null ? null : (await remote.read(head, [MANIFEST_PATH])).get(MANIFEST_PATH);
       if (!envelope) return false;
@@ -601,6 +711,7 @@ export class SyncService {
   }
 
   private async refreshPairing(target: SyncTarget): Promise<void> {
+    if (target.kind === 'account') return;
     const setup = await inspectRepository(this.remoteFor(target), groupIdOf(target));
     const { deviceId } = this.credentials.get();
     const requests = setup.kind !== 'sync' ? [] : setup.pairing.filter((request) => request.deviceId !== deviceId && this.now() - request.createdAt < PAIRING_LIFETIME_MS);
@@ -611,6 +722,7 @@ export class SyncService {
   private async newRecoveryCode(): Promise<void> {
     const { target, rootKey } = this.credentials.get();
     if (!target || !rootKey) throw new Error('Sync is not set up on this computer.');
+    if (target.kind === 'account') throw new Error('An OpenTerm account keeps its own sync key, so it has no recovery code.');
     let code = '';
     await updateKeyring(this.remoteFor(target), groupIdOf(target), (keyring) => {
       const renewed = withNewRecovery(keyring, rootKey, groupIdOf(target));
@@ -621,9 +733,12 @@ export class SyncService {
     this.showRecovery(code);
   }
 
+  // A sync that is running, or waiting out the server's limit, carries on: starting another would
+  // only meet the limit again.
   private syncNow(): void {
     if (!this.engine) throw new Error('Sync is not set up on this computer.');
-    if (this.attention?.reason === 'reconnect') throw new Error('Reconnect GitHub first.');
+    if (this.attention?.reason === 'reconnect') throw new Error(this.credentials.get().target?.kind === 'account' ? 'Sign in again first.' : 'Reconnect GitHub first.');
+    if (this.running || (this.status === 'waiting' && !this.attention)) return;
     this.attention = null;
     this.status = 'syncing';
     this.scheduler.start();
@@ -654,10 +769,11 @@ export class SyncService {
     this.stopPairingPoll();
     await this.running?.catch(() => undefined);
     await this.stateStore?.remove();
+    if (this.credentials.get().target?.kind === 'account') await this.account?.signOut();
     await this.credentials.clear();
     [this.engine, this.stateStore, this.choice, this.attention, this.userCode, this.recoveryCode] = [null, null, null, null, null, null];
     [this.phase, this.status, this.devices, this.repositories, this.recoveryCheck, this.lastSyncedAt, this.conflicts] = ['off', 'idle', [], [], [], null, 0];
-    [this.pairingWords, this.pairingRequests, this.pairingConfirmation, this.pairedKey] = [[], [], [], null];
+    [this.pairingWords, this.pairingRequests, this.pairingConfirmation, this.pairedKey, this.progress, this.nextPruneAt] = [[], [], [], null, null, 0];
     this.shownRequests.clear();
   }
 
@@ -676,8 +792,9 @@ export class SyncService {
   // Kinds this computer opted into. Secret kinds also need the keychain; while the synced CID is
   // being adopted, this computer offers none of its own, so the synced one is taken as it is.
   private engineSources(): SyncSource[] {
-    const { isSecretsSynced, isIdentitySynced, isIdentityAdopting } = this.credentials.get();
+    const { isSecretsSynced, isIdentitySynced, isIdentityAdopting, target } = this.credentials.get();
     return (this.deps.sources?.() ?? []).flatMap((source): SyncSource[] => {
+      if (target?.kind === 'account' && syncKindInfo(source.kind).isSecret) return [];
       if (source.kind === 'identity') {
         if (!isIdentitySynced) return [];
         return [isIdentityAdopting ? { kind: source.kind, snapshot: async () => ({}), validate: (value, id) => source.validate(value, id), apply: (change) => source.apply(change) } : source];
@@ -690,6 +807,7 @@ export class SyncService {
   // came with the request. Each change restarts the engine with the kinds now chosen.
   private async setSharing({ isSecretsSynced, isIdentitySynced, identityChoice }: SyncSharing): Promise<void> {
     if (!this.engine) throw new Error('Sync is not set up on this computer.');
+    if ((isSecretsSynced || isIdentitySynced) && this.credentials.get().target?.kind === 'account') throw new Error('Passwords and the CID never go to the OpenTerm server.');
     if (isSecretsSynced && !this.credentials.canKeepSecrets) throw new Error('This computer has no secure storage for passwords, so they cannot sync here.');
     const current = this.credentials.get();
     let isIdentityAdopting = current.isIdentityAdopting && isIdentitySynced;
@@ -809,12 +927,15 @@ export class SyncService {
       await this.finishAdopting();
       this.pushedAt = startedAt + 1;
       [this.isLocalTrusted, this.rollbackSince] = [true, null];
-      [this.status, this.attention, this.error, this.conflicts, this.lastSyncedAt] = ['idle', null, null, outcome.conflicts.length, this.now()];
+      [this.status, this.attention, this.error, this.conflicts, this.lastSyncedAt, this.progress] = ['idle', null, null, outcome.conflicts.length, this.now(), null];
+      if (target.kind === 'account') this.pruneSoon();
       if (outcome.conflicts.length) this.deps.journal(`${outcome.conflicts.length} edit(s) made on two computers at once were settled in favour of the newer one.`);
       if (outcome.skipped.length) this.deps.journal(`${outcome.skipped.length} item(s) were too large or not readable by this version and were left out of sync.`);
       return { kind: 'ok' };
     } catch (error) {
-      return this.failed(error as Error);
+      const result = this.failed(error as Error);
+      if ((this.status as SyncStatus) !== 'waiting') this.progress = null;
+      return result;
     } finally {
       this.emit();
     }
@@ -859,6 +980,15 @@ export class SyncService {
       return { kind: 'retry' };
     }
     if (error instanceof GitHubAuthError && error.reason === 'reconnect') return this.attend('reconnect', error.message);
+    if (error instanceof AccountAuthError) return this.attend('reconnect', accountReconnectMessage);
+    if (error instanceof AccountRateLimitError) {
+      [this.status, this.error] = ['waiting', error.message];
+      return { kind: 'retry', at: error.until };
+    }
+    if (error instanceof AccountNetworkError || error instanceof AccountSyncChangedError || (error instanceof AccountRequestError && error.status >= 500)) {
+      [this.status, this.error] = ['offline', error.message];
+      return { kind: 'retry' };
+    }
     if (error instanceof GitHubRateLimitError) {
       [this.status, this.error] = ['waiting', error.message];
       return { kind: 'retry', at: error.until };

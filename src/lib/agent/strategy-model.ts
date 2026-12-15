@@ -48,6 +48,8 @@ export interface RunSetup {
   readonly focus: ChartTimeframe;
   readonly budget: number;
   readonly symbol: string;
+  // Other markets a demo run trades beside its own (a backtest replays only its own).
+  readonly markets: readonly string[];
   readonly context: readonly ChartTimeframe[];
   readonly riskPercent: number;
   readonly wakesPerDay: number;
@@ -58,6 +60,8 @@ export const WAKE_COST = 0.15;
 
 const DAY_MS = 86_400_000;
 const WAKE_SECONDS = 20;
+// A demo run's markets, its own among them: one trade open in each fits the open-at-once limit's top.
+export const MAX_MARKETS = 5;
 const CLEAR_BARS_PER_SECOND = 6;
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -107,12 +111,15 @@ export function parseSetup(args: Readonly<Record<string, unknown>>, chart: { sym
   const focus = args.focus === undefined ? chart.timeframe : isChartTimeframe(args.focus) ? args.focus : (() => { throw new StrategyError(`focus "${String(args.focus)}" is not a timeframe such as M15 or H1.`); })();
   const context = (Array.isArray(args.context) ? args.context : []).filter(isChartTimeframe).filter((timeframe) => timeframe !== focus).slice(0, 3);
   const number = (value: unknown, fallback: number, low: number, high: number) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
+  const symbol = text(args.symbol) || chart.symbol;
+  const markets = [...new Set((Array.isArray(args.markets) ? args.markets : []).map(text).filter((market): market is string => !!market && market !== symbol))].slice(0, MAX_MARKETS - 1);
   return {
     to,
     from,
     focus,
     budget: number(args.budget, 3, 0.1, 1000),
-    symbol: text(args.symbol) || chart.symbol,
+    symbol,
+    markets,
     context,
     riskPercent: number(args.riskPercent, 0.5, 0.01, 10),
     wakesPerDay: number(args.wakesPerDay, 1, 0.1, 20),

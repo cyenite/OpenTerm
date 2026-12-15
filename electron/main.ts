@@ -16,6 +16,9 @@ import { CTraderLink, grantedAccounts, type CTraderTokenChange } from './ctrader
 import { DEFAULT_REDIRECT_URI, exchangeCode, type CTraderApp, type CTraderTokens } from './ctrader-auth';
 import { grantCode } from './ctrader-signin';
 import { HyperliquidFeed } from './hyperliquid-feed';
+import { OpenTermFeed } from './openterm-feed';
+import { shippedEndpoints } from './shipped-endpoints';
+import { feedOf, type FeedSymbol } from '../shared/feeds';
 import { UiLink } from './ui-link';
 import { BotCheckError } from './bot-check';
 import { browserFetch, openBrowserSocket, verifyBrokerAccess } from './browser-network';
@@ -72,6 +75,9 @@ const createPlatformLink = (platform: Platform) => platform === 'ctrader' ? crea
 const mt5 = createLink();
 const direct = new UiLink(mt5);
 const hyperliquid = new HyperliquidFeed();
+const endpoints = shippedEndpoints();
+const openTermFeed = new OpenTermFeed(endpoints.feed);
+const dataFeedOf = (symbol: string) => feedOf(symbol) === 'openterm' ? openTermFeed : hyperliquid;
 let automation: AutomationHost | undefined;
 let journaling: JournalingService | undefined;
 let updates: UpdateService | undefined;
@@ -692,11 +698,15 @@ ipcMain.handle('terminal:request', async (_event, method: TerminalMethod, params
     }) };
     if (method.startsWith('tradingview.')) return { result: await handleTradingView(method, params, send, window) };
     // Data feeds answer without an account, so they never wait for the broker connection.
-    if (method === 'feeds.symbols') return { result: await hyperliquid.symbols() };
-    if (method === 'feeds.bars') return { result: await hyperliquid.bars(params as TerminalMethods['feeds.bars'][0]) };
-    if (method === 'feeds.subscribe') return { result: await hyperliquid.subscribe(params as TerminalMethods['feeds.subscribe'][0]) };
-    if (method === 'feeds.unsubscribe') return { result: hyperliquid.unsubscribe(params as TerminalMethods['feeds.unsubscribe'][0]) };
-    if (method === 'feeds.watchQuotes') return { result: await hyperliquid.watchQuotes(params as TerminalMethods['feeds.watchQuotes'][0]) };
+    if (method === 'feeds.symbols') return { result: await dataFeedSymbols() };
+    if (method === 'feeds.bars') return { result: await dataFeedOf((params as TerminalMethods['feeds.bars'][0]).symbol).bars(params as TerminalMethods['feeds.bars'][0]) };
+    if (method === 'feeds.subscribe') return { result: await dataFeedOf((params as TerminalMethods['feeds.subscribe'][0]).symbol).subscribe(params as TerminalMethods['feeds.subscribe'][0]) };
+    if (method === 'feeds.unsubscribe') return { result: dataFeedOf((params as TerminalMethods['feeds.unsubscribe'][0]).symbol).unsubscribe(params as TerminalMethods['feeds.unsubscribe'][0]) };
+    if (method === 'feeds.watchQuotes') {
+      const watch = params as TerminalMethods['feeds.watchQuotes'][0];
+      await Promise.all([hyperliquid.watchQuotes(watch), openTermFeed.watchQuotes(watch)]);
+      return { result: true };
+    }
     if (method.startsWith('archive.')) return { result: await archive().handle(method, params) };
     if (method === 'order.send' && isChanging) throw new Error('Account connection is changing. Send the order again after login completes.');
     await settledConnection();
@@ -790,6 +800,18 @@ ipcMain.handle('settings:save', async (_event, next: ConnectionSettings) => chan
 
 hyperliquid.on('event', (event: TerminalEvent, data: unknown) => send(event, data));
 hyperliquid.on('journal', (message: string) => journal(message, 'Hyperliquid'));
+openTermFeed.on('event', (event: TerminalEvent, data: unknown) => send(event, data));
+openTermFeed.on('journal', (message: string) => journal(message, 'OpenTerm Feed'));
+
+// Every data feed's markets for symbol search. One feed failing leaves the others listed; the
+// window asks again later only when nothing could be listed.
+async function dataFeedSymbols(): Promise<FeedSymbol[]> {
+  const results = await Promise.allSettled([hyperliquid.symbols(), openTermFeed.symbols()]);
+  const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason as Error] : []);
+  if (failures.length === results.length || (failures.length && !openTermFeed.isConfigured)) throw failures[0];
+  for (const failure of failures) journal(failure.message, 'Data feeds');
+  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+}
 
 direct.on('event', (event: TerminalEvent, data: unknown) => {
   send(event, data);
@@ -855,6 +877,7 @@ if (!app.requestSingleInstanceLock()) {
       journal: (message) => journal(message, 'Sync'),
       openExternal: (url) => shell.openExternal(url),
       revealFile: (file) => shell.showItemInFolder(file),
+      account: endpoints.account,
       sources: () => [
         ...mainSyncSources({
           accounts: () => accounts, automation: () => automation, device, onAccountsChanged: () => send('accounts', accountProfiles()), journal: (message) => journal(message, 'Sync'),
@@ -975,6 +998,7 @@ app.on('before-quit', (event) => {
   journaling?.shutdown();
   pool.shutdown();
   hyperliquid.stop();
+  openTermFeed.stop();
   direct.disconnect();
   mt5.disconnect();
 });

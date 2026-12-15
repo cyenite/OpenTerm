@@ -105,13 +105,15 @@ export interface OpenCheck {
   readonly limits: DemoLimits;
   // The agent's positions and pending orders open now.
   readonly openCount: number;
+  // A swing run holds over the weekend, so Friday's cut-off does not apply and a market open then (crypto) trades.
+  readonly canHoldOverWeekend: boolean;
 }
 
 // Why a new trade may not open now, or null: inside the week's hours, under the day's trade count and
 // the open count, and not past the daily loss.
 export function openProblem(check: OpenCheck): string | null {
   const { clock, day, limits } = check;
-  if (!isTradingDay(clock) || (clock.weekday === FRIDAY && clock.minutes >= LAST_ENTRY)) return 'Nothing new opens on Friday after 15:30 New York or over the weekend: every trade is closed before the weekend.';
+  if (!check.canHoldOverWeekend && (!isTradingDay(clock) || (clock.weekday === FRIDAY && clock.minutes >= LAST_ENTRY))) return 'Nothing new opens on Friday after 15:30 New York or over the weekend: every trade is closed before the weekend.';
   if (isOverLoss(day, check.equity, limits)) return 'The daily loss limit is reached; nothing new opens today.';
   if (day.trades >= limits.maxTrades) return `${limits.maxTrades} trade${limits.maxTrades === 1 ? ' has' : 's have'} opened today, the most allowed.`;
   if (check.openCount >= limits.maxOpen) return `${check.openCount} trade${check.openCount === 1 ? ' or order is' : 's and orders are'} open, the most allowed at once.`;

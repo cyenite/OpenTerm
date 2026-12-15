@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { syncStatuses } from '../../../shared/sync';
+import { syncProgressLabel, syncStatuses } from '../../../shared/sync';
 import { openApplicationLog } from '../../lib/commands';
 import { journalingStore, showJournaling } from '../../lib/journaling';
 import { journalStatus } from '../../lib/journaling-model';
@@ -7,7 +7,7 @@ import { session, signInName } from '../../lib/session';
 import { useStore } from '../../lib/store';
 import { syncStore } from '../../lib/sync';
 import { requestUpdate, updateStore } from '../../lib/updates';
-import { openSettings } from '../../lib/workspace';
+import { openSettings, workspace } from '../../lib/workspace';
 import { Glyph } from '../ui/Glyph';
 import { Popover } from '../ui/Popover';
 
@@ -25,8 +25,10 @@ export function useConnection(): Connection {
   const link = useStore(session, (state) => state.link);
   const status = useStore(session, (state) => state.status);
   const signIn = useStore(session, (state) => state.signIn);
+  const hasTradingAccount = useStore(workspace, (state) => state.hasTradingAccount);
   const isOpen = link.state === 'open';
   const title = link.url || 'Connection settings';
+  if (!hasTradingAccount && !signIn) return { tone: 'off', text: 'Analysis only', meta: '', title: 'Charts come from the OpenTerm Feed. Connect a trading account to trade.' };
   if (signIn?.state === 'signing-in' || isOpen && status?.connectionState === 'authenticating') return { tone: 'wait', text: 'Signing in…', meta: '', title };
   if (!isOpen) return { tone: link.state === 'connecting' ? 'wait' : 'bad', text: link.error ?? (link.state === 'connecting' ? 'Connecting…' : 'No connection'), meta: '', title };
   if (signIn?.state === 'failed') return { tone: 'bad', text: 'Sign-in failed', meta: '', title: `${signInName(signIn)}: ${signIn.error ?? 'sign-in failed'}` };
@@ -86,7 +88,7 @@ function ConnectionRows({ onDone }: ConnectionRowsProps) {
     return () => clearInterval(timer);
   }, []);
   const isTrading = !!status?.isTradeAllowed && !!status.capabilities?.trading;
-  const syncLabel = !sync || sync.phase === 'off' ? 'Off' : `${syncStatuses.find((item) => item.key === syncStatus)?.label ?? 'On'}${sync.lastSyncedAt ? ` · last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : ''}`;
+  const syncLabel = !sync || sync.phase === 'off' ? 'Off' : sync.progress ? syncProgressLabel(sync.progress) : `${syncStatuses.find((item) => item.key === syncStatus)?.label ?? 'On'}${sync.lastSyncedAt ? ` · last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : ''}`;
   const updateLabel = !update ? 'Not checked yet' : update.phase === 'downloaded' ? `${update.version} ready: restart to update` : update.phase === 'restarting' ? `Restarting to install ${update.version}` : update.phase === 'downloading' ? `Downloading ${update.version}: ${Math.floor(update.percent)}%` : update.phase === 'available' ? `${update.version} is available` : 'Up to date';
   const go = (run: () => void) => () => { run(); onDone(); };
   return (

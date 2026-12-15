@@ -32,6 +32,8 @@ import { forecastSaveTool, forecastsTool, newsCalendarTool } from './analyst-too
 import { rulesTestTool, runReportTool } from './honesty-tools';
 import { demoCloseTool, demoModifyTool, demoOrderTool, demoStateTool } from './demo';
 import { barsOn, withStudyChart } from './study-chart';
+import { playbookNoteTool } from '../playbook/distil';
+import { examAnswerTool } from '../playbook/exam';
 import { backtest } from '../backtest/runtime';
 import { backtestExecutors } from './backtest-tools';
 import { chartClock, chartFor, chartSummary, engineFor, fail, integerArg, LOAD_TIMEOUT_MS, loadedEngine, numberArg, timeframeArg, wait, withTimeout, type Args } from './tool-support';
@@ -437,6 +439,8 @@ const executors: Record<AgentToolName, (args: Args) => unknown> = {
   watch_set: watchSetTool,
   run_start: runStartTool,
   run_note: runNoteTool,
+  exam_answer: examAnswerTool,
+  playbook_note: playbookNoteTool,
   ask_user: askUserTool,
   strategy_save: strategySaveTool,
   forecast_save: async (args) => {

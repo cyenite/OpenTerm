@@ -5,7 +5,7 @@ import { closePalette, palette } from '../../lib/palette';
 import { session } from '../../lib/session';
 import { useStore } from '../../lib/store';
 import { searchSymbols } from '../../lib/symbol-search';
-import { focusTab, marketTabs, pages, workspace } from '../../lib/workspace';
+import { focusTab, marketTabs, offeredPages, workspace } from '../../lib/workspace';
 import { workspaceName } from '../../lib/workspaces';
 import { useWatchedSpecs } from '../../lib/watchlists';
 import { useMenus, type MenuItem } from '../MenuBar';
@@ -66,7 +66,7 @@ function PaletteBody({ initialQuery }: PaletteBodyProps) {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const found = words.length ? searchSymbols(symbols, query.trim(), { limit: 8 }) : watched.slice(0, 8);
     const symbolItems: PaletteItem[] = found.map((symbol) => ({ key: `symbol ${symbol.name}`, title: symbol.name, sub: symbol.description, badge: 'Symbol', run: () => showSymbol(symbol.name) }));
-    const pageItems: PaletteItem[] = pages.map((page) => ({ key: `page ${page.key}`, title: page.label, sub: 'Page', shortcut: page.shortcut, isChecked: state.page === page.key, run: () => workspace.set({ page: page.key }) }));
+    const pageItems: PaletteItem[] = offeredPages(state).map((page) => ({ key: `page ${page.key}`, title: page.label, sub: 'Page', shortcut: page.shortcut, isChecked: state.page === page.key, run: () => workspace.set({ page: page.key }) }));
     const workspaceItems: PaletteItem[] = marketTabs(state).map((tab) => ({ key: `workspace ${tab.id}`, title: workspaceName(tab, state.charts), sub: 'Workspace', run: () => focusTab(tab.id) }));
     const commandGroups = menus.map((menu) => ({ name: menu.label, items: flattened(menu.items, [menu.label]) }));
     const all: PaletteGroup[] = [{ name: 'Symbols', items: symbolItems }, { name: 'Pages', items: pageItems }, { name: 'Workspaces', items: workspaceItems }, ...commandGroups];

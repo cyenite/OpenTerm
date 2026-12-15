@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { demoStore, setDemoLimits, startDemoRun } from '../../lib/agent/demo';
+import { demoStore, setDemoLimits, setHoldOverWeekend, startDemoRun } from '../../lib/agent/demo';
 import { demoEntryKinds, demoLimits } from '../../lib/agent/demo-model';
 import { useStore } from '../../lib/store';
 
@@ -15,6 +15,7 @@ interface DemoStartProps {
 // On the setup card: the run's limits, a plain word on what it does, and Start on demo.
 export function DemoStart({ isBlocked }: DemoStartProps) {
   const limits = useStore(demoStore, (state) => state.limits);
+  const canHoldOverWeekend = useStore(demoStore, (state) => state.canHoldOverWeekend);
   const [isOpen, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setStarting] = useState(false);
@@ -39,6 +40,10 @@ export function DemoStart({ isBlocked }: DemoStartProps) {
             </dd>
           </div>
         ))}
+        <div>
+          <dt><label htmlFor="demo-weekend">Over the weekend</label></dt>
+          <dd><label className="check"><input id="demo-weekend" type="checkbox" checked={canHoldOverWeekend} onChange={(event) => setHoldOverWeekend(event.target.checked)} /> Hold trades</label></dd>
+        </div>
       </dl>
       <div className="agent-card-actions">
         <button type="button" className="btn tap is-primary" disabled={isStarting} onClick={() => void start()}>{isStarting ? 'Starting…' : 'Start on demo'}</button>

@@ -12,9 +12,9 @@ export interface WatchTape {
   readonly scope: ExpressionScope;
 }
 
-// Names a condition can use beside the tape's: the AI's labelled drawings (Z3.top) and the account
-// (flat, positions, orders). They hold their current value at every bar.
-export type LiveNames = () => Readonly<Record<string, number>>;
+// Names a condition can use beside the tape's, for one market: the AI's labelled drawings (Z3.top) and
+// the account (flat, positions, orders). They hold their current value at every bar.
+export type LiveNames = (market: string) => Readonly<Record<string, number>>;
 
 export interface Fired {
   readonly watch: Watch;
@@ -46,7 +46,7 @@ export class WatchEngine {
   private running: Running[] = [];
   private count = 0;
 
-  constructor(private readonly tapeOf: (frame: WatchFrame) => WatchTape, private readonly live: LiveNames, private readonly fallback: WatchFrame) {}
+  constructor(private readonly tapeOf: (market: string, frame: WatchFrame) => WatchTape, private readonly live: LiveNames, private readonly fallback: WatchFrame, private readonly market: string) {}
 
   list(): Watch[] {
     return this.running.map((item) => item.watch);
@@ -54,7 +54,7 @@ export class WatchEngine {
 
   // A watch saved with a run, back with its id and the time it was set, checked from the bar after.
   restore(watch: Watch): Watch {
-    const restored = this.add({ name: watch.name, when: watch.when, note: watch.note, on: watch.on, ...(watch.expires ? { expires: watch.expires } : {}), isRepeating: watch.isRepeating }, watch.createdAt, watch.id);
+    const restored = this.add({ market: watch.market ?? this.market, name: watch.name, when: watch.when, note: watch.note, on: watch.on, ...(watch.expires ? { expires: watch.expires } : {}), isRepeating: watch.isRepeating }, watch.createdAt, watch.id);
     this.count = Math.max(this.count, Number(watch.id.slice(ID_PREFIX.length)) || 0);
     return restored;
   }
@@ -65,14 +65,15 @@ export class WatchEngine {
     const note = input.note?.trim();
     if (!note) throw new WatchError('note is what to do when it fires; you get it back then.');
     const on = watchFrameOf(input.on, this.fallback);
-    const { tape, scope } = this.tapeOf(on);
-    const live = this.scopeWith(scope);
+    const market = input.market?.trim() || this.market;
+    const { tape, scope } = this.tapeOf(market, on);
+    const live = this.scopeWith(scope, market);
     const when = compileCondition(input.when, live, 'when');
     const expiry = parseExpiry(input.expires);
     const cancel = expiry?.kind === 'condition' ? compileCondition(expiry.when, live, 'expires') : null;
     const last = lastClosed(tape, clock);
     const after = last < 0 ? -Infinity : tape.time[last] + 1;
-    const watch: Watch = { id: id ?? `${ID_PREFIX}${++this.count}`, on, name, note, when: input.when.trim(), expires: input.expires?.trim() || null, createdAt: clock, isRepeating: input.isRepeating === true };
+    const watch: Watch = { id: id ?? `${ID_PREFIX}${++this.count}`, on, market, name, note, when: input.when.trim(), expires: input.expires?.trim() || null, createdAt: clock, isRepeating: input.isRepeating === true };
     this.running = [...this.running, { watch, when, expiry, cancel, nextTime: after, firstTime: after }];
     return watch;
   }
@@ -81,7 +82,7 @@ export class WatchEngine {
   // it; where each watch has got to is kept by time, so no close is checked twice or missed.
   rebind(): void {
     for (const item of this.running) {
-      const live = this.scopeWith(this.tapeOf(item.watch.on).scope);
+      const live = this.scopeWith(this.tapeOf(item.watch.market, item.watch.on).scope, item.watch.market);
       item.when = compileCondition(item.watch.when, live, 'when');
       if (item.expiry?.kind === 'condition') item.cancel = compileCondition(item.expiry.when, live, 'expires');
     }
@@ -98,7 +99,7 @@ export class WatchEngine {
     const fired: Fired[] = [];
     const expired: Watch[] = [];
     for (const item of [...this.running]) {
-      const { tape } = this.tapeOf(item.watch.on);
+      const { tape } = this.tapeOf(item.watch.market, item.watch.on);
       const last = lastClosed(tape, clock);
       for (let index = firstAtOrAfter(tape, item.nextTime); index <= last; index++) {
         item.nextTime = tape.time[index] + 1;
@@ -124,20 +125,25 @@ export class WatchEngine {
     return item.cancel?.evaluate(index) === 1;
   }
 
+  // What the condition read at the bar it fired on: each name, and each indicator it called.
   private valuesAt(item: Running, index: number): Record<string, number> {
-    const { scope } = this.tapeOf(item.watch.on);
-    const live = this.live();
+    const { scope } = this.tapeOf(item.watch.market, item.watch.on);
+    const live = this.live(item.watch.market);
     const values: Record<string, number> = {};
     for (const name of item.when.names) {
       const value = name in live ? live[name] : scope.values[name]?.(index);
       if (typeof value === 'number' && Number.isFinite(value)) values[name] = value;
     }
+    for (const readout of item.when.readouts) {
+      const value = readout.read(index);
+      if (Number.isFinite(value)) values[readout.text] = value;
+    }
     return values;
   }
 
-  private scopeWith(scope: ExpressionScope): ExpressionScope {
-    const names = Object.keys(this.live());
-    const readers: Record<string, Reader> = Object.fromEntries(names.map((name) => [name, () => this.live()[name] ?? Number.NaN]));
+  private scopeWith(scope: ExpressionScope, market: string): ExpressionScope {
+    const names = Object.keys(this.live(market));
+    const readers: Record<string, Reader> = Object.fromEntries(names.map((name) => [name, () => this.live(market)[name] ?? Number.NaN]));
     return { ...scope, values: { ...scope.values, ...readers } };
   }
 }

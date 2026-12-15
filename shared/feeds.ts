@@ -3,6 +3,7 @@
 export const feeds = [
   { key: 'broker', label: 'Broker', prefix: '' },
   { key: 'hyperliquid', label: 'Hyperliquid', prefix: 'HYPERLIQUID:' },
+  { key: 'openterm', label: 'OpenTerm Feed', prefix: 'OPENTERM:' },
 ] as const;
 
 export type DataFeed = (typeof feeds)[number]['key'];

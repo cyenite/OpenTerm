@@ -24,7 +24,7 @@ export function loadFeedSymbols(): Promise<void> {
     .catch((error: Error) => {
       // A later chart or search tries again.
       loading = null;
-      log(error.message, 'Hyperliquid');
+      log(error.message, 'Data feeds');
     });
   return loading;
 }
@@ -73,7 +73,7 @@ function watchFeedQuotes(): void {
   clearTimeout(retryTimer);
   if (symbols.length) void loadFeedSymbols();
   terminal.request('feeds.watchQuotes', { symbols }).then(() => { isWatchFailing = false; }, (error: Error) => {
-    if (!isWatchFailing) log(`Market Watch quotes could not start: ${error.message}`, 'Hyperliquid');
+    if (!isWatchFailing) log(`Market Watch quotes could not start: ${error.message}`, 'Data feeds');
     isWatchFailing = true;
     if (sentWatch !== key) return;
     sentWatch = null;

@@ -41,3 +41,13 @@ test('a wake message says what fired, where the run stands and the agent\'s own 
   assert.ok(lines.includes('Levels now: asia.high 1.16123, asia.low 1.15876.'), 'the exact levels, so drawings match what the watches test');
   assert.match(text, /Your run notes: Bias long above 1\.1590\./);
 });
+
+test('a playbook\'s recalled cases come just before the closing instruction, which then asks for the case leaned on', () => {
+  const input = { number: 1, time: START, startedAt: START, until: null, fired: [], expired: [], events: [], book, closed: [], watches: [], levels: [], memory: '', digits: 5, currency: 'USD', format: (time: number) => String(time) };
+  const plain = wakePacket(input).split('\n');
+  const taught = wakePacket({ ...input, playbook: 'The trader\'s playbook "CRT" holds 1 of their own decisions.\n- C1 take' }).split('\n');
+  assert.ok(plain.at(-1)!.startsWith('Read the chart as it stands, decide by the strategy,'));
+  assert.deepEqual(taught.slice(-3, -1), ['The trader\'s playbook "CRT" holds 1 of their own decisions.', '- C1 take']);
+  assert.match(taught.at(-1)!, /decide as this trader would by the strategy and their cases.*which case you leaned on\.$/);
+  assert.equal(wakePacket({ ...input, playbook: null }), wakePacket(input));
+});

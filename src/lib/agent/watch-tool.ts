@@ -4,7 +4,7 @@ import { fail, type Args } from './tool-support';
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
-export const describeWatch = (watch: Watch) => `${watch.id} "${watch.name}": ${watch.when}, checked at each ${watch.on} close${watch.expires ? `, until ${watch.expires}` : ''}${watch.isRepeating ? ', repeating' : ''}`;
+export const describeWatch = (watch: Watch) => `${watch.id} "${watch.name}"${watch.market ? ` on ${watch.market}` : ''}: ${watch.when}, checked at each ${watch.on} close${watch.expires ? `, until ${watch.expires}` : ''}${watch.isRepeating ? ', repeating' : ''}`;
 
 // watch_set: a watch on the running backtest, or with remove, one taken away.
 export async function watchSetTool(args: Args) {
@@ -14,7 +14,7 @@ export async function watchSetTool(args: Args) {
     return { removed: describeWatch(removed), watching: watchStore.get().watches.map(describeWatch) };
   }
   try {
-    const watch = await setWatch({ name: text(args.name) ?? '', when: text(args.when) ?? '', note: text(args.note) ?? '', on: text(args.on), expires: text(args.expires), isRepeating: args.repeat === true });
+    const watch = await setWatch({ market: text(args.market), name: text(args.name) ?? '', when: text(args.when) ?? '', note: text(args.note) ?? '', on: text(args.on), expires: text(args.expires), isRepeating: args.repeat === true });
     return { set: describeWatch(watch), watching: watchStore.get().watches.map(describeWatch), next: 'backtest_advance until "watch" plays on until one of them fires.' };
   } catch (error) {
     if (error instanceof WatchError) fail(error.message);

@@ -48,7 +48,7 @@ test('a backtest follows the replay clock, fills on the bars it passes, and only
   const [runtime, replayModule, sessionModule, { makeChart, workspace }, { makeTab }, { registerChart }] = await modules;
   sessionModule.session.set({ account: { currency: 'USD', login: 1, server: 'Demo' } as never, symbols: { EURUSD: spec } });
   const chart = makeChart('EURUSD', 'M1');
-  workspace.set({ charts: [chart], tabs: [makeTab('tab', [chart.id], 's')], activeTabId: 'tab', replayMode: 'allCharts' });
+  workspace.set({ charts: [chart], tabs: [makeTab('tab', [chart.id], 's')], activeTabId: 'tab', hasTradingAccount: true, replayMode: 'allCharts' });
   const unregister = registerChart(chart.id, fakeEngine());
 
   await runtime.createBacktest({ name: 'Test', symbol: 'EURUSD', account: '1 on Demo', currency: 'USD', timeframe: 'M1', startTime: T0 + 10 * MINUTE, endTime: null, settings: { balance: 10_000, leverage: 100, stopOutLevel: 50, slippagePoints: 0, commissionPerLot: 0, spreadPoints: null } });
@@ -89,7 +89,7 @@ test('a backtest runs its own clock, and risk orders trade it as the live trade 
   const [runtime, replayModule, sessionModule, { makeChart, workspace }, { makeTab }, { registerChart }] = await modules;
   sessionModule.session.set({ account: { currency: 'USD', login: 1, server: 'Demo' } as never, symbols: { EURUSD: spec } });
   const chart = makeChart('EURUSD', 'M1');
-  workspace.set({ charts: [chart], tabs: [makeTab('tab', [chart.id], 's')], activeTabId: 'tab', replayMode: 'activeChart', isBacktestPanelShown: false, isAnalysisMode: false, isMarketWatchShown: true });
+  workspace.set({ charts: [chart], tabs: [makeTab('tab', [chart.id], 's')], activeTabId: 'tab', hasTradingAccount: true, replayMode: 'activeChart', isBacktestPanelShown: false, isAnalysisMode: false, isMarketWatchShown: true });
   const unregister = registerChart(chart.id, fakeEngine());
 
   await runtime.createBacktest({ name: 'Risk', symbol: 'EURUSD', account: '1 on Demo', currency: 'USD', timeframe: 'M1', startTime: T0 + 10 * MINUTE, endTime: null, settings: { balance: 10_000, leverage: 100, stopOutLevel: 50, slippagePoints: 0, commissionPerLot: 0, spreadPoints: null } });
@@ -124,7 +124,7 @@ test('a backtest runs its own clock, and risk orders trade it as the live trade 
 
 test('Backtest mode switches the interface before any session, and another mode switches it back', async () => {
   const [runtime, , , { workspace }] = await modules;
-  workspace.set({ isAnalysisMode: false, isMarketWatchShown: true, isBacktestPanelShown: false, isBacktestMode: false, page: 'copier' });
+  workspace.set({ hasTradingAccount: true, isAnalysisMode: false, isMarketWatchShown: true, isBacktestPanelShown: false, isBacktestMode: false, page: 'copier' });
   runtime.chooseMode('backtest');
   assert.deepEqual([workspace.get().isBacktestMode, workspace.get().isAnalysisMode, workspace.get().isMarketWatchShown, workspace.get().isBacktestPanelShown, workspace.get().page], [true, true, false, true, 'trading']);
   assert.equal(runtime.backtest.get().activeId, null, 'no session yet');

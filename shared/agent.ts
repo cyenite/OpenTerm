@@ -442,6 +442,7 @@ export const agentTools = [
         when: { type: 'string', description: 'Such as "touches(Z3.bottom, Z3.top) and rsi(close, 14) < 30".' },
         note: { type: 'string', description: 'What to do when it fires.' },
         on: { type: 'string', description: 'M1, M5, M15, M30 or H1; default the backtest\'s.' },
+        market: { type: 'string', description: 'A demo run\'s market it reads; default its own.' },
         expires: { type: 'string', description: '"3d", "12h", "40 bars" or a condition.' },
         repeat: { type: 'boolean' },
         remove: { type: 'string', description: 'A watch id to take off instead.' },
@@ -464,6 +465,27 @@ export const agentTools = [
     tier: 'backtest',
     description: 'Replaces your run notes, which every wake message hands back: the strategy\'s rules as you trade them, your current bias and what you are waiting for. Keep them under 1,500 characters.',
     inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+  },
+  {
+    name: 'playbook_note',
+    activity: 'Proposing a judgment item',
+    title: 'Playbook judgment',
+    tier: 'backtest',
+    description: 'Proposes a judgment item for the trader\'s playbook: a rule of thumb their written rules do not state, in one or two sentences, with the ids of the cases it rests on. It counts only once the trader approves it on the playbook card.',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' }, cases: { type: 'array', items: { type: 'string' } } }, required: ['text'], additionalProperties: false },
+  },
+  {
+    name: 'exam_answer',
+    activity: 'Answering the exam',
+    title: 'Exam answers',
+    tier: 'backtest',
+    description: 'Answers a playbook exam message, one that starts [Exam: for every moment id in it, "take" if the trader enters on that bar, else "skip". Call it once with all the ids, then end your turn.',
+    inputSchema: {
+      type: 'object',
+      properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, decision: { type: 'string', enum: ['take', 'skip'] } }, required: ['id', 'decision'], additionalProperties: false } } },
+      required: ['answers'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'fetch_source',
@@ -513,6 +535,7 @@ export const agentTools = [
       type: 'object',
       properties: {
         symbol: { type: 'string' },
+        markets: { type: 'array', items: { type: 'string' }, description: 'More markets a demo run trades.' },
         from: { ...time, description: 'First day.' },
         to: { ...time, description: 'Last day.' },
         focus: { type: 'string', description: 'Timeframe traded, such as M15.' },
@@ -629,10 +652,11 @@ export const agentTools = [
     activity: 'Placing a demo order',
     title: 'Demo order',
     tier: 'trade',
-    description: 'Opens a trade on the demo account, sized by the run\'s risk and refused outside its limits (a demo account, trades a day, open at once, daily loss, not late on Friday). Market, or a limit or stop order at entry.',
+    description: 'Opens a trade on the demo account, sized by the run\'s risk and refused outside its limits (a demo account, trades a day, open at once, daily loss, not late on Friday unless held over weekends). Market, or a limit or stop order at entry.',
     inputSchema: {
       type: 'object',
       properties: {
+        symbol: { type: 'string', description: 'One of the run\'s markets; default its own.' },
         side: { type: 'string', enum: ['long', 'short'] },
         stop: { type: 'number' },
         target: { type: 'number' },
@@ -789,7 +813,7 @@ export type AgentToolReply = { readonly result: unknown } | { readonly error: st
 // own instructions both carry them.
 export const runInstruction = 'To backtest a strategy over a period with the user watching, run it. Read a link with fetch_source. Write the rules with strategy_save, giving question on each point the source leaves open, then ask_user about one open point at a time with choices, saving the card again as each is settled; when none is open, test the clear rules on years of history with rules_test (the long and short conditions, stop and target) and tell the user the verdict plainly, then propose the run with run_setup and end your turn. The user approves the rules and presses Start run; the app opens the run\'s tab, downloads the history, starts the backtest, arranges the charts and tells you the run is ready. Then mark the zones and levels the rules use with short labels (the chart draws each day\'s levels a watch reads, such as asia.high and prev.low, by itself, so leave those and set no watch only to draw them); set the watches; write the rules, your bias and what you wait for with run_note; then run_start and end your turn. The app plays the replay on the charts and wakes you with a message starting [Wake that says what fired, the trades that closed since, the account, the results and your notes; pass daily to run_start to be woken at each trading day\'s start as well. Each time, read the chart (read_chart on the focus and context timeframes), decide by the rules, trade with backtest_order or manage with backtest_modify and backtest_close, refocus or redraw as you see fit, set the next watches, update run_note when your view changes, and end with two or three sentences on what you did and why; the replay resumes when your turn ends. Use ask_user only when the rules do not cover a case; it pauses the run until the user answers. A message from the user during a run is a correction or a question: answer it, adjust, and the run carries on.';
 
-export const watchInstruction = 'In a backtest, do not step bar by bar waiting for a setup: say what would make you look again with watch_set, then backtest_advance until "watch" plays on until one fires, a trade opens, or nothing is left to watch. Each watch is a condition checked at every close of its timeframe (M1 to H1) from the bar after you set it, with a note to yourself that comes back when it fires, and may expire after a time ("3d"), some bars ("40 bars") or when another condition holds; an expiry does not wake you, it is listed at your next wake. Conditions read only what was known at that bar: open, high, low, close, volume, range, body and atr (14 bars), with name[n] for n bars back; highest(x, n), lowest(x, n), crossesAbove(a, b), crossesBelow(a, b), sweptAbove(level), sweptBelow(level), touches(a, b), abs, min, max; sma, ema, rsi and stdev of any value over n bars, or of a higher timeframe\'s closed bars as ema(close, 50, h4) (m15, h1, h4, d1); nyTime (minutes since midnight New York, written 09:30), phase (asia, london, newYork), weekday (mon to fri); day.open, day.high, day.low; asia.high, asia.low, london.high, london.low once that session ended; prev.high, prev.low, prev.close, prevWeek.high, prevWeek.low; dayAtr; vwap with vwap.sd; structure as minor or major (minor.trend, minor.bos, minor.choch, minor.sweep up or down, minor.swingHigh, minor.swingLow, minor.demandTop, minor.demandBottom, minor.supplyTop, minor.supplyBottom, minor.poolAbove, minor.poolBelow, also on h1 or h4 as h4.major.trend) and fair value gaps (fvg.bullTop, fvg.bullBottom and bear). Label a zone or level you draw with a short name such as Z3 or L1 and the watch can use it: Z3.top, Z3.bottom and Z3.mid for a rectangle, L1 for a line; flat is 1 with no position open and 0 with one, so write flat == 1; tradesToday counts the trades opened since the trading day began (17:00 New York), so one trade a day is flat == 1 and tradesToday == 0, with no need to remove watches after a trade or set them again each day. Combine with and, or, not. For example "touches(Z3.bottom, Z3.top) and h1.minor.trend == up" with the note "London into the 1h demand: look for an M5 CHoCH long, stop under the zone". When it fires, read the chart, decide, act, and set the next watches. Backtests fill orders from the bar archive, so check history first and download the period a backtest needs (it runs in the background).';
+export const watchInstruction = 'In a backtest, do not step bar by bar waiting for a setup: say what would make you look again with watch_set, then backtest_advance until "watch" plays on until one fires, a trade opens, or nothing is left to watch. Each watch is a condition checked at every close of its timeframe (M1 to H1) from the bar after you set it, with a note to yourself that comes back when it fires, and may expire after a time ("3d"), some bars ("40 bars") or when another condition holds; an expiry does not wake you, it is listed at your next wake. Conditions read only what was known at that bar: open, high, low, close, volume, range, body and atr (14 bars), with name[n] for n bars back; highest(x, n), lowest(x, n), crossesAbove(a, b), crossesBelow(a, b), sweptAbove(level), sweptBelow(level), touches(a, b), abs, min, max; change (close against the bar before, as a fraction) and tr (true range); sma, ema, rsi and stdev of any value over n bars, or of a higher timeframe\'s closed bars as ema(close, 50, h4) or stdev(change, 20, d1) (m15, h1, h4, d1); a higher timeframe\'s last closed bar as d1.close, d1.high, d1.low, d1.open, d1.change, d1.tr, where d1.close[3] is three days back; nyTime (minutes since midnight New York, written 09:30), phase (asia, london, newYork), weekday (mon to fri); day.open, day.high, day.low; asia.high, asia.low, london.high, london.low once that session ended; prev.high, prev.low, prev.close, prevWeek.high, prevWeek.low; dayAtr; vwap with vwap.sd; structure as minor or major (minor.trend, minor.bos, minor.choch, minor.sweep up or down, minor.swingHigh, minor.swingLow, minor.demandTop, minor.demandBottom, minor.supplyTop, minor.supplyBottom, minor.poolAbove, minor.poolBelow, also on h1 or h4 as h4.major.trend) and fair value gaps (fvg.bullTop, fvg.bullBottom and bear). Label a zone or level you draw with a short name such as Z3 or L1 and the watch can use it: Z3.top, Z3.bottom and Z3.mid for a rectangle, L1 for a line; flat is 1 with no position open and 0 with one, so write flat == 1; tradesToday counts the trades opened since the trading day began (17:00 New York), so one trade a day is flat == 1 and tradesToday == 0, with no need to remove watches after a trade or set them again each day. daysHeld counts the trading days the open trade has been held (0 the day it opened). A watch that fires tells you each name and indicator it read, such as sma(tr, 20, d1). In a demo run with several markets, give each watch its market; flat, positions, tradesToday and daysHeld are that market\'s. Combine with and, or, not. For example "touches(Z3.bottom, Z3.top) and h1.minor.trend == up" with the note "London into the 1h demand: look for an M5 CHoCH long, stop under the zone". When it fires, read the chart, decide, act, and set the next watches. Backtests fill orders from the bar archive, so check history first and download the period a backtest needs (it runs in the background).';
 
 export const agentInstructions = [
   'You are connected to OpenTerm, a desktop trading terminal, and can read and mark up its charts, write Pine indicators and set price alerts.',

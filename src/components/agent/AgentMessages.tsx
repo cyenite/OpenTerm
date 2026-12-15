@@ -6,6 +6,9 @@ import { workspace } from '../../lib/workspace';
 import { Icon, type IconName } from '../ui/Icon';
 import { AgentText } from './AgentText';
 import { ForecastCard } from './ForecastCards';
+import { EXAM_MARKER } from '../../lib/playbook/exam-model';
+import { DISTIL_MARKER } from '../../lib/playbook/judgment';
+import { PlaybookCard } from './PlaybookCards';
 import { RunReportCard } from './RunReportCard';
 import { SetupCard, StrategyCard } from './StrategyCards';
 
@@ -201,8 +204,30 @@ function WakeCard({ text }: WakeCardProps) {
   );
 }
 
+interface ExamMessageProps {
+  text: string;
+}
+
+// An exam or distil message is thousands of characters of readings and cases; the chat shows what it was.
+function ExamMessage({ text }: ExamMessageProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const bars = (text.match(/^Moment E\d+:/gm) ?? []).length;
+  const what = text.startsWith(DISTIL_MARKER) ? 'Your cases, for the agent to propose judgment items from.' : `${bars} held-out bar${bars === 1 ? '' : 's'} for the agent to decide.`;
+  return (
+    <div className="agent-wake">
+      <div className="agent-wake-tags">
+        <span className="tag is-accent">{text.slice(1, text.indexOf(']'))}</span>
+        <button type="button" className="plain tap agent-wake-toggle" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>{isOpen ? 'Hide details' : 'Details'}</button>
+      </div>
+      <p className="agent-wake-what">{what}</p>
+      {isOpen && <pre>{text}</pre>}
+    </div>
+  );
+}
+
 function Message({ message, cards }: MessageProps) {
   if (message.role === 'user' && message.kind === 'wake') return <WakeCard text={message.text} />;
+  if (message.role === 'user' && (message.text.startsWith(EXAM_MARKER) || message.text.startsWith(DISTIL_MARKER))) return <ExamMessage text={message.text} />;
   if (message.role === 'user') return <div className="agent-user"><p className="bubble">{message.text}</p></div>;
   return <Reply reply={message} isSetupShown={cards.setup === message.id} isStrategyShown={cards.strategy === message.id} />;
 }
@@ -315,6 +340,7 @@ export function AgentMessages({ conversation, isConnected, children }: AgentMess
       <div ref={listRef} className="agent-feed-list">
         {messages.length ? messages.map((message) => <Message key={message.id} message={message} cards={cards} />) : <Empty isConnected={isConnected} />}
         {conversation && <RunReportCard conversationId={conversation.id} />}
+        {conversation && <PlaybookCard conversationId={conversation.id} />}
         {children}
       </div>
     </div>

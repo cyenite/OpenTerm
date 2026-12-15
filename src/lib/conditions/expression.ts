@@ -15,6 +15,8 @@ export interface ExpressionScope {
   // Higher timeframes an indicator can be read on ("ema(close, 50, h1)"), each built when first asked
   // for; null when it is not above the tape's own.
   readonly frames?: Readonly<Record<string, () => ExpressionFrame | null>>;
+  // A higher timeframe's bars by name ("d1.close"), whose [n] counts that timeframe's bars back, not the tape's.
+  readonly frameSeries?: Readonly<Record<string, (back: number) => Reader>>;
 }
 
 export interface ExpressionFrame {
@@ -30,6 +32,13 @@ export interface CompiledExpression {
   readonly evaluate: Reader;
   // The names the source used, each once, in order of first use (for callers that check causality).
   readonly names: readonly string[];
+  // Each indicator call as written ("stdev(change, 20, d1)") with its reader, so a caller can report its value.
+  readonly readouts: readonly Readout[];
+}
+
+export interface Readout {
+  readonly text: string;
+  readonly read: Reader;
 }
 
 export class ExpressionError extends Error {}
@@ -205,6 +214,7 @@ function tokenize(source: string): Token[] {
 class Parser {
   private at = 0;
   private readonly seen = new Set<string>();
+  private readonly called: Readout[] = [];
   private readonly scope: ExpressionScope;
   private readonly source: string;
   private readonly tokens: readonly Token[];
@@ -217,6 +227,10 @@ class Parser {
 
   get names(): string[] {
     return [...this.seen];
+  }
+
+  get readouts(): Readout[] {
+    return [...new Map(this.called.map((readout) => [readout.text, readout])).values()];
   }
 
   parse(): Node {
@@ -419,7 +433,8 @@ class Parser {
     if (!isValue) {
       throw new ExpressionError(`"${text}" at ${token.start + 1} is a constant, so it cannot be read bars back with [n].`);
     }
-    if (!this.isSeries(text)) {
+    const frameBack = this.scope.frameSeries?.[text];
+    if (!frameBack && !this.isSeries(text)) {
       throw new ExpressionError(`"${text}" at ${token.start + 1} is not a series, so it cannot be read bars back with [n]. Series: ${listed(this.scope.series)}`);
     }
     const amount = this.peek();
@@ -433,7 +448,7 @@ class Parser {
     this.seen.add(text);
     const read = this.scope.values[text];
     const back = amount.value;
-    const run: Reader = back === 0 ? read : (index) => (index < back ? NaN : read(index - back));
+    const run: Reader = frameBack ? frameBack(back) : back === 0 ? read : (index) => (index < back ? NaN : read(index - back));
     return { type: 'number', run, end: close.end, start: token.start };
   }
 
@@ -491,7 +506,13 @@ class Parser {
     if (length.literal === undefined || !Number.isInteger(length.literal) || length.literal < 1 || length.literal > MAX_PERIOD) {
       throw new ExpressionError(`"${key}" needs a whole number from 1 to ${MAX_PERIOD} as its length, such as ${example}; found "${this.raw(length)}".`);
     }
-    if (!frameToken) return { type: 'number', run: indicatorReader(key, series.run, length.literal), end: close.end, start: token.start };
+    const node = this.frameIndicator(key, series, length.literal, frameToken);
+    this.called.push({ text: this.source.slice(token.start, close.end), read: node });
+    return { type: 'number', run: node, end: close.end, start: token.start };
+  }
+
+  private frameIndicator(key: IndicatorKey, series: Node, length: number, frameToken: Token | null): Reader {
+    if (!frameToken) return indicatorReader(key, series.run, length);
     const frames = this.scope.frames ?? {};
     const timeframes = Object.keys(frames).join(', ');
     if (!has(frames, frameToken.text)) {
@@ -502,12 +523,12 @@ class Parser {
     if (series.name === undefined || !has(frame.values, series.name)) {
       throw new ExpressionError(`On ${frameToken.text}, "${key}" reads one of ${Object.keys(frame.values).join(', ')}; "${this.raw(series)}" is not one.`);
     }
-    const read = indicatorReader(key, frame.values[series.name], length.literal);
+    const read = indicatorReader(key, frame.values[series.name], length);
     const latest = frame.latest;
-    return { type: 'number', run: (index) => {
+    return (index) => {
       const at = latest(index);
       return at < 0 ? Number.NaN : read(at);
-    }, end: close.end, start: token.start };
+    };
   }
 }
 
@@ -515,5 +536,5 @@ export function compileExpression(source: string, scope: ExpressionScope): Compi
   if (source.trim() === '') throw new ExpressionError('Write a condition, such as "close > asia.high".');
   const parser = new Parser(scope, source, tokenize(source));
   const root = parser.parse();
-  return { type: root.type, evaluate: root.run, names: parser.names };
+  return { type: root.type, evaluate: root.run, names: parser.names, readouts: parser.readouts };
 }

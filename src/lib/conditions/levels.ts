@@ -37,7 +37,7 @@ const filled = (length: number) => new Float64Array(length).fill(Number.NaN);
 const readerOf = (values: ArrayLike<number>): Reader => (index) => (index >= 0 && index < values.length ? values[index] : Number.NaN);
 
 function frameFrom(bars: readonly Bar[], latest: Int32Array): ExpressionFrame {
-  const column = (pick: (bar: Bar) => number) => readerOf(bars.map(pick));
+  const column = (pick: (bar: Bar, previous: Bar | undefined) => number) => readerOf(bars.map((bar, index) => pick(bar, bars[index - 1])));
   return {
     values: {
       open: column((bar) => bar.open),
@@ -46,6 +46,8 @@ function frameFrom(bars: readonly Bar[], latest: Int32Array): ExpressionFrame {
       close: column((bar) => bar.close),
       volume: column((bar) => bar.volume ?? 0),
       range: column((bar) => bar.high - bar.low),
+      change: column((bar, previous) => (previous ? bar.close / previous.close - 1 : Number.NaN)),
+      tr: column((bar, previous) => (previous ? Math.max(bar.high, previous.close) - Math.min(bar.low, previous.close) : bar.high - bar.low)),
     },
     latest: (index) => (index >= 0 && index < latest.length ? latest[index] : -1),
   };

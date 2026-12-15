@@ -1,7 +1,7 @@
 import { chooseMode, modeOf } from './backtest/runtime';
 import { confirmStore } from './confirm';
 import { closePalette, palette } from './palette';
-import { hasSeenOnboarding, panelsFor, restorePanels, stepFrom, tourSteps, type TourPanels } from './onboarding-model';
+import { hasSeenOnboarding, panelsFor, restorePanels, stepFrom, tourStepsFor, type TourPanels } from './onboarding-model';
 import { Store } from './store';
 import { openDialog, workspace, type WorkspaceState } from './workspace';
 
@@ -51,10 +51,13 @@ function saveSeen(panels: TourPanels | null = null): void {
 const panelsOf = (state: TourPanels): TourPanels => ({ isSideShown: state.isSideShown, isToolboxShown: state.isToolboxShown, isAgentPanelShown: state.isAgentPanelShown });
 
 const isBusy = () => !!workspace.get().dialog || confirmStore.get().queue.length > 0 || palette.get().isOpen;
-const isTourPlace = (state: WorkspaceState) => state.page === 'trading' && modeOf(state) === 'trade';
+// The tour runs over Trade mode, or over Analysis when there is no trading account to trade with.
+const tourMode = (state: WorkspaceState) => state.hasTradingAccount ? 'trade' : 'analysis';
+const isTourPlace = (state: WorkspaceState) => state.page === 'trading' && modeOf(state) === tourMode(state);
+const steps = () => tourStepsFor(workspace.get().hasTradingAccount);
 
 function prepare(index: number): void {
-  workspace.set(panelsFor(tourSteps[index].panel, window.innerWidth));
+  workspace.set(panelsFor(steps()[index].panel, window.innerWidth));
 }
 
 function restoreLayout(): void {
@@ -114,8 +117,8 @@ export function dismissIntro(): void {
   onboarding.set({ phase: 'idle' });
 }
 
-// From the welcome, Settings or the palette. The tour runs in Trade mode with the agent panel
-// closed, since that panel takes the place of the ones the tour points at.
+// From the welcome, Settings or the palette. The tour runs in Trade mode (Analysis without an
+// account) with the agent panel closed, since that panel takes the place of the ones it points at.
 export function startTour(): void {
   saveSeen();
   closePalette();
@@ -124,13 +127,13 @@ export function startTour(): void {
   focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   layoutBefore = { ...panelsOf(state), page: state.page, isAnalysisMode: state.isAnalysisMode && !state.isBacktestMode };
   saveSeen(panelsOf(state));
-  if (modeOf(state) !== 'trade') chooseMode('trade');
-  workspace.set({ page: 'trading', isAgentPanelShown: false, ...panelsFor(tourSteps[0].panel, window.innerWidth) });
+  if (modeOf(state) !== tourMode(state)) chooseMode(tourMode(state));
+  workspace.set({ page: 'trading', isAgentPanelShown: false, ...panelsFor(steps()[0].panel, window.innerWidth) });
   onboarding.set({ phase: 'tour', index: 0, skips: 0, direction: 1 });
 }
 
 function move(direction: 1 | -1, skips: number): void {
-  const next = stepFrom(onboarding.get().index, direction);
+  const next = stepFrom(onboarding.get().index, direction, steps().length);
   if (next === null) {
     if (direction === 1) onboarding.set({ phase: 'end' });
     return;
@@ -146,11 +149,11 @@ export const previousStep = (): void => move(-1, 0);
 // first step turns round, and a window that shows no target at all goes to the end card.
 export function skipMissingStep(): void {
   const { index, skips, direction } = onboarding.get();
-  if (skips >= tourSteps.length) {
+  if (skips >= steps().length) {
     onboarding.set({ phase: 'end' });
     return;
   }
-  move(stepFrom(index, direction) === null && direction === -1 ? 1 : direction, skips + 1);
+  move(stepFrom(index, direction, steps().length) === null && direction === -1 ? 1 : direction, skips + 1);
 }
 
 export function endTour(): void {

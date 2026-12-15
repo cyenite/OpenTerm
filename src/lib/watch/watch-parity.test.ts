@@ -48,12 +48,12 @@ function record(engine: WatchEngine, check: (bar: number) => void, from: number)
 test('watches fire on the same closes live, as bars arrive one by one, as they do replayed', () => {
   const setAt = 40;
   const full = tapeOf(BARS);
-  const replayed = new WatchEngine(() => full, () => ({ flat: 1 }), 'M5');
+  const replayed = new WatchEngine(() => full, () => ({ flat: 1 }), 'M5', 'EURUSD');
   for (const watch of watches) replayed.add(watch, endOf(setAt));
   const replay = record(replayed, () => undefined, setAt + 1);
 
   let growing = tapeOf(setAt + 1);
-  const liveEngine = new WatchEngine(() => growing, () => ({ flat: 1 }), 'M5');
+  const liveEngine = new WatchEngine(() => growing, () => ({ flat: 1 }), 'M5', 'EURUSD');
   for (const watch of watches) liveEngine.add(watch, endOf(setAt));
   const live = record(liveEngine, (bar) => {
     growing = tapeOf(bar + 1);
@@ -67,11 +67,11 @@ test('watches fire on the same closes live, as bars arrive one by one, as they d
 
 test('a live check that falls behind several bars catches up on every close it passed', () => {
   const full = tapeOf(BARS);
-  const replayed = new WatchEngine(() => full, () => ({ flat: 1 }), 'M5');
+  const replayed = new WatchEngine(() => full, () => ({ flat: 1 }), 'M5', 'EURUSD');
   replayed.add(watches[0], endOf(40));
   const everyBar = record(replayed, () => undefined, 41).fired;
   let growing = tapeOf(41);
-  const late = new WatchEngine(() => growing, () => ({ flat: 1 }), 'M5');
+  const late = new WatchEngine(() => growing, () => ({ flat: 1 }), 'M5', 'EURUSD');
   late.add(watches[0], endOf(40));
   const fired: [string, number][] = [];
   let lastBar = 40;

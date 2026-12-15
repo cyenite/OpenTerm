@@ -22,8 +22,8 @@ const profile = (id: string, platform: AccountProfile['platform']): AccountProfi
 const names = (list: { entries: readonly { kind: string; name?: string }[] }) => list.entries.filter((entry) => entry.kind === 'symbol').map((entry) => entry.name);
 
 test('forex and crypto accounts keep their own watchlists, and exchanges share the crypto lists', async () => {
-  const [{ session }, { watchlists, startWatchlists, addToWatchlist }, { activeWatchlist, defaultFeedSymbols, defaultSymbols }] = await loaded;
-  const fx = [...defaultFeedSymbols.fx, ...defaultSymbols.fx];
+  const [{ session }, { watchlists, startWatchlists, addToWatchlist }, { activeWatchlist, defaultFeedSections, defaultSymbols }] = await loaded;
+  const fx = defaultFeedSections.fx.flatMap((section) => section.symbols);
   const accounts = [profile('mt5|1', 'mt5'), profile('bybit:demo|1', 'bybit'), profile('binance:demo|1', 'binance')];
   startWatchlists();
   assert.deepEqual(names(activeWatchlist(watchlists.get())), fx);

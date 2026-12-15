@@ -20,7 +20,7 @@ const endOf = (bar: number) => (START + (bar + 1) * M5) * 1000;
 
 function engine(live: Record<string, number> = { flat: 1 }) {
   const tape = tapeOf(200);
-  return { tape, engine: new WatchEngine(() => tape, () => live, 'M5') };
+  return { tape, engine: new WatchEngine(() => tape, () => live, 'M5', 'EURUSD') };
 }
 
 test('a watch fires on the first close after it was set where its condition holds, with the values it read', () => {
@@ -88,4 +88,32 @@ test('helpers: expiry text, drawing names and the last closed bar', () => {
   assert.equal(lastClosed(tape.tape, endOf(4)), 4);
   assert.equal(lastClosed(tape.tape, endOf(4) - 1), 3);
   assert.equal(lastClosed(tape.tape, 0), -1);
+});
+
+test('each watch reads its own market\'s bars and account', () => {
+  const low = tapeOf(50);
+  const shifted = (() => {
+    const rows = new Float64Array(50 * 6);
+    for (let index = 0; index < 50; index++) rows.set([START + index * M5, 500 + index, 500.5 + index, 499.5 + index, 500 + index, 10], index * 6);
+    const tape = buildTape(rows, M5, (time) => time);
+    return { tape, scope: knownScope(tape) };
+  })();
+  const tapes: Record<string, WatchTape> = { EURUSD: low, US500: shifted };
+  const live: Record<string, Record<string, number>> = { EURUSD: { flat: 1 }, US500: { flat: 0 } };
+  const watches = new WatchEngine((market) => tapes[market], (market) => live[market], 'M5', 'EURUSD');
+  const own = watches.add({ name: 'Own', when: 'close > 110 and flat == 1', note: 'n' }, endOf(0));
+  const other = watches.add({ market: 'US500', name: 'Other', when: 'close > 110 and flat == 0', note: 'n' }, endOf(0));
+  assert.equal(own.market, 'EURUSD', 'the run\'s own market when none is named');
+  assert.equal(other.market, 'US500');
+  const { fired } = watches.check(endOf(5));
+  assert.deepEqual(fired.map((firing) => [firing.watch.name, firing.time]), [['Other', endOf(1)]], 'US500 is above 110 from its first bar and holds a trade');
+  assert.deepEqual(fired[0].values, { close: 501, flat: 0 });
+  assert.equal(watches.check(endOf(12)).fired[0].watch.name, 'Own');
+});
+
+test('a fired watch reports each indicator it called', () => {
+  const { engine: watches } = engine();
+  watches.add({ name: 'Average', when: 'sma(close, 3) > 104', note: 'n' }, endOf(0));
+  const { fired } = watches.check(endOf(10));
+  assert.deepEqual(fired[0].values, { close: 106, 'sma(close, 3)': 105 });
 });

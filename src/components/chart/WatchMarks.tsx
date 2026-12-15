@@ -6,6 +6,7 @@ import { watchedLevels, watchStore } from '../../lib/watch/run-watches';
 import { workspace } from '../../lib/workspace';
 
 interface WatchMarksProps {
+  symbol: string;
   controller: MeridianChart | null;
 }
 
@@ -18,11 +19,11 @@ interface Geometry {
 
 // The levels the agent's watches wait on (its labelled zones and levels, and the prices its conditions
 // read, such as the Asian high), tagged at the chart's right edge with the watch they belong to. Positions are re-read each frame, as the trade lines' are.
-export function WatchMarks({ controller }: WatchMarksProps) {
+export function WatchMarks({ symbol, controller }: WatchMarksProps) {
   const watches = useStore(watchStore, (state) => state.watches);
   const charts = useStore(workspace, (state) => state.charts);
   const clock = useStore(replay, (state) => state.session?.time ?? null);
-  const levels = useMemo(() => watchedLevels(watches), [watches, charts, clock]);
+  const levels = useMemo(() => watchedLevels(watches, symbol), [watches, symbol, charts, clock]);
   const levelsRef = useRef(levels);
   levelsRef.current = levels;
   const [geometry, setGeometry] = useState<Geometry>({ left: 0, width: 0, height: 0, ys: [] });

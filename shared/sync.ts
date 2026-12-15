@@ -97,13 +97,30 @@ export const syncStatuses = [
   { key: 'idle', label: 'Synced' },
   { key: 'syncing', label: 'Syncing' },
   { key: 'offline', label: 'Offline' },
-  { key: 'waiting', label: 'Waiting for GitHub' },
+  { key: 'waiting', label: 'Waiting for the server' },
   { key: 'loading', label: 'Waiting for the app window' },
   { key: 'retrying', label: 'Retrying' },
   { key: 'attention', label: 'Needs attention' },
 ] as const;
 
 export type SyncStatus = (typeof syncStatuses)[number]['key'];
+
+export const syncProgressDirections = [
+  { key: 'download', label: 'Downloading' },
+  { key: 'upload', label: 'Uploading' },
+] as const;
+
+export type SyncProgressDirection = (typeof syncProgressDirections)[number]['key'];
+
+// Items moved so far in a long transfer, such as the first upload of a big profile.
+export interface SyncProgress {
+  readonly direction: SyncProgressDirection;
+  readonly done: number;
+  readonly total: number;
+}
+
+export const syncProgressLabel = ({ direction, done, total }: SyncProgress) =>
+  `${syncProgressDirections.find((item) => item.key === direction)!.label} ${done.toLocaleString()} of ${total.toLocaleString()} items`;
 
 export type SyncAttentionReason =
   | 'tampered' | 'rollback' | 'epoch' | 'tooNew' | 'stale' | 'revoked'
@@ -145,7 +162,7 @@ export interface SyncDeviceView {
 
 export interface SyncView {
   readonly phase: SyncPhase;
-  readonly backend: 'github' | 'file' | null;
+  readonly backend: 'github' | 'file' | 'account' | null;
   readonly status: SyncStatus;
   readonly error: string | null;
   readonly login: string | null;
@@ -174,6 +191,12 @@ export interface SyncView {
   readonly isIdentitySynced: boolean;
   // Turning on one CID found a different one already synced: which to keep waits for the user.
   readonly isIdentityChoiceNeeded: boolean;
+  // This copy knows the OpenTerm account server, and a Google sign-in is open in the browser.
+  readonly canUseAccount: boolean;
+  readonly isAccountSigningIn: boolean;
+  readonly canResetPassword: boolean;
+  // A transfer big enough to take a while; it stays while sync waits out the server's limit.
+  readonly progress: SyncProgress | null;
 }
 
 export type SyncPage = 'install' | 'verification' | 'authorizations' | 'repository' | 'newRepository';
@@ -200,6 +223,10 @@ export interface SyncMethods {
   'sync.confirmRecovery': [{ answers: readonly string[] }, SyncView];
   'sync.join': [{ recoveryCode: string } | { passphrase: string }, SyncView];
   'sync.useFile': [{ mode: 'new' | 'open' }, SyncView];
+  'sync.signIn': [{ email: string; password: string }, SyncView];
+  'sync.signUp': [{ name: string; email: string; password: string }, SyncView];
+  'sync.signInWithGoogle': [Record<string, never>, SyncView];
+  'sync.sendPasswordReset': [{ email: string }, SyncView];
   'sync.requestPairing': [Record<string, never>, SyncView];
   'sync.cancelPairing': [Record<string, never>, SyncView];
   'sync.answerPairing': [{ deviceId: string; isApproved: boolean }, SyncView];

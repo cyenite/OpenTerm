@@ -13,7 +13,7 @@ test('a replaying chart refuses trade tickets, while charts outside the replay s
   const [{ makeTab }, { chartMenu }, { newOrder }, { exitReplay, startReplay }, { isReplayingChart, replay }, { focusChart, makeChart, openDialog, workspace }] = await modules;
   const charts = [makeChart('EURUSD', 'M15'), makeChart('EURUSD', 'M15')];
   const [left, right] = charts.map((chart) => chart.id);
-  workspace.set({ charts, tabs: [makeTab('tab', [left, right], '2h')], activeTabId: 'tab', dialog: null, isAnalysisMode: false, replayMode: 'activeChart' });
+  workspace.set({ charts, tabs: [makeTab('tab', [left, right], '2h')], activeTabId: 'tab', dialog: null, hasTradingAccount: true, isAnalysisMode: false, replayMode: 'activeChart' });
 
   assert.equal(isReplayingChart(null, left), false);
   startReplay(left);

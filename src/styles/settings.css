@@ -55,6 +55,7 @@
 .st-ban > p { margin: 0; }
 .st-ban > ul { margin: 6px 0 0; padding-left: 18px; }
 .a5 .st-ban > .secret { margin-top: 8px; background: var(--bg); }
+.a5 .st-ban .st-inp { background: var(--bg); }
 .st-ban > .st-row { margin-top: 10px; }
 .st-ban + .st-ban, .st-sub + .st-ban, .st-ban + .st-sub { margin-top: 10px; }
 p.st-ban { margin-top: 12px; }
@@ -106,6 +107,8 @@ p.st-ban { margin-top: 12px; }
 .st-update-state > i.is-busy { background: var(--orange); }
 .st-update-state > i.is-bad { background: var(--down); }
 .a5 .st-progress { margin-top: 10px; overflow: hidden; }
+.st-transfer { margin-top: 10px; }
+.st-transfer > .st-progress { margin-top: 6px; }
 .a5 .st-progress > span { background: var(--accent); }
 .a5 .st-switches.is-single { padding: 8px; }
 .st-about { max-width: 560px; }

@@ -28,6 +28,18 @@ export const tourSteps: readonly TourStep[] = [
   { key: 'agent', title: 'The agent', body: 'Ask it to read the chart, mark levels or backtest your rules. It works on simulated and demo accounts, never a live one.', side: 'below', panel: null, targets: ['.agent-button'] },
 ];
 
+// The tour without a trading account, over the Analysis layout: nothing in it trades.
+export const analysisTourSteps: readonly TourStep[] = [
+  { key: 'pages', title: 'Settings and accounts', body: 'Settings, search and accounts open from here. OpenTerm stays in analysis until you connect a trading account.', side: 'below', panel: null, targets: ['.topbar > .bar-button'] },
+  { key: 'symbol', title: 'Any market', body: 'Pick a market here, or press Ctrl K and type its name. Prices and history come from the OpenTerm Feed.', side: 'below', panel: null, targets: ['.topbar .symbol-button'] },
+  { key: 'watchlist', title: 'Watchlist', body: 'Live prices for the markets you follow. Click one to chart it, or right-click it for more.', side: 'left', panel: 'side', targets: ['.side-tabs', '.side-body'] },
+  { key: 'chart', title: 'The chart', body: 'Timeframes, indicators, alerts, replay and layouts are in this bar. On the chart, drag to move through time and scroll to zoom.', side: 'below', panel: null, targets: ['.stage-body > .tb'] },
+  { key: 'drawing', title: 'Draw and measure', body: 'Trend lines, levels, shapes and notes, kept with the chart they were drawn on.', side: 'right', panel: null, targets: ['.drawing-rail'] },
+  { key: 'agent', title: 'The agent', body: 'Ask it to read the chart, mark levels or test a rule on history.', side: 'below', panel: null, targets: ['.agent-button'] },
+];
+
+export const tourStepsFor = (hasTradingAccount: boolean): readonly TourStep[] => hasTradingAccount ? tourSteps : analysisTourSteps;
+
 export interface Size {
   readonly width: number;
   readonly height: number;
@@ -65,7 +77,7 @@ export function unionBox(boxes: readonly Box[]): Box | null {
 }
 
 // The step after `index` in the direction of travel, or null past either end.
-export function stepFrom(index: number, direction: 1 | -1, count = tourSteps.length): number | null {
+export function stepFrom(index: number, direction: 1 | -1, count: number): number | null {
   const next = index + direction;
   return next < 0 || next >= count ? null : next;
 }
