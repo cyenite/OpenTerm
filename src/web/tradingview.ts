@@ -1,4 +1,5 @@
-import { readScript, readScriptPage, readScriptSource, scriptListPath, scriptPath, scriptSourcePath } from '../../shared/tradingview-relay';
+import { readScript, readScriptPage, readScriptSearch, readScriptSource, scriptListPath, scriptPath, scriptSearchPath, scriptSourcePath } from '../../shared/tradingview-relay';
+import type { TradingViewScriptSearch } from '../../shared/tradingview-scripts';
 import type { TradingViewScript, TradingViewScriptFeed, TradingViewScriptPage } from '../../shared/tradingview';
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
@@ -23,6 +24,10 @@ export class TradingViewRelayClient {
 
   scriptSource(scriptId: string, version: number): Promise<string> {
     return this.read(scriptSourcePath({ scriptId, version })).then(readScriptSource);
+  }
+
+  scriptSearch(query: string, offset: number): Promise<TradingViewScriptSearch> {
+    return this.read(scriptSearchPath({ query, offset })).then(readScriptSearch);
   }
 
   private async read(path: string): Promise<unknown> {

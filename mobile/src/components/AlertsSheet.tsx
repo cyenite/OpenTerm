@@ -35,7 +35,7 @@ const selectQuotes = (state: { quotes: Readonly<Record<string, { bid: number }>>
 
 // New alerts start from the market on the chart; every alert, on every market, is listed under.
 // Without a token the alerts still fire, but only show while the app is open.
-const pushHint = !isNativeApp ? 'Open the phone app to get them as notifications.'
+const pushHint = !isNativeApp ? 'In a browser they show while this page is open.'
   : hasPushBuild ? 'Allow notifications to get them with the app closed.'
   : 'Notifications are off in this build.';
 

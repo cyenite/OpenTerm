@@ -153,7 +153,7 @@ export const canSync = !!accountUrl;
 const api = new WebSync({
   accountUrl: accountUrl || undefined,
   appVersion,
-  ...(isNativeApp ? { deviceName: `OpenTerm Charts on ${platformNames[Capacitor.getPlatform()] ?? 'a phone'}`, fetch: nativeFetch } : {}),
+  ...(isNativeApp ? { deviceName: `OpenTerm Charts on ${platformNames[Capacitor.getPlatform()] ?? 'a phone'}`, fetch: nativeFetch } : { space: 'phone' }),
   google: isNativeApp ? appGoogleRoute : pageGoogleRoute(),
   kinds,
 });

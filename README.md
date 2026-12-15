@@ -405,18 +405,19 @@ services OpenTerm can connect to. OpenTerm is not affiliated with or endorsed by
 **OpenTerm Charts** is the chart side of OpenTerm without the trading: the same chart engine, drawing
 tools and themes, on live market data with no account needed. It runs in any modern browser at
 **[charts.tradescribe.io](https://charts.tradescribe.io)**, where you can install it as an app from the
-address bar. A phone app for Android and iOS is in testing and not in the stores yet. Both are
-analysis only: nothing in them places an order.
+address bar. On a phone the same address opens a layout made for touch, the one the phone apps use;
+on an iPhone, **Share → Add to Home Screen** installs it. The apps for Android and iOS are in testing
+and not in the stores yet. All of them are analysis only: nothing in them places an order.
 
-| | Desktop app | OpenTerm Charts on the web | OpenTerm Charts for phones (in testing) |
+| | Desktop app | OpenTerm Charts on the web | On a phone: the web's phone layout, and the apps in testing |
 |---|---|---|---|
 | Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed |
 | Charts | 86 studies, 82 drawing tools, layouts of up to 16 synced charts | The same studies, drawing tools and layouts | Built-in studies and drawing tools made for touch; one, two or four charts |
 | Pine Script indicators | Paste the code, or search and import TradingView community scripts | The same | Search and add TradingView community scripts |
 | Bar replay | Yes | Yes | Yes |
-| Price alerts | In the app | In the open tab, while it stays open | Kept on the server and sent as a push notification (Android now, iOS to follow) |
+| Price alerts | In the app | In the open tab, while it stays open | Kept on the server and sent as a push notification by the Android app; in a browser, while the page is open |
 | Economic calendar | This week's releases by impact and currency, also marked on the chart by the AI agent | The same calendar | Yes, with an optional reminder before events |
-| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | No |
+| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | OpenTerm account: watchlists, drawings, favourite indicators and look |
 | TradingView drawing sync | Yes | No | No |
 | Trading, risk-sized orders and Backtest mode | Yes | No | No |
 | Trade Copier, Signal API, prop firm guards, automation and journaling | Yes | No | No |

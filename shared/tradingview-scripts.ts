@@ -1,3 +1,5 @@
+import { isTradingViewScriptId } from './tradingview';
+
 // TradingView's public community scripts: the name search its own chart's Indicators dialog runs
 // (read from its web build on 2026-12-15) and the Pine service that sends an open-source script's
 // source. Neither needs a signed-in session. The desktop fetches them from Electron's main process,
@@ -5,7 +7,7 @@
 
 export type JsonFetcher = (url: string) => Promise<unknown>;
 
-const tradingViewSite = 'https://www.tradingview.com';
+export const tradingViewSite = 'https://www.tradingview.com';
 
 const pineFacade = 'https://pine-facade.tradingview.com/pine-facade';
 
@@ -45,9 +47,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 
-// Older published scripts have mixed-case ids (PUB;VfOPXWDH...), newer ones 32 hex digits.
-const isScriptId = (value: unknown): value is string => typeof value === 'string' && /^PUB;[A-Za-z0-9]{32}$/.test(value);
-
 export function scriptSearchUrl(query: string, offset = 0): string {
   return `${tradingViewSite}/pubscripts-suggest-json/?search=${encodeURIComponent(query.trim())}${offset > 0 ? `&offset=${offset}` : ''}`;
 }
@@ -57,7 +56,7 @@ export function scriptSourceUrl(scriptId: string, version: number): string {
 }
 
 function matchOf(value: unknown): TradingViewScriptMatch | null {
-  if (!isRecord(value) || value.type !== indicatorType || !isScriptId(value.scriptIdPart)) return null;
+  if (!isRecord(value) || value.type !== indicatorType || !isTradingViewScriptId(value.scriptIdPart)) return null;
   const access = scriptAccesses.find((candidate) => candidate.code === value.access)?.key;
   const version = Number(value.version);
   const name = text(value.scriptName) ?? text(value.title);
@@ -100,6 +99,6 @@ export async function searchScripts(fetchJson: JsonFetcher, query: string, offse
 }
 
 export async function fetchScriptSource(fetchJson: JsonFetcher, scriptId: string, version: number): Promise<string> {
-  if (!isScriptId(scriptId) || !Number.isInteger(version) || version < 1) throw new Error('That is not a published TradingView script.');
+  if (!isTradingViewScriptId(scriptId) || !Number.isInteger(version) || version < 1) throw new Error('That is not a published TradingView script.');
   return parseScriptSource(await fetchJson(scriptSourceUrl(scriptId, version)));
 }
