@@ -63,7 +63,7 @@ function ListView({ show, onClose }: ViewProps) {
       <div role="list">
         {shown.map((tab, index) => (
           <div key={tab.id} role="listitem" className={`row workspace-row${tab.id === front?.id ? ' is-sel' : ''}`}>
-            <button type="button" className="plain tap workspace-pick" aria-label={`Show ${workspaceName(tab, state.charts)}`} aria-current={tab.id === front?.id ? 'true' : undefined} onClick={() => { if (isPoppedOut(tab.id)) dockTab(tab.id); focusTab(tab.id); onClose(); }}>
+            <button type="button" className="plain tap workspace-pick" aria-current={tab.id === front?.id ? 'true' : undefined} onClick={() => { if (isPoppedOut(tab.id)) dockTab(tab.id); focusTab(tab.id); onClose(); }}>
               <WorkspaceThumb tab={tab} />
               <span className="workspace-text">
                 <span className="workspace-name"><i style={{ background: workspaceColorOf(tab, index).value }} />{workspaceName(tab, state.charts)}</span>

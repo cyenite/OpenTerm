@@ -35,7 +35,7 @@ export function IntroSheet() {
       <ul className="onb-points">
         {hasTradingAccount
           ? <IntroPoint icon={<Glyph name="candles" size={17} />} title="Trade from the chart" text="Place orders, then drag stops and targets where you see them." />
-          : <IntroPoint icon={<Glyph name="candles" size={17} />} title="Chart any market" text="Live prices and history from the OpenTerm Feed, with no account needed." />}
+          : <IntroPoint icon={<Glyph name="candles" size={17} />} title="Chart any market" text="Live prices and history from the OpenTerm Feed and Hyperliquid, with no account needed." />}
         <IntroPoint icon={<Glyph name="pencil" size={17} />} title="Analyse, draw and replay" text="Indicators, drawing tools and bar-by-bar replay on any timeframe." />
         {!isWeb && <IntroPoint icon={<AgentMark size={19} />} title="Ask the agent" text="It reads the chart, marks levels and backtests your rules." />}
       </ul>

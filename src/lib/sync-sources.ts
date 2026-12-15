@@ -1,80 +1,38 @@
 import { customColorList, drawingToolInfo, onCustomColorsChange, saveDrawingFavorites, setCustomColors, type DrawingTemplate } from '@meridian/charts';
 import { parseRiskPreferences } from '../../shared/automation';
 import { markets, type Market } from '../../shared/protocol';
-import type { Json, RendererSyncKind, SyncSourceChange } from '../../shared/sync';
+import type { Json, RendererSyncKind } from '../../shared/sync';
 import { automation } from './automation';
 import { importedThemes, removeImportedTheme, saveImportedTheme } from './custom-themes';
 import { drawingTemplates, restoreDrawingLooks, restoreDrawingTemplates } from './drawing-templates';
 import { drawingTools } from './drawing-tools';
 import { indicatorFavorites } from './indicator-favorites';
 import { isChartTimeframe, type ChartTimeframe } from './mt5-timeframes';
-import { pineSourceProblem } from './pine/pine-script';
-import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, removePineScripts, restorePineScript, type PineScript } from './pine/pine-scripts';
+import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, removePineScripts, type PineScript } from './pine/pine-scripts';
 import { priceAlerts, updateAlerts } from './price-alerts';
 import { restoreAlerts } from './price-alerts-model';
 import { riskPreferences, riskTicketStorageKeys } from './risk-preferences';
 import type { Store } from './store';
 import { symbolDrawings } from './symbol-drawings';
 import {
-  applyPreferencesChange, applyWorkspaceChange, checkWorkspacePreferences, checkWorkspaceRecord, drawingMap, isObject, orderedItems, orderedMap, ORDER, restoreDrawingMap,
-  SINGLETON, toJson, workspacePreferences, workspaceRecords, type Records, type WorkspaceKind,
+  applyPreferencesChange, applyWorkspaceChange, checkPreferences, checkSymbolDrawings, checkWorkspaceRecord, drawingMap, isObject, orderedMap, restoreDrawingMap,
+  SINGLETON, toJson, watchlistsFromMap, workspacePreferences, workspaceRecords, type Records, type WorkspaceKind,
 } from './sync-model';
+import { checkPineScript, checkSingleton, fail, pineRecords, setSource, singletonValue, syncedPineScript, type RendererSource } from './sync-source-kit';
 import { timeframeFavorites } from './timeframe-favorites';
 import { assistantPreferences, restoreAssistantPreferences } from './trade-assistant';
 import { restoreThemePatches } from './tradingview-model';
-import { restoreWatchlists, type WatchlistsState } from './watchlist-model';
 import { savedWatchlists, setSavedWatchlists, watchlists } from './watchlists';
 import { markSyncedDrawings, workspace } from './workspace';
 
 // The renderer's side of sync: each kind's records read from and written to its store. The main
 // process holds the keys and the engine, and asks for these over IPC.
 
-export interface RendererSource {
-  // The very object returned last time means nothing changed, and `serve` (sync.ts) answers with
-  // what it sent then instead of copying and checking every record again.
-  readonly snapshot: () => Records | Promise<Records>;
-  // Throws when the record must not be applied under that id.
-  readonly validate: (value: Json, id: string) => void;
-  readonly apply: (change: SyncSourceChange) => void | Promise<void>;
-}
-
-function fail(message: string): never {
-  throw new Error(message);
-}
-
 const workspaceSource = (kind: WorkspaceKind): RendererSource => ({
   snapshot: () => workspaceRecords(workspace.get(), kind),
   validate: (value, id) => checkWorkspaceRecord(kind, id, value),
   apply: (change) => workspace.set((state) => applyWorkspaceChange(state, kind, change, markSyncedDrawings)),
 });
-
-// The singleton's new value, [] when it was deleted, or null when the change leaves it alone.
-function singletonValue(change: SyncSourceChange): Json | null {
-  if (SINGLETON in change.upserts) return change.upserts[SINGLETON];
-  return change.deletes.includes(SINGLETON) ? [] : null;
-}
-
-function checkSingleton(id: string): void {
-  if (id !== SINGLETON) fail(`Unknown record ${id}.`);
-}
-
-// Favourites keep the order they were added in here; ones from elsewhere go at the end.
-function setSource(read: () => readonly string[], write: (items: string[]) => void, isMember: (item: string) => boolean): RendererSource {
-  return {
-    snapshot: () => ({ [SINGLETON]: [...read()] }),
-    validate: (value, id) => {
-      checkSingleton(id);
-      if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !isMember(item))) fail('Favourites must be known names.');
-    },
-    apply: (change) => {
-      const value = singletonValue(change);
-      if (value === null) return;
-      const next = value as string[];
-      const current = read();
-      write([...current.filter((item) => next.includes(item)), ...next.filter((item) => !current.includes(item))]);
-    },
-  };
-}
 
 // Drawing templates are one map item per tool and name.
 function templatesFromMap(value: Json): Record<string, DrawingTemplate[]> {
@@ -98,41 +56,9 @@ function looksFromMap(value: Json): Record<string, DrawingTemplate> {
   return looks;
 }
 
-function watchlistsFromMap(market: string, value: Json, activeId: string): WatchlistsState {
-  if (!markets.some((candidate) => candidate.key === market)) fail(`Unknown market ${market}.`);
-  if (!isObject(value) || (value[ORDER] !== undefined && !Array.isArray(value[ORDER]))) fail('Watchlists must be a map.');
-  const lists = orderedItems(value).map(([id, list]) => ({ ...(isObject(list) ? list : {}), id }));
-  const restored = restoreWatchlists({ activeId, lists });
-  const isWhole = restored?.lists.length === lists.length && restored.lists.every((list, index) => list.entries.length === (lists[index] as { entries?: unknown[] }).entries?.length);
-  return isWhole ? restored! : fail('A watchlist is not readable.');
-}
-
-const conflictPattern = /~conflict~[^~]*~(\d+)$/;
-
-// A TradingView script may come without its source: the receiving computer fetches it by id and
-// version. A pasted script's source exists nowhere else, so it always travels.
-function checkPineScript(value: Json, id: string): void {
-  const script = isObject(value) ? restorePineScript({ ...value, id }) : null;
-  const source = isObject(value) ? value.source : undefined;
-  const origin = script?.origin;
-  const isFetchable = origin?.kind === 'tradingview' && typeof origin.scriptId === 'string' && Number.isInteger(origin.version) && source === undefined;
-  if (!script || !(isFetchable || (typeof source === 'string' && !pineSourceProblem(source)))) fail(`Pine script ${id} is not readable.`);
-}
-
 // Read again only when the list of scripts changes: every other edit also asks for a snapshot,
 // and rebuilding a thousand records each time held the window.
 let pineSnapshot: { scripts: readonly PineScript[]; records: Promise<Records> } | null = null;
-
-async function pineRecords(scripts: readonly PineScript[]): Promise<Records> {
-  const entries = await Promise.all(scripts.map(async ({ id, ...script }) => {
-    if (script.origin.kind === 'tradingview') return [id, toJson(script)] as const;
-    const source = await pineScriptSource(id).catch(() => null);
-    return [id, toJson(source === null ? script : { ...script, source })] as const;
-  }));
-  return Object.fromEntries(entries);
-}
-
-const riskTicketIds = markets.map(({ key }) => `riskTicket:${key}`);
 
 function readRiskTicket(market: Market): Json | undefined {
   try {
@@ -162,23 +88,18 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
       await pineScriptsReady;
       const { scripts } = pineScripts.get();
       if (pineSnapshot?.scripts !== scripts) {
-        const records = pineRecords(scripts);
+        const records = pineRecords(scripts, pineScriptSource);
         pineSnapshot = { scripts, records };
         records.catch(() => { if (pineSnapshot?.records === records) pineSnapshot = null; });
       }
       return pineSnapshot.records;
     },
     validate: checkPineScript,
-    // Both computers edited a script: the copy kept from this one is named so it can be told apart.
     apply: async (change) => {
       if (change.deletes.length) removePineScripts(change.deletes);
       for (const [id, value] of Object.entries(change.upserts)) {
-        checkPineScript(value, id);
-        const { source, ...fields } = value as { source?: string };
-        const script = restorePineScript({ ...fields, id })!;
-        const conflict = conflictPattern.exec(id);
-        const name = conflict && !script.name.includes('(conflict') ? `${script.name} (conflict, ${new Date(Number(conflict[1])).toISOString().slice(0, 10)})` : script.name;
-        await putSyncedPineScript({ ...script, name }, source);
+        const { script, source } = syncedPineScript(value, id);
+        await putSyncedPineScript(script, source);
       }
     },
   },
@@ -190,10 +111,7 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
   layoutOrder: workspaceSource('layoutOrder'),
   symbolDrawings: {
     snapshot: () => Object.fromEntries(Object.entries(symbolDrawings.get().bySymbol).map(([key, drawings]) => [key, drawingMap(drawings)])),
-    validate: (value, id) => {
-      if (!id) fail('Symbol drawings need an instrument.');
-      restoreDrawingMap(value);
-    },
+    validate: checkSymbolDrawings,
     apply: (change) => symbolDrawings.set((state) => {
       const bySymbol = Object.fromEntries(Object.entries(state.bySymbol).filter(([key]) => !change.deletes.includes(key)));
       for (const [key, value] of Object.entries(change.upserts)) {
@@ -288,11 +206,7 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
       }
       return records;
     },
-    validate: (value, id) => {
-      if (!isObject(value)) fail('Preferences must be an object.');
-      if (id === 'workspace') checkWorkspacePreferences(value);
-      else if (id !== 'tradeAssistant' && id !== 'risk' && !riskTicketIds.includes(id)) fail(`Unknown preferences ${id}.`);
-    },
+    validate: checkPreferences,
     apply: async (change) => {
       for (const [id, value] of Object.entries(change.upserts)) {
         if (id === 'workspace') workspace.set((state) => applyPreferencesChange(state, value));

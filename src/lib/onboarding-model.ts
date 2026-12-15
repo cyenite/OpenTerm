@@ -31,7 +31,7 @@ export const tourSteps: readonly TourStep[] = [
 // The tour without a trading account, over the Analysis layout: nothing in it trades.
 export const analysisTourSteps: readonly TourStep[] = [
   { key: 'pages', title: 'Settings and accounts', body: 'Settings, search and accounts open from here. OpenTerm stays in analysis until you connect a trading account.', side: 'below', panel: null, targets: ['.topbar > .bar-button'] },
-  { key: 'symbol', title: 'Any market', body: 'Pick a market here, or press Ctrl K and type its name. Prices and history come from the OpenTerm Feed.', side: 'below', panel: null, targets: ['.topbar .symbol-button'] },
+  { key: 'symbol', title: 'Any market', body: 'Pick a market here, or press Ctrl K and type its name. Prices and history come from the OpenTerm Feed and Hyperliquid.', side: 'below', panel: null, targets: ['.topbar .symbol-button'] },
   { key: 'watchlist', title: 'Watchlist', body: 'Live prices for the markets you follow. Click one to chart it, or right-click it for more.', side: 'left', panel: 'side', targets: ['.side-tabs', '.side-body'] },
   { key: 'chart', title: 'The chart', body: 'Timeframes, indicators, alerts, replay and layouts are in this bar. On the chart, drag to move through time and scroll to zoom.', side: 'below', panel: null, targets: ['.stage-body > .tb'] },
   { key: 'drawing', title: 'Draw and measure', body: 'Trend lines, levels, shapes and notes, kept with the chart they were drawn on.', side: 'right', panel: null, targets: ['.drawing-rail'] },

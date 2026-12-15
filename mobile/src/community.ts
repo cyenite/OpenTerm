@@ -150,6 +150,18 @@ export async function saveCommunityScript(match: TradingViewScriptMatch): Promis
   return script;
 }
 
+// A script from sync. One that comes without its source keeps the source saved here when the
+// version is the same, and fetches the new one from TradingView when a chart runs it.
+export async function putSyncedScript(script: PineScript, source: string | undefined): Promise<void> {
+  const saved = community.get().scripts.find((candidate) => candidate.id === script.id)?.origin;
+  const isSameVersion = saved?.kind === 'tradingview' && script.origin.kind === 'tradingview' && saved.scriptId === script.origin.scriptId && saved.version === script.origin.version;
+  await saveScript(script, source ?? (isSameVersion ? undefined : null));
+  if (source !== undefined) sources.set(script.id, Promise.resolve(source));
+  else if (!isSameVersion) sources.delete(script.id);
+  register(script);
+  community.set((state) => ({ scripts: [...state.scripts.filter((kept) => kept.id !== script.id), script].sort(byName) }));
+}
+
 // Forgets a script. Its studies must be off every chart first: a chart keeps the definition it
 // was added with.
 export async function removeCommunityScript(id: string): Promise<void> {

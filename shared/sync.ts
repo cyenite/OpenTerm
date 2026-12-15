@@ -203,6 +203,21 @@ export type SyncPage = 'install' | 'verification' | 'authorizations' | 'reposito
 
 export type SyncResolution = 'merge' | 'allowDeletions' | 'useSynced' | 'acceptHistory';
 
+export interface SyncResolutionChoice {
+  readonly choice: SyncResolution;
+  readonly label: string;
+  // Asked again before it runs: it cannot be undone from sync.
+  readonly isAsked?: boolean;
+}
+
+// The ways out of each attention that the user chooses between, in the order they are offered.
+export const syncResolutions: Partial<Record<SyncAttentionReason, readonly SyncResolutionChoice[]>> = {
+  held: [{ choice: 'useSynced', label: 'Restore from sync' }, { choice: 'allowDeletions', label: 'Delete everywhere', isAsked: true }],
+  join: [{ choice: 'merge', label: 'Merge' }, { choice: 'useSynced', label: 'Use synced data', isAsked: true }],
+  stale: [{ choice: 'useSynced', label: 'Use the synced data', isAsked: true }],
+  rollback: [{ choice: 'acceptHistory', label: 'I restored it on purpose' }],
+};
+
 // Which CID to keep when this computer's and the synced one differ.
 export type SyncIdentityChoice = 'synced' | 'this';
 

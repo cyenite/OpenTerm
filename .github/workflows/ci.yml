@@ -26,7 +26,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
       - run: npm ci
+      # The phone app's Capacitor packages are its own; typecheck and its tests need them.
+      - run: npm ci --prefix mobile
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

@@ -5,6 +5,8 @@ type DrawingsBySymbol = Readonly<Record<string, readonly SerializedDrawing[]>>;
 
 interface DrawingsState {
   readonly bySymbol: DrawingsBySymbol;
+  // Counts the times sync replaced the drawings, so a chart knows to show them again.
+  readonly revision: number;
 }
 
 const KEY = 'openterm-charts.drawings';
@@ -20,7 +22,7 @@ function load(): DrawingsBySymbol {
 }
 
 // Each market keeps its own drawings, on this phone.
-export const drawings = new Store<DrawingsState>({ bySymbol: load() });
+export const drawings = new Store<DrawingsState>({ bySymbol: load(), revision: 0 });
 
 drawings.subscribe(() => localStorage.setItem(KEY, JSON.stringify(drawings.get().bySymbol)));
 
@@ -28,6 +30,10 @@ export function saveDrawings(symbol: string, list: readonly SerializedDrawing[])
   const { [symbol]: previous, ...others } = drawings.get().bySymbol;
   if (!previous?.length && !list.length) return;
   drawings.set({ bySymbol: list.length ? { ...others, [symbol]: list } : others });
+}
+
+export function replaceDrawings(bySymbol: DrawingsBySymbol): void {
+  drawings.set((state) => ({ bySymbol, revision: state.revision + 1 }));
 }
 
 const FAVORITES_KEY = 'openterm-charts.draw-favorites';

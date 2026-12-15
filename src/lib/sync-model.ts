@@ -5,6 +5,7 @@ import { drawingSyncs, isLayoutKey, layoutOf, layoutSyncs, restoreSizes, type La
 import { migrateDrawing, type Drawing } from './chart-model';
 import { makeTab, workspaceColors, type ChartTab } from './chart-tabs';
 import { presetName, restoreChart, restoreProfiles, restoreTemplates, type ChartProfile, type ChartTemplate } from './presets';
+import { restoreWatchlists, type WatchlistsState } from './watchlist-model';
 import { replayModes, replaySpeeds } from './replay-model';
 import { restoreLook } from './look';
 import type { ChartConfig, WorkspaceState } from './workspace';
@@ -69,6 +70,21 @@ export function restoreDrawingMap(value: Json): Drawing[] {
 }
 
 export const drawingMap = (drawings: readonly Drawing[]) => orderedMap(drawings);
+
+export function checkSymbolDrawings(value: Json, id: string): void {
+  if (!id) fail('Symbol drawings need an instrument.');
+  restoreDrawingMap(value);
+}
+
+// One market's watchlists, in their order; throws when any list or row does not read.
+export function watchlistsFromMap(market: string, value: Json, activeId: string): WatchlistsState {
+  if (!markets.some((candidate) => candidate.key === market)) fail(`Unknown market ${market}.`);
+  if (!isObject(value) || (value[ORDER] !== undefined && !Array.isArray(value[ORDER]))) fail('Watchlists must be a map.');
+  const lists = orderedItems(value).map(([id, list]) => ({ ...(isObject(list) ? list : {}), id }));
+  const restored = restoreWatchlists({ activeId, lists });
+  const isWhole = restored?.lists.length === lists.length && restored.lists.every((list, index) => list.entries.length === (lists[index] as { entries?: unknown[] }).entries?.length);
+  return isWhole ? restored! : fail('A watchlist is not readable.');
+}
 
 // Charts: everything but the id and drawings, which sync apart. Optional fields are written as
 // null, because a field missing from a record means "unchanged", not "removed".
@@ -176,6 +192,14 @@ export function workspacePreferences(state: WorkspaceState): Json {
 export function checkWorkspacePreferences(value: Json): void {
   if (!isObject(value)) fail('Preferences must be an object.');
   for (const [key, field] of Object.entries(value)) if (workspacePreferenceChecks[key] && !workspacePreferenceChecks[key](field)) fail(`The ${key} preference is invalid.`);
+}
+
+const riskTicketIds = markets.map(({ key }) => `riskTicket:${key}`);
+
+export function checkPreferences(value: Json, id: string): void {
+  if (!isObject(value)) fail('Preferences must be an object.');
+  if (id === 'workspace') checkWorkspacePreferences(value);
+  else if (id !== 'tradeAssistant' && id !== 'risk' && !riskTicketIds.includes(id)) fail(`Unknown preferences ${id}.`);
 }
 
 function applyWorkspacePreferences(state: WorkspaceState, value: JsonObject): Partial<WorkspaceState> {

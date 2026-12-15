@@ -43,6 +43,7 @@ const selectChart = (state: Prefs) => state;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
 const selectEvents = (state: { events: readonly NewsEvent[] }) => state.events;
 const selectPrices = (state: { alerts: { prices: readonly PriceAlert[] } }) => state.alerts.prices;
+const selectRevision = (state: { revision: number }) => state.revision;
 
 // The home screen: the chart edge to edge between a flat top bar and the controls under it.
 export function ChartScreen({ theme, onMarkets }: ChartScreenProps) {
@@ -65,12 +66,13 @@ export function ChartScreen({ theme, onMarkets }: ChartScreenProps) {
   const next = nextEventFor(events, symbol, now);
   const prices = useStore(alertsState, selectPrices);
   const activeAlerts = prices.filter((alert) => alert.triggeredAt === null && alert.isEnabled);
+  const drawingsRevision = useStore(drawings, selectRevision);
 
   useEffect(() => {
     if (!chart) return;
     chart.setDrawings(drawings.get().bySymbol[symbol] ?? []);
     return chart.onDrawingsChange(() => saveDrawings(symbol, chart.drawings()));
-  }, [chart, symbol]);
+  }, [chart, symbol, drawingsRevision]);
 
   const lineKey = activeAlerts.filter((alert) => alert.symbol === symbol).map((alert) => `${alert.id}:${alert.price}`).join(' ');
 

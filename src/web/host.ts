@@ -1,10 +1,16 @@
+import './node/buffer';
+import { HyperliquidFeed } from '../../electron/hyperliquid-feed';
+import { HyperliquidInfo } from '../../electron/hyperliquid-rest';
+import { HYPERLIQUID_STREAM, HyperliquidStream } from '../../electron/hyperliquid-stream';
+import { feedOf, type FeedSymbol } from '../../shared/feeds';
 import { OpenTermFeed } from '../../shared/openterm-feed';
 import type { AgentApi } from '../../shared/agent';
 import type { AutomationApi } from '../../shared/automation';
 import type { JournalingApi } from '../../shared/journaling';
-import type { SyncApi } from '../../shared/sync';
 import type { UpdateApi } from '../../shared/updates';
 import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, TerminalMethods } from '../../shared/protocol';
+import { openBrowserSocket } from './socket';
+import { WebSync } from './sync';
 
 export class DesktopOnlyError extends Error {
   constructor(what: string) { super(`${what} is in the OpenTerm desktop app.`); }
@@ -30,15 +36,38 @@ const feed = new OpenTermFeed({ url: env.VITE_OPENTERM_FEED_URL || undefined, fi
 feed.on('event', (event, data) => publish(event, data));
 feed.on('journal', (message) => console.info(`OpenTerm Feed: ${message}`));
 
-// The web version is analysis only: charts come from the OpenTerm Feed, and there are no trading
-// accounts. Anything else the interface asks for belongs to the desktop app.
+// fetch is passed bound: browsers refuse it called as another object's method.
+const hyperliquid = new HyperliquidFeed(
+  new HyperliquidInfo(undefined, (url, init) => fetch(url, init)),
+  new HyperliquidStream(HYPERLIQUID_STREAM, openBrowserSocket),
+);
+hyperliquid.on('event', (event: TerminalEvent, data: TerminalEvents[TerminalEvent]) => publish(event, data));
+hyperliquid.on('journal', (message: string) => console.info(`Hyperliquid: ${message}`));
+
+const feedFor = (symbol: string) => feedOf(symbol) === 'hyperliquid' ? hyperliquid : feed;
+
+// One feed failing leaves the other's markets listed, as on the desktop.
+async function feedSymbols(): Promise<FeedSymbol[]> {
+  const results = await Promise.allSettled([hyperliquid.symbols(), feed.symbols()]);
+  const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason as Error] : []);
+  if (failures.length === results.length) throw failures[0];
+  for (const failure of failures) console.info(`Data feeds: ${failure.message}`);
+  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+}
+
+// The web version is analysis only: charts come from the OpenTerm Feed and Hyperliquid, and there
+// are no trading accounts. Anything else the interface asks for belongs to the desktop app.
 async function request<M extends TerminalMethod>(method: M, params: TerminalMethods[M][0]): Promise<TerminalMethods[M][1]> {
   const answer = async (): Promise<unknown> => {
-    if (method === 'feeds.symbols') return feed.symbols();
-    if (method === 'feeds.bars') return feed.bars(params as TerminalMethods['feeds.bars'][0]);
-    if (method === 'feeds.subscribe') return feed.subscribe(params as TerminalMethods['feeds.subscribe'][0]);
-    if (method === 'feeds.unsubscribe') return feed.unsubscribe(params as TerminalMethods['feeds.unsubscribe'][0]);
-    if (method === 'feeds.watchQuotes') return feed.watchQuotes(params as TerminalMethods['feeds.watchQuotes'][0]);
+    if (method === 'feeds.symbols') return feedSymbols();
+    if (method === 'feeds.bars') return feedFor((params as TerminalMethods['feeds.bars'][0]).symbol).bars(params as TerminalMethods['feeds.bars'][0]);
+    if (method === 'feeds.subscribe') return feedFor((params as TerminalMethods['feeds.subscribe'][0]).symbol).subscribe(params as TerminalMethods['feeds.subscribe'][0]);
+    if (method === 'feeds.unsubscribe') return feedFor((params as TerminalMethods['feeds.unsubscribe'][0]).symbol).unsubscribe(params as TerminalMethods['feeds.unsubscribe'][0]);
+    if (method === 'feeds.watchQuotes') {
+      const watch = params as TerminalMethods['feeds.watchQuotes'][0];
+      await Promise.all([hyperliquid.watchQuotes(watch), feed.watchQuotes(watch)]);
+      return true;
+    }
     if (method === 'accounts.list') return [];
     if (method === 'accounts.signIn') return null;
     throw new DesktopOnlyError(`"${method}"`);
@@ -66,5 +95,5 @@ window.terminal = terminal;
 window.automation = unavailable('Automation') as AutomationApi;
 window.journaling = unavailable('Journaling') as JournalingApi;
 window.updates = unavailable('Updates') as UpdateApi;
-window.sync = { ...unavailable('Sync'), serve: () => undefined, changed: () => undefined } as SyncApi;
+window.sync = new WebSync({ accountUrl: env.VITE_OPENTERM_ACCOUNT_URL || undefined, appVersion: env.VITE_OPENTERM_VERSION });
 window.agent = { ...unavailable('The AI agent'), serve: () => undefined } as AgentApi;

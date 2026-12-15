@@ -202,10 +202,10 @@ const css = `
 .mc-tree-row:hover { background: var(--mc-hover); }
 .mc-tree-row.is-selected { background: var(--mc-card-hi); }
 .mc-tree-row .mc-item-icon { width: 24px; height: 24px; flex: none; color: var(--mc-icon); }
-.mc-tree-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-tree-name { flex: 1; min-width: 0; min-height: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; padding: 0; background: transparent; box-shadow: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .mc-tree-row.is-hidden .mc-tree-name { opacity: 0.45; }
 .mc-tree-actions { display: flex; gap: 1px; opacity: 0; }
-.mc-tree-row:hover .mc-tree-actions, .mc-tree-actions .is-on { opacity: 1; }
+.mc-tree-row:hover .mc-tree-actions, .mc-tree-row:focus-within .mc-tree-actions, .mc-tree-actions .is-on { opacity: 1; }
 .mc-tree-actions button, .mc-tree-head button { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--mc-icon); cursor: pointer; box-shadow: none; min-height: 0; }
 .mc-tree-actions button:hover, .mc-tree-head button:hover { background: var(--mc-hover); color: var(--mc-text); }
 .mc-tree-empty { padding: 12px 14px; color: var(--mc-muted); font-size: 12px; }

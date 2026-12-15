@@ -1,10 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { passphraseProblem, syncKindInfo, syncProgressLabel, syncStatuses, type SyncAttention, type SyncMethod, type SyncMethods, type SyncResolution, type SyncView } from '../../../shared/sync';
+import { passphraseProblem, syncKindInfo, syncProgressLabel, syncResolutions, syncStatuses, type SyncAttention, type SyncMethod, type SyncMethods, type SyncResolutionChoice, type SyncView } from '../../../shared/sync';
 import { confirmAction } from '../../lib/confirm';
 import { showNotice } from '../../lib/notice';
+import { isWeb } from '../../lib/platform';
 import { useStore } from '../../lib/store';
 import { requestSync, syncStore } from '../../lib/sync';
 import { SwitchRow } from '../ui/SwitchRow';
+
+// The web build syncs one browser, which "this computer" would misname.
+const here = isWeb ? 'this browser' : 'this computer';
+const Here = isWeb ? 'This browser' : 'This computer';
 
 function useAction() {
   const [error, setError] = useState<string | null>(null);
@@ -157,14 +162,15 @@ function StartStep({ view }: SyncStepProps) {
   const { error, isBusy, run } = useAction();
   return (
     <>
+      {isWeb && !view.canUseAccount && <p className="card st-pad st-sub" role="note">This copy of OpenTerm Charts was built without an account server, so it cannot sync. Sync from the OpenTerm desktop app.</p>}
       {view.canUseAccount && !view.userCode && (
         <div className="card st-pad">
           <div className="st-ttl">Sync with an OpenTerm account</div>
-          <p className="st-sub">Sign in on each computer and your layouts, drawings, watchlists and settings follow you. A Tradescribe account works here too. Saved broker passwords and the CID never go to the OpenTerm server.</p>
+          <p className="st-sub">{isWeb ? 'Sign in here and in the OpenTerm desktop app' : 'Sign in on each computer'} and your layouts, drawings, watchlists and settings follow you. A Tradescribe account works here too. Saved broker passwords and the CID never go to the OpenTerm server.</p>
           <AccountSignIn view={view} />
         </div>
       )}
-      <div className="card st-pad">
+      {!isWeb && <div className="card st-pad">
         <div className="st-ttl">{view.canUseAccount ? 'Or sync with GitHub' : 'Sync with GitHub'}</div>
         <ol className="st-steps">
           <li>Create an empty <b>private</b> repository for sync. <button type="button" className="st-link plain tap" onClick={() => void requestSync('sync.open', { page: 'newRepository' })}>Create one on GitHub</button></li>
@@ -174,8 +180,8 @@ function StartStep({ view }: SyncStepProps) {
         {view.userCode ? <DeviceCode view={view} /> : <div className="st-row"><button type="button" className="st-go tap" aria-disabled={isBusy} onClick={() => void run('sync.connect', {})}>Connect GitHub</button></div>}
         {!view.userCode && <p className="st-hint">To end OpenTerm's access to GitHub after you stop syncing, <button type="button" className="st-link plain tap" onClick={() => void requestSync('sync.open', { page: 'authorizations' })}>revoke it on GitHub</button>.</p>}
         <ErrorLine error={error ?? (view.isAccountSigningIn ? null : view.error)} />
-      </div>
-      {!view.userCode && (
+      </div>}
+      {!view.userCode && !isWeb && (
         <div className="card st-pad">
           <div className="st-ttl">Or use a sync file</div>
           <p className="st-sub">No GitHub account? Keep the encrypted sync data in one file instead, on a USB drive, a network share or a folder your cloud storage syncs. Open the same file on each computer.</p>
@@ -354,23 +360,10 @@ function RecoveryStep({ view }: SyncStepProps) {
   );
 }
 
-interface Resolution {
-  readonly choice: SyncResolution;
-  readonly label: string;
-  readonly isAsked?: boolean;
-}
-
-const resolutions: Partial<Record<SyncAttention['reason'], readonly Resolution[]>> = {
-  held: [{ choice: 'useSynced', label: 'Restore from sync' }, { choice: 'allowDeletions', label: 'Delete everywhere', isAsked: true }],
-  join: [{ choice: 'merge', label: 'Merge' }, { choice: 'useSynced', label: 'Use synced data', isAsked: true }],
-  stale: [{ choice: 'useSynced', label: 'Use the synced data', isAsked: true }],
-  rollback: [{ choice: 'acceptHistory', label: 'I restored it on purpose' }],
-};
-
-const changeLine = (change: SyncAttention['changes'][number]) => `${syncKindInfo(change.kind).label}: ${change.removed} of ${change.total} removed ${change.side === 'local' ? 'on this computer' : 'on another computer'}`;
+const changeLine = (change: SyncAttention['changes'][number]) => `${syncKindInfo(change.kind).label}: ${change.removed} of ${change.total} removed ${change.side === 'local' ? `on ${here}` : 'on another computer'}`;
 
 // Removing data everywhere or replacing this computer's asks first: neither can be undone from sync.
-function askResolution(attention: SyncAttention, resolution: Resolution): Promise<boolean> {
+function askResolution(attention: SyncAttention, resolution: SyncResolutionChoice): Promise<boolean> {
   if (!resolution.isAsked) return Promise.resolve(true);
   if (resolution.choice === 'allowDeletions') {
     return confirmAction({
@@ -382,10 +375,10 @@ function askResolution(attention: SyncAttention, resolution: Resolution): Promis
     });
   }
   return confirmAction({
-    title: 'Replace this computer\'s layouts and lists?',
+    title: `Replace ${here}'s layouts and lists?`,
     body: attention.reason === 'join'
-      ? 'This computer\'s layouts, drawings and lists are replaced with the synced ones. Saved accounts and their passwords always merge.'
-      : 'This computer\'s synced data is replaced with the copy in sync. What only this computer had is not kept.',
+      ? `${Here}'s layouts, drawings and lists are replaced with the synced ones. Saved accounts and their passwords always merge.`
+      : `${Here}'s synced data is replaced with the copy in sync. What only ${here} had is not kept.`,
     keepLabel: 'Decide later',
     goLabel: resolution.label,
     isDanger: true,
@@ -398,8 +391,8 @@ interface AttentionCalloutProps {
 
 function AttentionCallout({ attention }: AttentionCalloutProps) {
   const { error, isBusy, run } = useAction();
-  const choices = resolutions[attention.reason] ?? [];
-  const resolve = async (resolution: Resolution) => {
+  const choices = syncResolutions[attention.reason] ?? [];
+  const resolve = async (resolution: SyncResolutionChoice) => {
     if (isBusy || !await askResolution(attention, resolution)) return;
     void run('sync.resolve', { choice: resolution.choice });
   };
@@ -466,12 +459,12 @@ function OnCard({ view }: SyncStepProps) {
   const isSyncing = view.status === 'syncing' || view.status === 'waiting';
   const disconnect = async () => {
     const isConfirmed = await confirmAction({
-      title: 'Stop syncing this computer?',
+      title: `Stop syncing ${here}?`,
       body: isAccount
-        ? 'This computer signs out of your OpenTerm account and stops syncing. Your data here and in your account stays.'
+        ? `${Here} signs out of your OpenTerm account and stops syncing. Your data here and in your account stays.`
         : `This computer forgets the sync key and stops syncing. Your data here and in the ${isFile ? 'sync file' : 'repository'} stays.${isFile ? '' : ' To also end OpenTerm\'s access to GitHub, revoke it on GitHub afterwards.'}`,
       keepLabel: 'Keep syncing',
-      goLabel: 'Stop syncing this computer',
+      goLabel: `Stop syncing ${here}`,
       isDanger: true,
     });
     if (!isConfirmed) return;
@@ -581,7 +574,7 @@ function factsOf(view: SyncView): [string, string][] {
   if (view.phase === 'on' && view.backend === 'account') {
     return [
       ['Synced data', `Your OpenTerm account, ${view.repository}`],
-      ['Encryption', 'On this computer, before anything leaves it'],
+      ['Encryption', `${isWeb ? 'In' : 'On'} ${here}, before anything leaves it`],
       ['Sync key', 'Kept with your OpenTerm account, so signing in is enough on a new computer'],
       ['Passwords, CID', 'Stay on each computer. Never sent to the OpenTerm server'],
     ];
@@ -597,9 +590,9 @@ function factsOf(view: SyncView): [string, string][] {
   }
   if (view.canUseAccount) {
     return [
-      ['Encryption', 'On this computer, before anything leaves it'],
+      ['Encryption', `${isWeb ? 'In' : 'On'} ${here}, before anything leaves it`],
       ['OpenTerm account', 'The account keeps the sync key: sign in and your data is there. Passwords and the CID never go to it'],
-      ['GitHub or a file', 'Only your computers hold the key. A recovery code unlocks a new one'],
+      ...(isWeb ? [] : [['GitHub or a file', 'Only your computers hold the key. A recovery code unlocks a new one'] as [string, string]]),
     ];
   }
   return [
@@ -639,8 +632,10 @@ export function SyncSection() {
   const view = useStore(syncStore, (state) => state.view);
   return (
     <>
-      <h2 className="settings-title">Sync across computers</h2>
-      <p className="settings-lead">Keep your layouts, drawings and settings the same on every computer. Sign in to an OpenTerm account, or keep the data in your own GitHub repository or a sync file. Everything is encrypted on this computer before it leaves.</p>
+      <h2 className="settings-title">{isWeb ? 'Sync with your computers' : 'Sync across computers'}</h2>
+      <p className="settings-lead">{isWeb
+        ? 'Keep your layouts, drawings and settings the same here and in the OpenTerm desktop app. Sign in to your OpenTerm account. Everything is encrypted in this browser before it leaves.'
+        : 'Keep your layouts, drawings and settings the same on every computer. Sign in to an OpenTerm account, or keep the data in your own GitHub repository or a sync file. Everything is encrypted on this computer before it leaves.'}</p>
       {view ? (
         <div className="settings-columns">
           <div className="settings-column"><SyncStep view={view} /></div>

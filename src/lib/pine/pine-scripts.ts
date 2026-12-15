@@ -164,8 +164,6 @@ export async function putSyncedPineScript(script: PineScript, source: string | u
   pineScripts.set((state) => ({ scripts: [...state.scripts.filter((candidate) => candidate.id !== script.id), script].sort(byRank) }));
 }
 
-export const restorePineScript = (value: unknown): PineScript | null => restorePineScripts([value])[0] ?? null;
-
 // Scripts registered but not yet in the list.
 const pending = new Map<string, PineScript>();
 
