@@ -170,6 +170,7 @@ export type Dialog =
   | { kind: 'specification'; symbol: string }
   | { kind: 'objects'; chartId: string }
   | { kind: 'alerts' }
+  | { kind: 'calendar' }
   | { kind: 'profile' }
   | { kind: 'template'; chartId: string }
   | { kind: 'indicators'; section?: IndicatorSection }
