@@ -23,6 +23,7 @@
   <a href="https://cyenite.github.io/OpenTerm/">Website</a> ·
   <a href="#a-quick-tour">Tour</a> ·
   <a href="#supported-brokers">Brokers</a> ·
+  <a href="#in-a-browser-and-on-your-phone">Web and phone</a> ·
   <a href="#everything-in-the-box">Features</a> ·
   <a href="#get-it-running">Install</a> ·
   <a href="https://cyenite.github.io/OpenTerm/docs/">Docs</a> ·
@@ -396,6 +397,35 @@ ExnessKE, FXTM, Octa and FXPesa). The full server list, and the brokers we could
 
 <sub>Broker and exchange names and logos are trademarks of their owners, shown only to say which
 services OpenTerm can connect to. OpenTerm is not affiliated with or endorsed by any of them.</sub>
+
+---
+
+## In a browser and on your phone
+
+**OpenTerm Charts** is the chart side of OpenTerm without the trading: the same chart engine, drawing
+tools and themes, on live market data with no account needed. It runs in any modern browser at
+**[charts.tradescribe.io](https://charts.tradescribe.io)**, where you can install it as an app from the
+address bar. A phone app for Android and iOS is in testing and not in the stores yet. Both are
+analysis only: nothing in them places an order.
+
+| | Desktop app | OpenTerm Charts on the web | OpenTerm Charts for phones (in testing) |
+|---|---|---|---|
+| Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed |
+| Charts | 86 studies, 82 drawing tools, layouts of up to 16 synced charts | The same studies, drawing tools and layouts | Built-in studies and drawing tools made for touch; one, two or four charts |
+| Pine Script indicators | Paste the code, or search and import TradingView community scripts | Paste the code | Search and add TradingView community scripts |
+| Bar replay | Yes | Yes | Yes |
+| Price alerts | In the app | In the open tab, while it stays open | Kept on the server and sent as a push notification (Android now, iOS to follow) |
+| Economic calendar | Marked on the chart by the AI agent | No | Yes, with an optional reminder before events |
+| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | No |
+| TradingView drawing sync | Yes | No | No |
+| Trading, risk-sized orders and Backtest mode | Yes | No | No |
+| Trade Copier, Signal API, prop firm guards, automation and journaling | Yes | No | No |
+| AI agent | Yes | No | No |
+
+To carry your work between the web and the desktop, sign in to the same OpenTerm account in
+**Settings → Sync** on both. Layouts, drawings, watchlists and settings then follow you, encrypted in
+the browser before they leave it; saved broker passwords never reach the browser. One tab syncs at a
+time.
 
 ---
 

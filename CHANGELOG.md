@@ -8,6 +8,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-14
+
+### Added
+
+- **Import more than a thousand Popular scripts.** TradingView's Popular list stops at 1,000
+  scripts. The Popular import now carries on through the Popular lists of 14 script categories, then
+  the newest scripts, without repeats, and the Indicators dialog offers 2,500, 5,000, 10,000 and
+  "All listed". A cancelled import resumes cheaply: a script already imported at the same version
+  costs no request.
+
+### Fixed
+
+- **More TradingView scripts import.** Some scripts failed on bugs in PineTS, the Pine engine
+  OpenTerm runs: `request.security` called inside a function, a script that names something
+  `context`, and a comment after a bare `switch`. OpenTerm now works around them; of 29 scripts that
+  failed before, 12 import now.
+- **One focus ring on the Indicators search.** The search field drew two outlines when focused; it
+  now draws one.
+- **The app no longer lags while sync is on.** With many Pine scripts imported (a thousand from
+  the Popular list), sync kept re-reading a state file of tens of megabytes, about once a second
+  while a copier or signal account was connected in the background and on every edit. Moving the
+  pointer, clicking and dragging stalled, most noticeably on Linux. Sync now keeps its state in
+  memory, and scripts imported from TradingView sync without their code: another computer fetches
+  a script's code from TradingView the first time it runs it. Scripts you pasted in still sync in
+  full.
+
 ## [2.2.0] - 2026-12-07
 
 ### Added
@@ -901,7 +927,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/cyenite/OpenTerm/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/cyenite/OpenTerm/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/cyenite/OpenTerm/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/cyenite/OpenTerm/compare/v2.0.0...v2.1.0

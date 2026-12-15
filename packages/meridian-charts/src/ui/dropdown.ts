@@ -22,7 +22,6 @@ export function dropdown(parent: HTMLElement, host: HTMLElement, options: readon
   let close: (() => void) | null = null;
   const button = element('button', 'mc-dropdown', parent);
   button.type = 'button';
-  button.setAttribute('aria-label', label);
   button.setAttribute('aria-haspopup', 'listbox');
   const face = element('span', 'mc-dropdown-face', button);
   element('span', 'mc-dropdown-chevron', button).innerHTML = iconSvg('chevron-down', 18);
@@ -30,7 +29,10 @@ export function dropdown(parent: HTMLElement, host: HTMLElement, options: readon
     const option = options.find((candidate) => candidate.value === current);
     face.replaceChildren();
     option?.sample?.(face);
-    if (!option?.sample || option.label) element('span', 'mc-dropdown-label', face).textContent = option?.label ?? current;
+    const shown = !option?.sample || option.label ? option?.label ?? current : '';
+    if (shown) element('span', 'mc-dropdown-label', face).textContent = shown;
+    // The visible choice goes into the name too, so a voice user can say what they see (WCAG 2.5.3).
+    button.setAttribute('aria-label', shown ? `${label}: ${shown}` : label);
   };
   render();
   button.onclick = () => {

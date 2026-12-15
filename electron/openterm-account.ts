@@ -138,14 +138,22 @@ export class OpenTermAccount {
       // A path no other page can guess, so a site cannot sign this computer in to an account of its own.
       const back = `http://127.0.0.1:${port}/${randomBytes(16).toString('hex')}`;
       const token = waitForToken(server, new URL(back).pathname, signal);
-      const query = new URLSearchParams({ project: this.projectId, success: `${back}/done`, failure: `${back}/failed` });
-      await openExternal(`${this.deps.endpoint.url}/account/tokens/oauth2/google?${query}`);
+      await openExternal(this.googleSignInUrl(`${back}/done`, `${back}/failed`));
       const { userId, secret } = await token;
-      await this.startSession('/account/sessions/token', { userId, secret });
-      return this.user();
+      return await this.signInWithToken(userId, secret);
     } finally {
       server.close();
     }
+  }
+
+  // Google's sign-in page, which sends the browser back to `success` with a one-time token.
+  googleSignInUrl(success: string, failure: string): string {
+    return `${this.deps.endpoint.url}/account/tokens/oauth2/google?${new URLSearchParams({ project: this.projectId, success, failure })}`;
+  }
+
+  async signInWithToken(userId: string, secret: string): Promise<AccountUser> {
+    await this.startSession('/account/sessions/token', { userId, secret });
+    return this.user();
   }
 
   async signOut(): Promise<void> {

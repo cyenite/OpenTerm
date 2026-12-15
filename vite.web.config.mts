@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, mergeConfig, type Plugin } from 'vite';
@@ -12,15 +12,23 @@ const port = 5198;
 const filesIn = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
   .flatMap((entry) => entry.isDirectory() ? filesIn(join(dir, entry.name)) : [join(dir, entry.name)]);
 
-// The feed is on its own origin, so the page may only reach the origins the build was given.
-function feedOrigins(env: Record<string, string>, isServe: boolean): string {
-  const origins = new Set<string>();
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
+// The sync code in electron/ imports Node modules; the browser gets small stand-ins for them.
+const nodeShims = ['crypto', 'events', 'fs', 'http', 'path', 'zlib']
+  .map((name) => ({ find: `node:${name}`, replacement: fileURLToPath(new URL(`./src/web/node/${name}.ts`, import.meta.url)) }));
+
+// The feed and the account server are on their own origins, so the page may only reach the
+// origins the build was given, and Hyperliquid's public market data.
+function serverOrigins(env: Record<string, string>, isServe: boolean): string {
+  const origins = new Set<string>(['https://api.hyperliquid.xyz', 'wss://api.hyperliquid.xyz']);
   for (const url of [env.VITE_OPENTERM_FEED_URL, env.VITE_OPENTERM_FEED_FILES_URL]) {
     if (!url) continue;
     const { origin, protocol, host } = new URL(url);
     origins.add(origin);
     origins.add(`${protocol === 'https:' ? 'wss' : 'ws'}://${host}`);
   }
+  if (env.VITE_OPENTERM_ACCOUNT_URL) origins.add(new URL(env.VITE_OPENTERM_ACCOUNT_URL).origin);
   if (isServe) origins.add(`ws://localhost:${port}`);
   return [...origins].join(' ');
 }
@@ -79,7 +87,9 @@ export default defineConfig(({ command, mode }) => {
     root,
     publicDir,
     envDir: process.cwd(),
-    plugins: [contentSecurity(feedOrigins(env, command === 'serve')), serviceWorker()],
+    plugins: [contentSecurity(serverOrigins(env, command === 'serve')), serviceWorker()],
+    resolve: { alias: nodeShims },
+    define: { 'process.pid': '0', 'import.meta.env.VITE_OPENTERM_VERSION': JSON.stringify(version) },
     server: { port },
     build: { outDir: fileURLToPath(new URL('./dist-web', import.meta.url)) },
   });

@@ -378,6 +378,19 @@ export class SyncService {
     await this.finishAccount(user);
   }
 
+  // The browser build signs in with Google by leaving the page, which comes back with a token.
+  googleSignInUrl(success: string, failure: string): string {
+    return this.requireAccount().googleSignInUrl(success, failure);
+  }
+
+  async signInWithGoogleToken(userId: string, secret: string): Promise<SyncView> {
+    this.error = null;
+    try { await this.useAccount(() => this.requireAccount().signInWithToken(userId, secret)); }
+    catch (error) { this.error = (error as Error).message; }
+    this.emit();
+    return this.view();
+  }
+
   private signInWithGoogle(): void {
     this.signIn?.abort();
     const abort = new AbortController();
@@ -407,8 +420,7 @@ export class SyncService {
     }
     const rootKey = await accountRootKey(account, user.id);
     const target: SyncTarget = { kind: 'account', email: user.email, userId: user.id, groupId: accountGroupId(user.id) };
-    const deviceKeys = current.deviceKeys ?? newDeviceKeyPair();
-    await this.credentials.update({ target, rootKey, deviceKeys, login: user.email, epoch: 1, isRecoveryConfirmed: true, isSecretsSynced: false, isIdentitySynced: false });
+    await this.credentials.update({ target, rootKey, login: user.email, epoch: 1, isRecoveryConfirmed: true, isSecretsSynced: false, isIdentitySynced: false });
     [this.phase, this.choice] = ['on', null];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, 1)) {
