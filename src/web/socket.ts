@@ -6,28 +6,26 @@ const HANDSHAKE_TIMEOUT = 10_000;
 // The browser's WebSocket in the shape the desktop's streams expect from the ws package,
 // including its handshake timeout.
 class BrowserSocket extends EventEmitter implements StreamSocket {
+  private isClosed = false;
   private readonly socket: WebSocket;
 
   constructor(url: string) {
     super();
     const socket = new WebSocket(url);
-    const handshake = setTimeout(() => {
-      this.emit('error', new Error('Opening handshake has timed out'));
-      socket.close();
-    }, HANDSHAKE_TIMEOUT);
+    const handshake = setTimeout(() => this.fail(new Error('Opening handshake has timed out')), HANDSHAKE_TIMEOUT);
     socket.addEventListener('open', () => {
       clearTimeout(handshake);
       this.emit('open');
     });
     socket.addEventListener('message', (event) => this.emit('message', event.data));
-    // The browser gives an error no detail, and always follows it with 'close'.
+    // The error event carries no detail.
     socket.addEventListener('error', () => {
       clearTimeout(handshake);
-      if (this.listenerCount('error')) this.emit('error', new Error(`The connection to ${new URL(url).host} failed`));
+      this.fail(new Error(`The connection to ${new URL(url).host} failed`));
     });
     socket.addEventListener('close', () => {
       clearTimeout(handshake);
-      this.emit('close');
+      this.closed();
     });
     this.socket = socket;
   }
@@ -38,6 +36,21 @@ class BrowserSocket extends EventEmitter implements StreamSocket {
 
   close(): void {
     this.socket.close();
+  }
+
+  // Not every WebSocket follows an error with 'close' (Node's on the Linux and Windows CI runners
+  // did not), so the close is reported here, once.
+  private fail(error: Error): void {
+    if (this.isClosed) return;
+    if (this.listenerCount('error')) this.emit('error', error);
+    this.socket.close();
+    this.closed();
+  }
+
+  private closed(): void {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.emit('close');
   }
 }
 
