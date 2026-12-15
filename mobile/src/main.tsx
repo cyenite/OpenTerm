@@ -1,7 +1,9 @@
 import '@fontsource-variable/inter';
 import { createRoot } from 'react-dom/client';
 import './app.css';
+import { startAlerts } from './alerts';
 import { startBackKey } from './back';
+import { startCalendar } from './calendar';
 import { App } from './components/App';
 import { feed } from './feed';
 import { isNativeApp } from './native';
@@ -9,6 +11,8 @@ import { startTheming } from './theme';
 
 startTheming();
 startBackKey();
+startCalendar();
+void startAlerts();
 void feed.load();
 createRoot(document.getElementById('root')!).render(<App />);
 

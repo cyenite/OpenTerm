@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __FEED_URL__: JSON.stringify(env.OPENTERM_FEED_URL ?? ''),
       __FEED_FILES_URL__: JSON.stringify(env.OPENTERM_FEED_FILES_URL ?? ''),
+      __HAS_PUSH__: JSON.stringify(env.OPENTERM_PUSH === '1'),
     },
     resolve: {
       alias: [

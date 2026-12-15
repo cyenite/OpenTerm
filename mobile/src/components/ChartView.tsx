@@ -2,25 +2,30 @@ import { MeridianChart, type MeridianTheme, type PriceStyle } from '@meridian/ch
 import { useEffect, useRef } from 'react';
 import type { Timeframe } from '../../../shared/protocol';
 import { toChartTimeframe } from '../../../src/lib/mt5-timeframes';
+import type { ChartLook } from '../chart-options';
 import { feed } from '../feed';
 import { prefs } from '../prefs';
 
 interface ChartViewProps {
   readonly theme: MeridianTheme;
+  readonly look: ChartLook;
   readonly symbol: string;
   readonly timeframe: Timeframe;
   readonly priceStyle: PriceStyle;
-  readonly onChart: (chart: MeridianChart | null) => void;
+  readonly isPrimary?: boolean;
+  readonly onChart?: (chart: MeridianChart | null) => void;
 }
 
 const HISTORY_BARS = 1000;
+
+const settingsOf = ({ isGridShown, scaleMode, ...rest }: ChartLook) => ({ ...rest, scaleMode, isVerticalGridShown: isGridShown, isHorizontalGridShown: isGridShown });
 
 const titleOf = (symbol: string, timeframe: Timeframe) => `${symbol} · ${timeframe}`;
 
 // The chart engine in a box that fills the space it is given. The top bar shows the market and
 // the bar under the crosshair, so the chart's own legend keeps only the indicators. It is made once; later changes of
 // market, theme and style are applied to it. Indicators added or removed are saved as they change.
-export function ChartView({ theme, symbol, timeframe, priceStyle, onChart }: ChartViewProps) {
+export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimary = true, onChart }: ChartViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<MeridianChart | null>(null);
   const market = useRef(titleOf(symbol, timeframe));
@@ -37,15 +42,15 @@ export function ChartView({ theme, symbol, timeframe, priceStyle, onChart }: Cha
       historyBars: HISTORY_BARS,
       isVolumeShown: false,
       isDrawingToolbarShown: false,
-      settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false },
+      settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false, ...settingsOf(look) },
     });
-    for (const saved of prefs.get().indicators) created.addIndicator(saved.type, saved.inputs);
-    const stop = created.onIndicatorsChange(() => prefs.set({ indicators: created.indicators().map(({ type, inputs }) => ({ type, inputs })) }));
+    if (isPrimary) for (const saved of prefs.get().indicators) created.addIndicator(saved.type, saved.inputs);
+    const stop = isPrimary ? created.onIndicatorsChange(() => prefs.set({ indicators: created.indicators().map(({ type, inputs }) => ({ type, inputs })) })) : () => undefined;
     chart.current = created;
-    onChart(created);
+    onChart?.(created);
     return () => {
       stop();
-      onChart(null);
+      onChart?.(null);
       chart.current = null;
       created.destroy();
     };
@@ -62,6 +67,8 @@ export function ChartView({ theme, symbol, timeframe, priceStyle, onChart }: Cha
   useEffect(() => chart.current?.setTheme(theme), [theme]);
 
   useEffect(() => chart.current?.setPriceStyle(priceStyle), [priceStyle]);
+
+  useEffect(() => chart.current?.setSettings(settingsOf(look)), [look]);
 
   return <div className="chart-box" ref={box} />;
 }

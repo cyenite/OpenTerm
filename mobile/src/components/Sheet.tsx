@@ -5,13 +5,14 @@ import { Icon } from './Icon';
 interface SheetProps {
   readonly title: string;
   readonly isTall?: boolean;
+  readonly action?: ReactNode;
   readonly children: ReactNode;
   readonly onClose: () => void;
 }
 
 // A panel that rises from the bottom over a dimmed screen; a tap outside, Escape or Android's
 // back key closes it.
-export function Sheet({ title, isTall = false, children, onClose }: SheetProps) {
+export function Sheet({ title, isTall = false, action, children, onClose }: SheetProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -28,6 +29,7 @@ export function Sheet({ title, isTall = false, children, onClose }: SheetProps) 
         <div className="sheet-grab" />
         <header className="sheet-head">
           <h2>{title}</h2>
+          {action}
           <button className="icon-button tap" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </header>
         <div className="sheet-body">{children}</div>

@@ -1,6 +1,7 @@
 import type { MeridianTheme } from '@meridian/charts';
 import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
+import { alertSymbols, alertsState } from '../alerts';
 import { feed } from '../feed';
 import { prefs, type Prefs } from '../prefs';
 import { themeStore } from '../theme';
@@ -19,9 +20,10 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const { symbol, watchlist, hasSeenWelcome } = useStore(prefs, selectPrefs);
   const theme = useStore(themeStore, selectTheme);
-  const watchKey = [...new Set([...watchlist, symbol])].sort().join(' ');
+  const alerted = useStore(alertsState, (state) => alertSymbols(state.alerts).join(' '));
+  const watchKey = [...new Set([...watchlist, symbol, ...alerted.split(' ')])].filter(Boolean).sort().join(' ');
 
-  // One tick subscription covers the watchlist and the market on the chart.
+  // One tick subscription covers the watchlist, the market on the chart and those with alerts.
   useEffect(() => feed.watch(watchKey.split(' ').filter(Boolean)), [watchKey]);
 
   const openMarkets = useCallback(() => setPanel('markets'), []);
