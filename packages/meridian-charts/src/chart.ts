@@ -1404,6 +1404,14 @@ export class MeridianChart {
     return () => this.listeners.drawings.delete(listener);
   }
 
+  // The anchor being placed or dragged, for a touch magnifier; null when no anchor is in hand.
+  activeAnchor(): DrawingPoint | null {
+    const drag = this.drag;
+    if (drag?.kind === 'anchor') return this.drawingList.find((drawing) => drawing.id === drag.id)?.anchors[drag.index] ?? null;
+    if (this.draft && (drag?.kind === 'place' || drag?.kind === 'freehand')) return this.draft.anchors[this.draft.anchors.length - 1] ?? null;
+    return null;
+  }
+
   drawingTools(): MeridianDrawingTools {
     return { tool: this.tool, cursor: this.cursorMode, magnet: this.magnet, isStayMode: this.isStayMode, isLocked: this.isLocked, isHidden: this.isHidden };
   }

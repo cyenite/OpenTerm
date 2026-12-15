@@ -35,6 +35,7 @@ import { TopBar, type Crosshair } from './TopBar';
 interface ChartScreenProps {
   readonly theme: MeridianTheme;
   readonly onMarkets: () => void;
+  readonly onSettings: () => void;
 }
 
 type ChartSheet = Exclude<DockTool, 'draw'> | 'drawTools' | 'type' | 'frames' | 'info' | null;
@@ -46,7 +47,7 @@ const selectPrices = (state: { alerts: { prices: readonly PriceAlert[] } }) => s
 const selectRevision = (state: { revision: number }) => state.revision;
 
 // The home screen: the chart edge to edge between a flat top bar and the controls under it.
-export function ChartScreen({ theme, onMarkets }: ChartScreenProps) {
+export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) {
   const [sheet, setSheet] = useState<ChartSheet>(null);
   const [shareError, setShareError] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
@@ -179,7 +180,7 @@ export function ChartScreen({ theme, onMarkets }: ChartScreenProps) {
       {sheet === 'drawTools' && chart && <DrawToolsSheet chart={chart} onClose={closeSheet} />}
       {sheet === 'calendar' && <CalendarSheet onClose={closeSheet} />}
       {sheet === 'alerts' && <AlertsSheet symbol={symbol} onClose={closeSheet} />}
-      {sheet === 'more' && <MoreSheet error={shareError} isSharing={isSharing} onInfo={() => setSheet('info')} onShare={() => void share()} onReplay={startReplay} onClose={() => { setShareError(''); closeSheet(); }} />}
+      {sheet === 'more' && <MoreSheet error={shareError} isSharing={isSharing} onInfo={() => setSheet('info')} onShare={() => void share()} onReplay={startReplay} onAccount={() => { closeSheet(); onSettings(); }} onClose={() => { setShareError(''); closeSheet(); }} />}
       {sheet === 'info' && <SymbolInfoSheet symbol={symbol} onClose={closeSheet} />}
     </main>
   );

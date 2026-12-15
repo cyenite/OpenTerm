@@ -1,11 +1,12 @@
 import { MeridianChart, type MeridianTheme, type PriceStyle } from '@meridian/charts';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Timeframe } from '../../../shared/protocol';
 import { toChartTimeframe } from '../../../src/lib/mt5-timeframes';
 import type { ChartLook } from '../chart-options';
 import { communityReady, isCommunityType } from '../community';
 import { feed } from '../feed';
 import { prefs } from '../prefs';
+import { DrawLoupe } from './DrawLoupe';
 
 interface ChartViewProps {
   readonly theme: MeridianTheme;
@@ -29,6 +30,7 @@ const titleOf = (symbol: string, timeframe: Timeframe) => `${symbol} · ${timefr
 export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimary = true, onChart }: ChartViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<MeridianChart | null>(null);
+  const [shown, setShown] = useState<MeridianChart | null>(null);
   const market = useRef(titleOf(symbol, timeframe));
 
   useEffect(() => {
@@ -56,11 +58,13 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
     if (isPrimary && prefs.get().indicators.some((saved) => isCommunityType(saved.type))) void communityReady.then(restore);
     else if (isPrimary) restore();
     chart.current = created;
+    setShown(created);
     onChart?.(created);
     return () => {
       isGone = true;
       stop();
       onChart?.(null);
+      setShown(null);
       chart.current = null;
       created.destroy();
     };
@@ -80,5 +84,5 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
 
   useEffect(() => chart.current?.setSettings(settingsOf(look)), [look]);
 
-  return <div className="chart-box" ref={box} />;
+  return <div className="chart-box" ref={box}>{shown && <DrawLoupe chart={shown} />}</div>;
 }

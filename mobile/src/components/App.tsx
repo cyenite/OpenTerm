@@ -31,11 +31,11 @@ export function App() {
   const closePanel = useCallback(() => setPanel(null), []);
   const openMarket = useCallback((name: string) => prefs.set({ symbol: name }), []);
 
-  if (!hasSeenWelcome) return <WelcomeScreen onStart={() => prefs.set({ hasSeenWelcome: true })} />;
+  if (!hasSeenWelcome) return <WelcomeScreen onStart={() => prefs.set({ hasSeenWelcome: true })} onSignIn={() => { prefs.set({ hasSeenWelcome: true }); setPanel('settings'); }} />;
 
   return (
     <div className="app">
-      <ChartScreen theme={theme} onMarkets={openMarkets} />
+      <ChartScreen theme={theme} onMarkets={openMarkets} onSettings={openSettings} />
       {panel === 'markets' && <MarketsSheet onOpen={openMarket} onSettings={openSettings} onClose={closePanel} />}
       {panel === 'settings' && <SettingsSheet onClose={closePanel} />}
     </div>

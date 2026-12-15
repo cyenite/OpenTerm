@@ -1,4 +1,5 @@
 import type { MeridianChart, MeridianDrawingTools } from '@meridian/charts';
+import { changeDrawingTools } from '../drawing-tools';
 import { ToolIcon } from './ToolIcon';
 
 type Magnet = MeridianDrawingTools['magnet'];
@@ -26,7 +27,7 @@ export function MagnetButton({ chart, magnet, hasLabel = false }: MagnetButtonPr
       label={hasLabel ? current.name : undefined}
       title={`${current.label}. Tap for ${next.label.toLowerCase()}`}
       isOn={magnet !== 'off'}
-      onPress={() => chart.setDrawingTools({ magnet: next.key })}
+      onPress={() => changeDrawingTools(chart, { magnet: next.key })}
     />
   );
 }

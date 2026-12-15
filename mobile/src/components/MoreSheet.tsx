@@ -6,6 +6,7 @@ import { sessionStatuses, STRIP_AFTER_MS, STRIP_BEFORE_MS, type SessionStatus } 
 import { useNow } from '../use-now';
 import { Segmented, SwitchRow } from './Controls';
 import { Icon, type IconName } from './Icon';
+import { AccountRow } from './AccountSection';
 import { Sheet } from './Sheet';
 
 interface MoreSheetProps {
@@ -15,6 +16,7 @@ interface MoreSheetProps {
   readonly onShare: () => void;
   readonly onClose: () => void;
   readonly onReplay: () => void;
+  readonly onAccount: () => void;
 }
 
 const layoutIcons: Record<ChartLayout, IconName> = { single: 'single', split: 'split', quad: 'quad' };
@@ -22,12 +24,13 @@ const hourFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 
 const selectPrefs = (state: Prefs) => state;
 
-export function MoreSheet({ error, isSharing, onInfo, onShare, onClose, onReplay }: MoreSheetProps) {
+export function MoreSheet({ error, isSharing, onInfo, onShare, onClose, onReplay, onAccount }: MoreSheetProps) {
   const { layout, chartLook } = useStore(prefs, selectPrefs);
   const setLook = (patch: Partial<typeof chartLook>) => prefs.set({ chartLook: { ...chartLook, ...patch } });
 
   return (
     <Sheet title="More" isTall onClose={onClose}>
+      <AccountRow onOpen={onAccount} />
       <div className="action-grid">
         <ActionTile icon="replay" label="Bar replay" detail="Trade the past, bar by bar" onClick={onReplay} />
         <ActionTile icon="share" label={isSharing ? 'Preparing...' : 'Share'} detail="The chart as a picture" isDisabled={isSharing} onClick={onShare} />

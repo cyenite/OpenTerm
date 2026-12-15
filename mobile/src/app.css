@@ -83,6 +83,8 @@ li { list-style: none; }
 .top-quote b.flash-up { animation: flash-up 0.7s ease-out; }
 .top-quote b.flash-down { animation: flash-down 0.7s ease-out; }
 .chart-box { flex: 1; min-height: 0; position: relative; isolation: isolate; z-index: 0; }
+.draw-loupe { position: absolute; left: 0; top: 0; z-index: 5; border-radius: 50%; border: 2px solid var(--accent); box-shadow: var(--menu-shadow); pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+.draw-loupe.is-on { opacity: 1; }
 .bottom-bar { flex: none; border-top: 1px solid var(--sep); padding: 0 calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(8px + env(safe-area-inset-left)); background: var(--bg); }
 .frame-row { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 2px; }
 .frame-more { width: 30px; height: 34px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: calc(10px * var(--rs)); color: var(--label2); }
@@ -253,7 +255,7 @@ li { list-style: none; }
 .chart-stage[data-layout="split"] { grid-template: minmax(0, 1.4fr) minmax(0, 1fr) / minmax(0, 1fr); }
 .chart-stage[data-layout="quad"] { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
 .chart-cell { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.cell-label { position: absolute; top: 6px; left: 8px; z-index: 2; display: inline-flex; align-items: baseline; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--menu) 86%, transparent); backdrop-filter: blur(12px); font-size: 12.5px; color: var(--label2); }
+.cell-label { position: absolute; top: 6px; left: 8px; z-index: 2; display: inline-flex; align-items: baseline; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--menu) 94%, transparent); font-size: 12.5px; color: var(--label2); }
 .cell-label b { font-weight: 600; color: var(--label); }
 .chart-stage[data-layout="quad"] .cell-label span:last-child { display: none; }
 .action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -354,10 +356,10 @@ li { list-style: none; }
 .drag-layer { position: fixed; inset: 0; z-index: 20; }
 .drag-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.42); transition: opacity 0.22s ease-out; animation: fade-in 0.22s ease-out; }
 .drag-layer.is-hidden .drag-scrim { opacity: 0; }
-.drag-sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--menu); box-shadow: var(--menu-shadow); border-radius: calc(22px * var(--rs)) calc(22px * var(--rs)) 0 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); transition: height 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); animation: sheet-rise 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.drag-sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--menu); box-shadow: var(--menu-shadow); border-radius: calc(22px * var(--rs)) calc(22px * var(--rs)) 0 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); will-change: transform; animation: sheet-rise 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .drag-sheet.is-dragging { transition: none; }
 .drag-head { flex: none; touch-action: none; padding: 0 16px 8px; }
-.drag-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(16px + env(safe-area-inset-bottom)); }
+.drag-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(16px + env(safe-area-inset-bottom) + var(--sheet-hidden, 0px)); }
 .markets-head { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .markets-head .search-field { flex: 1; height: 40px; }
 .sheet-title { display: flex; align-items: center; margin-top: 6px; }
@@ -438,3 +440,5 @@ li { list-style: none; }
 .welcome-points small { display: block; margin-top: 2px; font-size: 14px; color: var(--label2); }
 .welcome-icon { width: 40px; height: 40px; flex: none; border-radius: calc(12px * var(--rs)); display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent-ink); }
 .welcome .welcome-start { margin-top: auto; width: 100%; height: 52px; font-size: 17px; }
+.welcome-sign-in { align-self: center; margin-top: 10px; padding: 10px 16px; font-size: 15px; }
+.account-row { margin-bottom: 12px; }

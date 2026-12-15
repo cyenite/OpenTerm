@@ -7,7 +7,9 @@
     <meta name="description" content="Live charts for forex, metals, indices and crypto. Analysis only, no trading." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Only a home-screen web app reads this. On iOS 26 black-translucent blurs the top of the page and
+         leaves the viewport a status bar short; default gives an opaque bar in the theme-color. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="OpenTerm" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icons/mark.svg" />

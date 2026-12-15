@@ -1,6 +1,7 @@
 import { drawingToolInfo, type MeridianChart } from '@meridian/charts';
 import { useEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
+import { useDrawingTools } from '../drawing-tools';
 import { favoriteTools } from '../drawings';
 import { DrawToggle, MagnetButton } from './DrawControls';
 import { Icon } from './Icon';
@@ -16,18 +17,11 @@ interface DrawBarProps {
 // behind the first button, and Done, with the magnet and undo beside the hint. A tool stays
 // armed until its drawing is placed, or until it is tapped again.
 export function DrawBar({ chart, onAllTools, onDone }: DrawBarProps) {
-  const [tools, setTools] = useState(() => chart.drawingTools());
+  const tools = useDrawingTools(chart);
   const [canUndo, setCanUndo] = useState(() => chart.canUndo());
   const favorites = useStore(favoriteTools, (state) => state.types);
 
-  useEffect(() => {
-    const stopTools = chart.onDrawingToolsChange(setTools);
-    const stopDrawings = chart.onDrawingsChange(() => setCanUndo(chart.canUndo()));
-    return () => {
-      stopTools();
-      stopDrawings();
-    };
-  }, [chart]);
+  useEffect(() => chart.onDrawingsChange(() => setCanUndo(chart.canUndo())), [chart]);
 
   const armed = tools.tool ? drawingToolInfo.get(tools.tool) : undefined;
   const isOffBar = !!tools.tool && !favorites.includes(tools.tool);
