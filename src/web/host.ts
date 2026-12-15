@@ -1,10 +1,11 @@
+import './node/buffer';
 import { OpenTermFeed } from '../../shared/openterm-feed';
 import type { AgentApi } from '../../shared/agent';
 import type { AutomationApi } from '../../shared/automation';
 import type { JournalingApi } from '../../shared/journaling';
-import type { SyncApi } from '../../shared/sync';
 import type { UpdateApi } from '../../shared/updates';
 import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, TerminalMethods } from '../../shared/protocol';
+import { WebSync } from './sync';
 
 export class DesktopOnlyError extends Error {
   constructor(what: string) { super(`${what} is in the OpenTerm desktop app.`); }
@@ -66,5 +67,5 @@ window.terminal = terminal;
 window.automation = unavailable('Automation') as AutomationApi;
 window.journaling = unavailable('Journaling') as JournalingApi;
 window.updates = unavailable('Updates') as UpdateApi;
-window.sync = { ...unavailable('Sync'), serve: () => undefined, changed: () => undefined } as SyncApi;
+window.sync = new WebSync(env.VITE_OPENTERM_ACCOUNT_URL || undefined, env.VITE_OPENTERM_VERSION);
 window.agent = { ...unavailable('The AI agent'), serve: () => undefined } as AgentApi;
