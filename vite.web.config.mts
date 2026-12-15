@@ -15,13 +15,13 @@ const filesIn = (dir: string): string[] => readdirSync(dir, { withFileTypes: tru
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
 // The sync code in electron/ imports Node modules; the browser gets small stand-ins for them.
-const nodeShims = ['crypto', 'fs', 'http', 'path', 'zlib']
+const nodeShims = ['crypto', 'events', 'fs', 'http', 'path', 'zlib']
   .map((name) => ({ find: `node:${name}`, replacement: fileURLToPath(new URL(`./src/web/node/${name}.ts`, import.meta.url)) }));
 
 // The feed and the account server are on their own origins, so the page may only reach the
-// origins the build was given.
+// origins the build was given, and Hyperliquid's public market data.
 function serverOrigins(env: Record<string, string>, isServe: boolean): string {
-  const origins = new Set<string>();
+  const origins = new Set<string>(['https://api.hyperliquid.xyz', 'wss://api.hyperliquid.xyz']);
   for (const url of [env.VITE_OPENTERM_FEED_URL, env.VITE_OPENTERM_FEED_FILES_URL]) {
     if (!url) continue;
     const { origin, protocol, host } = new URL(url);

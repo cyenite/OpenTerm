@@ -37,7 +37,7 @@
     "dev:web": "vite --config vite.web.config.mts",
     "build:web": "tsc -p tsconfig.web.json --noEmit && vite build --config vite.web.config.mts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test": "tsx --test src/lib/*.test.ts src/lib/*/*.test.ts electron/*.test.ts src/web/*/*.test.ts shared/*.test.ts packages/meridian-charts/src/*.test.ts packages/meridian-charts/src/*/*.test.ts",
+    "test": "tsx --test src/lib/*.test.ts src/lib/*/*.test.ts electron/*.test.ts src/web/*.test.ts src/web/*/*.test.ts shared/*.test.ts packages/meridian-charts/src/*.test.ts packages/meridian-charts/src/*/*.test.ts",
     "probe:mt5-web": "tsx scripts/mt5-web-probe.ts",
     "verify:terminals": "tsx scripts/verify-known-terminals.ts",
     "dist": "npm run build && electron-builder",

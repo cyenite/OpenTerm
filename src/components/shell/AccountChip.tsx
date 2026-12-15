@@ -66,7 +66,7 @@ export function AccountChip({ isCompact = false }: AccountChipProps) {
           <span className="account-avatar is-off" aria-hidden><Glyph name="candles" size={14} /></span>
           <span className="account-text">
             <span className="account-name">Analysis</span>
-            {!isCompact && <span className="account-sub" title="No trading account is connected, so nothing can be traded.">Charts from the OpenTerm Feed</span>}
+            {!isCompact && <span className="account-sub" title="No trading account is connected, so nothing can be traded.">Charts from OpenTerm Feed and Hyperliquid</span>}
           </span>
         </div>
         {!isWeb && <button type="button" className="tap account-login" onClick={() => openDialog({ kind: 'login' })}>Connect a trading account</button>}
