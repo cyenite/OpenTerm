@@ -40,4 +40,6 @@ export function startTheming(): void {
   });
   dark.addEventListener('change', update);
   update();
+  // The chart draws its text on a canvas, which does not redraw when the bundled font arrives.
+  void document.fonts.ready.then(update);
 }
