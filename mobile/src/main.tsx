@@ -1,11 +1,13 @@
 import { createRoot } from 'react-dom/client';
 import './app.css';
+import { startBackKey } from './back';
 import { App } from './components/App';
 import { feed } from './feed';
 import { isNativeApp } from './native';
 import { startTheming } from './theme';
 
 startTheming();
+startBackKey();
 void feed.load();
 createRoot(document.getElementById('root')!).render(<App />);
 

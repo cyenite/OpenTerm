@@ -17,7 +17,8 @@ const HISTORY_BARS = 1000;
 
 const titleOf = (symbol: string, timeframe: Timeframe) => `${symbol} · ${timeframe}`;
 
-// The chart engine in a box that fills the space it is given. It is made once; later changes of
+// The chart engine in a box that fills the space it is given. The top bar shows the market and
+// the bar under the crosshair, so the chart's own legend keeps only the indicators. It is made once; later changes of
 // market, theme and style are applied to it. Indicators added or removed are saved as they change.
 export function ChartView({ theme, symbol, timeframe, priceStyle, onChart }: ChartViewProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -36,6 +37,7 @@ export function ChartView({ theme, symbol, timeframe, priceStyle, onChart }: Cha
       historyBars: HISTORY_BARS,
       isVolumeShown: false,
       isDrawingToolbarShown: false,
+      settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false },
     });
     for (const saved of prefs.get().indicators) created.addIndicator(saved.type, saved.inputs);
     const stop = created.onIndicatorsChange(() => prefs.set({ indicators: created.indicators().map(({ type, inputs }) => ({ type, inputs })) }));

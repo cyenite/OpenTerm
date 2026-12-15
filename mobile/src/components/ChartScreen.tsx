@@ -1,20 +1,19 @@
 import type { MeridianChart, MeridianTheme } from '@meridian/charts';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
-import { priceStyles, stripTimeframes } from '../chart-options';
 import { feed } from '../feed';
 import type { Market } from '../markets';
 import { prefs, type Prefs } from '../prefs';
-import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
 import { ChartTypeSheet } from './ChartTypeSheet';
 import { ChartView } from './ChartView';
 import { FeedNotice } from './FeedNotice';
-import { Icon } from './Icon';
 import { IndicatorSheet } from './IndicatorSheet';
+import { ToolBar } from './ToolBar';
+import { TopBar, type Crosshair } from './TopBar';
 
 interface ChartScreenProps {
   readonly theme: MeridianTheme;
-  readonly onSearch: () => void;
+  readonly onMarkets: () => void;
 }
 
 type ChartSheet = 'indicators' | 'type' | null;
@@ -22,44 +21,41 @@ type ChartSheet = 'indicators' | 'type' | null;
 const selectChart = (state: Prefs) => state;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
 
-export function ChartScreen({ theme, onSearch }: ChartScreenProps) {
+// The home screen: the chart edge to edge between a flat top bar and the controls under it.
+export function ChartScreen({ theme, onMarkets }: ChartScreenProps) {
   const [sheet, setSheet] = useState<ChartSheet>(null);
   const [chart, setChart] = useState<MeridianChart | null>(null);
-  const { symbol, timeframe, priceStyle, indicators } = useStore(prefs, selectChart);
+  const [crosshair, setCrosshair] = useState<Crosshair | null>(null);
+  const { symbol, timeframe, priceStyle, indicators, watchlist } = useStore(prefs, selectChart);
   const markets = useStore(feed.state, selectMarkets);
   const market = markets.find((candidate) => candidate.name === symbol);
-  const { price, change, digits, percent } = useMarketPrice(symbol);
-  const tone = Number.isFinite(change) ? change < 0 ? 'is-down' : 'is-up' : '';
-  const style = priceStyles.find((candidate) => candidate.key === priceStyle) ?? priceStyles[0];
   const closeSheet = useCallback(() => setSheet(null), []);
 
+  useEffect(() => chart?.onHover((hover) => setCrosshair(hover.time !== null && hover.ohlc ? { time: hover.ohlc.time, bar: hover.ohlc } : null)), [chart]);
+
+  // Steps through the watchlist in its own order, wrapping at either end. A market on the chart
+  // that is not in the watchlist steps to the watchlist's first or last.
+  const swipe = useCallback((step: 1 | -1) => {
+    if (!watchlist.length) return;
+    const at = watchlist.indexOf(symbol);
+    const next = at < 0 ? step === 1 ? 0 : watchlist.length - 1 : (at + step + watchlist.length) % watchlist.length;
+    prefs.set({ symbol: watchlist[next] });
+  }, [symbol, watchlist]);
+
   return (
-    <main className="screen chart-screen">
-      <header className="chart-head glass">
-        <button className="chart-symbol tap" onClick={onSearch} aria-label={`${symbol}, change market`}>
-          <b>{symbol} <Icon name="chevd" size={14} /></b>
-          <small>{market?.description ?? ' '}</small>
-        </button>
-        <div className="chart-quote">
-          <b>{formatPrice(price, digits)}</b>
-          <small className={tone}>{formatSigned(change, digits)} {formatPercent(percent)}</small>
-        </div>
-      </header>
-      <nav className="chart-strip glass-s" aria-label="Timeframe and chart tools">
-        <div className="strip-frames">
-          {stripTimeframes.map((period) => (
-            <button key={period.key} className={period.key === timeframe ? 'chip is-on' : 'chip'} aria-pressed={period.key === timeframe} onClick={() => prefs.set({ timeframe: period.key })}>{period.label}</button>
-          ))}
-        </div>
-        <span className="strip-rule" />
-        <button className="icon-button tap" aria-label={`Chart type: ${style.label}`} onClick={() => setSheet('type')}><Icon name={style.icon} /></button>
-        <button className="strip-studies tap" aria-label={`Indicators, ${indicators.length} on the chart`} disabled={!chart} onClick={() => setSheet('indicators')}>
-          <Icon name="fx" />
-          {!!indicators.length && <span>{indicators.length}</span>}
-        </button>
-      </nav>
+    <main className="chart-screen">
+      <TopBar symbol={symbol} description={market?.description ?? ''} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
       <FeedNotice />
       <ChartView theme={theme} symbol={symbol} timeframe={timeframe} priceStyle={priceStyle} onChart={setChart} />
+      <ToolBar
+        timeframe={timeframe}
+        priceStyle={priceStyle}
+        indicatorCount={indicators.length}
+        canEditIndicators={!!chart}
+        onTimeframe={(picked) => prefs.set({ timeframe: picked })}
+        onChartType={() => setSheet('type')}
+        onIndicators={() => setSheet('indicators')}
+      />
       {sheet === 'type' && <ChartTypeSheet value={priceStyle} onPick={(picked) => prefs.set({ priceStyle: picked })} onClose={closeSheet} />}
       {sheet === 'indicators' && chart && <IndicatorSheet chart={chart} onClose={closeSheet} />}
     </main>

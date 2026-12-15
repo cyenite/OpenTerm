@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { onBack } from '../back';
 import { Icon } from './Icon';
 
 interface SheetProps {
@@ -8,12 +9,17 @@ interface SheetProps {
   readonly onClose: () => void;
 }
 
-// A panel that rises from the bottom over a dimmed screen; a tap outside or Escape closes it.
+// A panel that rises from the bottom over a dimmed screen; a tap outside, Escape or Android's
+// back key closes it.
 export function Sheet({ title, isTall = false, children, onClose }: SheetProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const stopBack = onBack(onClose);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stopBack();
+    };
   }, [onClose]);
 
   return (

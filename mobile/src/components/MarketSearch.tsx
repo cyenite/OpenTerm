@@ -4,11 +4,10 @@ import { feed } from '../feed';
 import { marketGroups, type Market, type MarketGroup } from '../markets';
 import { prefs } from '../prefs';
 import { Icon } from './Icon';
-import { Sheet } from './Sheet';
 
-interface SearchSheetProps {
+interface MarketSearchProps {
+  readonly query: string;
   readonly onOpen: (name: string) => void;
-  readonly onClose: () => void;
 }
 
 const MAX_RESULTS = 80;
@@ -27,8 +26,9 @@ function rank(market: Market, query: string): number {
   return market.description.toLowerCase().includes(query) ? 2 : -1;
 }
 
-export function SearchSheet({ onOpen, onClose }: SearchSheetProps) {
-  const [query, setQuery] = useState('');
+// Every market the feed has, filtered by the search field and a section; the star adds a market
+// to the watchlist or takes it off.
+export function MarketSearch({ query, onOpen }: MarketSearchProps) {
   const [group, setGroup] = useState<MarketGroup | 'all'>('all');
   const markets = useStore(feed.state, selectMarkets);
   const watchlist = useStore(prefs, selectWatchlist);
@@ -41,11 +41,7 @@ export function SearchSheet({ onOpen, onClose }: SearchSheetProps) {
     .slice(0, MAX_RESULTS);
 
   return (
-    <Sheet title="Markets" isTall onClose={onClose}>
-      <label className="search-field">
-        <Icon name="search" />
-        <input autoFocus type="search" inputMode="search" placeholder="Search markets" value={query} onChange={(event) => setQuery(event.target.value)} />
-      </label>
+    <>
       <nav className="chips" aria-label="Sections">
         <button className={group === 'all' ? 'chip is-on' : 'chip'} onClick={() => setGroup('all')}>All</button>
         {marketGroups.map((item) => (
@@ -69,6 +65,6 @@ export function SearchSheet({ onOpen, onClose }: SearchSheetProps) {
         })}
         {!results.length && <li className="empty"><p>No market matches "{query}".</p></li>}
       </ul>
-    </Sheet>
+    </>
   );
 }
