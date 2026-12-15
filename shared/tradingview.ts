@@ -179,6 +179,12 @@ export const scriptFeeds = ['popular', ...scriptTags, 'newest'] as const;
 
 export type TradingViewScriptFeed = (typeof scriptFeeds)[number];
 
+// A list of open-source scripts comes 24 to a page, at most this many pages.
+export const scriptListPages = 500;
+
+// TradingView's id for a published script: `PUB;` and 32 hex digits.
+export const isTradingViewScriptId = (value: unknown): value is string => typeof value === 'string' && /^PUB;[0-9a-f]{32}$/i.test(value);
+
 // One script in one of TradingView's lists of open-source indicators.
 export interface TradingViewScriptListing {
   // Position in the list, from 1.

@@ -282,6 +282,7 @@ export function Toolbar() {
         <ChartTypePicker />
         <IndicatorsButton chartId={chart?.id} />
         {!state.isBacktestMode && <AlertButton symbol={chart?.symbol} />}
+        <ToolButton glyph="calendar" text="Calendar" textLevel={nextTextLevel} hint={{ title: 'Economic Calendar', description: 'This week\'s economic releases, with impact, forecast and previous readings.' }} onClick={() => openDialog({ kind: 'calendar' })} />
         {!state.isBacktestMode && <ReplayButton isDisabled={!ui} />}
       </ToolGroup>
       <span className="toolbar-divider" />

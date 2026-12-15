@@ -170,6 +170,7 @@ export type Dialog =
   | { kind: 'specification'; symbol: string }
   | { kind: 'objects'; chartId: string }
   | { kind: 'alerts' }
+  | { kind: 'calendar' }
   | { kind: 'profile' }
   | { kind: 'template'; chartId: string }
   | { kind: 'indicators'; section?: IndicatorSection }
@@ -280,7 +281,7 @@ export function makeChart(symbol: string, timeframe: ChartTimeframe = 'H1'): Cha
 }
 
 // A market shown for the first time starts with one chart set up to look like a working chart:
-// Bollinger Bands and SuperTrend over volume, RSI below. The OpenTerm Feed needs no account, so a
+// Bollinger Bands and SuperTrend, RSI below. The OpenTerm Feed needs no account, so a
 // new user sees EURUSD live before connecting one; a crypto exchange lists BTC itself.
 const starterSymbols: Record<Market, string> = { fx: 'OPENTERM:EURUSD', crypto: 'BTCUSDT' };
 const starterStudies = ['bollinger-bands', 'supertrend', 'rsi'] as const;
@@ -288,7 +289,6 @@ const starterStudies = ['bollinger-bands', 'supertrend', 'rsi'] as const;
 function defaultTab(market: Market): { tab: ChartTab; charts: ChartConfig[] } {
   const chart: ChartConfig = {
     ...makeChart(starterSymbols[market], 'H1'),
-    isVolumeShown: true,
     indicators: starterStudies.map((kind) => ({ kind, id: newId(), params: {} })),
   };
   return { tab: makeTab(newId(), [chart.id], 's', ['crosshair'], market), charts: [chart] };

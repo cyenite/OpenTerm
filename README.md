@@ -412,10 +412,10 @@ analysis only: nothing in them places an order.
 |---|---|---|---|
 | Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed |
 | Charts | 86 studies, 82 drawing tools, layouts of up to 16 synced charts | The same studies, drawing tools and layouts | Built-in studies and drawing tools made for touch; one, two or four charts |
-| Pine Script indicators | Paste the code, or search and import TradingView community scripts | Paste the code | Search and add TradingView community scripts |
+| Pine Script indicators | Paste the code, or search and import TradingView community scripts | The same | Search and add TradingView community scripts |
 | Bar replay | Yes | Yes | Yes |
 | Price alerts | In the app | In the open tab, while it stays open | Kept on the server and sent as a push notification (Android now, iOS to follow) |
-| Economic calendar | Marked on the chart by the AI agent | No | Yes, with an optional reminder before events |
+| Economic calendar | This week's releases by impact and currency, also marked on the chart by the AI agent | The same calendar | Yes, with an optional reminder before events |
 | Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | No |
 | TradingView drawing sync | Yes | No | No |
 | Trading, risk-sized orders and Backtest mode | Yes | No | No |
@@ -479,6 +479,8 @@ time.
   with the toolbar, drawing tools and trading panels (Full), and drag it back when you're done.
 - Undo and redo, copy and paste between charts and an object tree.
 - Price alerts drawn on the chart, and Chart Settings saved with each chart and its templates.
+- An economic calendar on the chart toolbar: this week's releases from ForexFactory by impact and
+  currency, with forecast, previous reading and a countdown to each one.
 - Older history loads as you scroll, panes resize and axes drag.
 - Profiles and templates, plus Alt shortcuts for the common tools (<kbd>Alt</kbd>+<kbd>T</kbd> trend
   line, <kbd>Alt</kbd>+<kbd>F</kbd> Fibonacci, and so on).
