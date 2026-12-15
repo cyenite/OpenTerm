@@ -541,7 +541,10 @@ export class TradingViewClient {
 
   async scriptSource(scriptId: string, version: number): Promise<string> {
     if (!isTradingViewScriptId(scriptId) || !Number.isInteger(version) || version < 1) throw new TradingViewError('That is not a published TradingView script.');
-    return parseScriptSource(await this.json(scriptSourceUrl(scriptId, version), "the script's source"));
+    const body = await this.json(scriptSourceUrl(scriptId, version), "the script's source");
+    // The shared parser throws a plain Error; a refusal is still TradingView's answer, not an outage.
+    try { return parseScriptSource(body); }
+    catch (error) { throw new TradingViewError((error as Error).message); }
   }
 
   private async sourceTools(account: TradingViewAccount, source: TradingViewSource): Promise<LineToolRecord[]> {
