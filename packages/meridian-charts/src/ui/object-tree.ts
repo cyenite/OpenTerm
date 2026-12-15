@@ -57,11 +57,17 @@ export class ObjectTree {
       element('div', 'mc-tree-empty', this.list).textContent = kind === 'study' ? 'No indicators' : 'No drawings';
       return;
     }
+    const list = element('div', 'mc-tree-items', this.list);
+    list.setAttribute('role', 'list');
+    list.setAttribute('aria-label', title);
     for (const item of items) {
-      const row = element('div', `mc-tree-row${item.isSelected ? ' is-selected' : ''}${item.isVisible ? '' : ' is-hidden'}`, this.list);
-      row.setAttribute('role', 'treeitem');
+      const row = element('div', `mc-tree-row${item.isSelected ? ' is-selected' : ''}${item.isVisible ? '' : ' is-hidden'}`, list);
+      row.setAttribute('role', 'listitem');
       element('span', 'mc-item-icon', row).innerHTML = iconSvg(item.icon, 24);
-      element('span', 'mc-tree-name', row).textContent = item.name;
+      const name = element('button', 'mc-tree-name', row);
+      name.type = 'button';
+      name.textContent = item.name;
+      if (item.isSelected) name.setAttribute('aria-current', 'true');
       const actions = element('span', 'mc-tree-actions', row);
       const add = (icon: string, label: string, action: () => void, isOn = false) => {
         const button = element('button', isOn ? 'is-on' : undefined, actions);
