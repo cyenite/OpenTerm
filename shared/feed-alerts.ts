@@ -56,6 +56,8 @@ export interface CalendarFeed {
 
 export const MAX_PRICE_ALERTS = 200;
 export const MAX_NOTE_LENGTH = 140;
+export const MAX_SYMBOL_LENGTH = 32;
+export const MAX_CALENDAR_CURRENCIES = 32;
 
 export const defaultCalendarRule: CalendarAlertRule = { isEnabled: false, minutesBefore: 15, impacts: ['high'], currencies: [] };
 
@@ -82,14 +84,24 @@ export function isAlertMet(alert: PriceAlert, previousBid: number | undefined, b
 
 const isCondition = (value: unknown): value is AlertCondition => alertConditions.some((condition) => condition.key === value);
 
+// Broker names such as GER40.cash, eurusd.r, #AAPL or BTC/USD, but never markup or control characters.
+const symbolPattern = new RegExp(`^[A-Za-z0-9#][A-Za-z0-9._#/&+ -]{0,${MAX_SYMBOL_LENGTH - 1}}$`);
+
+const isSymbol = (value: unknown): value is string => typeof value === 'string' && symbolPattern.test(value);
+
+const isCurrency = (value: unknown): value is string => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
+
+const distinct = <T,>(values: readonly T[]): T[] => [...new Set(values)];
+
 // Whatever arrives over the network or from disk, cut to a valid set. Unknown or broken entries
-// are dropped rather than refused, so one bad alert never loses the others.
+// are dropped rather than refused, so one bad alert never loses the others. Every list is capped
+// before it is read, so the work stays bounded whatever the caller's own size limit is.
 export function readDeviceAlerts(value: unknown): DeviceAlerts {
   const raw = (value ?? {}) as { prices?: unknown; calendar?: unknown };
-  const prices = (Array.isArray(raw.prices) ? raw.prices : []).flatMap((item): PriceAlert[] => {
+  const prices = (Array.isArray(raw.prices) ? raw.prices.slice(0, MAX_PRICE_ALERTS) : []).flatMap((item): PriceAlert[] => {
     const alert = (item ?? {}) as Partial<PriceAlert>;
     if (typeof alert.id !== 'string' || !alert.id || alert.id.length > 64) return [];
-    if (typeof alert.symbol !== 'string' || !alert.symbol || !isCondition(alert.condition)) return [];
+    if (!isSymbol(alert.symbol) || !isCondition(alert.condition)) return [];
     if (typeof alert.price !== 'number' || !Number.isFinite(alert.price) || alert.price <= 0) return [];
     return [{
       id: alert.id,
@@ -102,14 +114,14 @@ export function readDeviceAlerts(value: unknown): DeviceAlerts {
       createdAt: Number.isFinite(alert.createdAt) ? alert.createdAt! : 0,
       triggeredAt: Number.isFinite(alert.triggeredAt) ? alert.triggeredAt! : null,
     }];
-  }).slice(0, MAX_PRICE_ALERTS);
+  });
   const rule = (raw.calendar ?? {}) as Partial<CalendarAlertRule>;
   const minutes = Number(rule.minutesBefore);
   const calendar: CalendarAlertRule = {
     isEnabled: rule.isEnabled === true,
     minutesBefore: Number.isFinite(minutes) ? Math.min(24 * 60, Math.max(0, Math.round(minutes))) : defaultCalendarRule.minutesBefore,
-    impacts: Array.isArray(rule.impacts) ? rule.impacts.filter(isNewsImpact) : defaultCalendarRule.impacts,
-    currencies: Array.isArray(rule.currencies) ? rule.currencies.filter((code): code is string => typeof code === 'string' && /^[A-Z]{3}$/.test(code)) : [],
+    impacts: Array.isArray(rule.impacts) ? distinct(rule.impacts.filter(isNewsImpact)) : defaultCalendarRule.impacts,
+    currencies: Array.isArray(rule.currencies) ? distinct(rule.currencies.filter(isCurrency)).slice(0, MAX_CALENDAR_CURRENCIES) : [],
   };
   return { prices, calendar };
 }
