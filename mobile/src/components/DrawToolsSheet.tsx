@@ -1,6 +1,7 @@
 import { drawingToolInfo, toolGroups, type MeridianChart, type ToolInfo } from '@meridian/charts';
 import { useEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
+import { changeDrawingTools, useDrawingTools } from '../drawing-tools';
 import { favoriteTools, toggleFavoriteTool } from '../drawings';
 import { DrawToggle, MagnetButton } from './DrawControls';
 import { Sheet } from './Sheet';
@@ -27,19 +28,12 @@ const chipLabels: Readonly<Record<string, string>> = {
 // The whole drawing catalogue, a group at a time, with stars for the drawing bar, and how
 // drawings behave on this chart.
 export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
-  const [tools, setTools] = useState(() => chart.drawingTools());
+  const tools = useDrawingTools(chart);
   const [count, setCount] = useState(() => chart.drawings().length);
   const favorites = useStore(favoriteTools, (state) => state.types);
   const [groupId, setGroupId] = useState(() => (tools.tool ? drawingToolInfo.get(tools.tool)?.groupId : undefined) ?? FAVORITES);
 
-  useEffect(() => {
-    const stopTools = chart.onDrawingToolsChange(setTools);
-    const stopDrawings = chart.onDrawingsChange(() => setCount(chart.drawings().length));
-    return () => {
-      stopTools();
-      stopDrawings();
-    };
-  }, [chart]);
+  useEffect(() => chart.onDrawingsChange(() => setCount(chart.drawings().length)), [chart]);
 
   const arm = (type: string) => {
     chart.setTool(type);
@@ -53,9 +47,9 @@ export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
     <Sheet title="Drawing tools" isTall onClose={onClose}>
       <div className="draw-controls">
         <MagnetButton chart={chart} magnet={tools.magnet} hasLabel />
-        <DrawToggle icon="stay-in-drawing-mode" label="Stay" title="Keep the tool armed after each drawing" isOn={tools.isStayMode} onPress={() => chart.setDrawingTools({ isStayMode: !tools.isStayMode })} />
-        <DrawToggle icon={tools.isLocked ? 'lock' : 'unlock'} label={tools.isLocked ? 'Locked' : 'Lock'} title="Lock all drawings" isOn={tools.isLocked} onPress={() => chart.setDrawingTools({ isLocked: !tools.isLocked })} />
-        <DrawToggle icon={tools.isHidden ? 'eye-off' : 'eye'} label={tools.isHidden ? 'Hidden' : 'Hide'} title="Hide all drawings" isOn={tools.isHidden} onPress={() => chart.setDrawingTools({ isHidden: !tools.isHidden })} />
+        <DrawToggle icon="stay-in-drawing-mode" label="Stay" title="Keep the tool armed after each drawing" isOn={tools.isStayMode} onPress={() => changeDrawingTools(chart, { isStayMode: !tools.isStayMode })} />
+        <DrawToggle icon={tools.isLocked ? 'lock' : 'unlock'} label={tools.isLocked ? 'Locked' : 'Lock'} title="Lock all drawings" isOn={tools.isLocked} onPress={() => changeDrawingTools(chart, { isLocked: !tools.isLocked })} />
+        <DrawToggle icon={tools.isHidden ? 'eye-off' : 'eye'} label={tools.isHidden ? 'Hidden' : 'Hide'} title="Hide all drawings" isOn={tools.isHidden} onPress={() => changeDrawingTools(chart, { isHidden: !tools.isHidden })} />
         <DrawToggle icon="remove-all" label="Clear" title="Remove every drawing on this market" isDanger isDisabled={!count} onPress={() => chart.removeAllDrawings()} />
       </div>
       <div className="chips draw-groups" role="tablist" aria-label="Tool groups">

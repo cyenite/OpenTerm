@@ -39,7 +39,9 @@ export function SettingsSheet({ onClose }: SettingsSheetProps) {
     <DragSheet label="Settings" head={head} detent={detent} onDetent={setDetent} onClose={onClose}>
       {() => (
         <>
-          <section className="settings-group is-first">
+          <AccountSection />
+
+          <section className="settings-group">
             <h2>Theme</h2>
             <button className={skin === 'system' ? 'list-row card tap is-sel' : 'list-row card tap'} aria-pressed={skin === 'system'} onClick={() => prefs.set({ skin: 'system' })}>
               <Icon name="phone" />
@@ -72,8 +74,6 @@ export function SettingsSheet({ onClose }: SettingsSheetProps) {
               ))}
             </ul>
           </section>
-
-          <AccountSection />
 
           <section className="settings-group">
             <h2>Data</h2>

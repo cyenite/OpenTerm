@@ -1,5 +1,5 @@
 import { onBack } from '../back';
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 
 export type Detent = 'half' | 'full';
 
@@ -15,6 +15,7 @@ interface DragSheetProps {
 interface Drag {
   readonly id: number;
   readonly startY: number;
+  readonly height: number;
   readonly startHeight: number;
   readonly lastY: number;
   readonly lastTime: number;
@@ -32,10 +33,22 @@ const heightOf = (detent: Detent) => detent === 'full' ? fullHeight() : Math.rou
 // flick or a drag below half closes it, and so does a tap on the dimmed chart, Escape or Android's
 // back key.
 export function DragSheet({ label, head, children, detent, onDetent, onClose }: DragSheetProps) {
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const [height, setHeight] = useState<number | null>(null);
   const [isClosing, setIsClosing] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const sheet = useRef<HTMLElement>(null);
+  const drag = useRef<Drag | null>(null);
   const timer = useRef(0);
+  const full = fullHeight();
+
+  // The sheet is always full height and slides by transform, which the compositor moves without
+  // laying out its contents; a drag moves it directly, without a React render per finger move.
+  const place = useCallback((height: number) => {
+    if (sheet.current) sheet.current.style.transform = `translate3d(0, ${fullHeight() - height}px, 0)`;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isDragging) place(isClosing ? 0 : heightOf(detent));
+  }, [detent, isClosing, isDragging, place]);
 
   const close = useCallback(() => {
     setIsClosing(true);
@@ -57,37 +70,40 @@ export function DragSheet({ label, head, children, detent, onDetent, onClose }: 
     if ((event.target as HTMLElement).closest('input, button')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const startHeight = heightOf(detent);
-    setHeight(startHeight);
-    setDrag({ id: event.pointerId, startY: event.clientY, startHeight, lastY: event.clientY, lastTime: event.timeStamp, speed: 0 });
+    drag.current = { id: event.pointerId, startY: event.clientY, height: startHeight, startHeight, lastY: event.clientY, lastTime: event.timeStamp, speed: 0 };
+    setIsDragging(true);
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
-    if (!drag || event.pointerId !== drag.id) return;
-    const elapsed = Math.max(1, event.timeStamp - drag.lastTime);
-    setHeight(Math.min(fullHeight(), Math.max(0, drag.startHeight + drag.startY - event.clientY)));
-    setDrag({ ...drag, lastY: event.clientY, lastTime: event.timeStamp, speed: (drag.lastY - event.clientY) / elapsed });
+    const current = drag.current;
+    if (!current || event.pointerId !== current.id) return;
+    const elapsed = Math.max(1, event.timeStamp - current.lastTime);
+    const height = Math.min(fullHeight(), Math.max(0, current.startHeight + current.startY - event.clientY));
+    drag.current = { ...current, height, lastY: event.clientY, lastTime: event.timeStamp, speed: (current.lastY - event.clientY) / elapsed };
+    place(height);
   };
 
   const onPointerUp = (event: PointerEvent<HTMLElement>) => {
-    if (!drag || event.pointerId !== drag.id) return;
-    const current = height ?? drag.startHeight;
+    const ended = drag.current;
+    if (!ended || event.pointerId !== ended.id) return;
     const half = heightOf('half');
-    setDrag(null);
-    setHeight(null);
-    if (drag.speed < -FLICK_SPEED && detent === 'half') return close();
-    if (current < half * 0.7) return close();
-    if (drag.speed > FLICK_SPEED) return onDetent('full');
-    if (drag.speed < -FLICK_SPEED) return onDetent('half');
-    onDetent(current > (half + fullHeight()) / 2 ? 'full' : 'half');
+    drag.current = null;
+    setIsDragging(false);
+    if (ended.speed < -FLICK_SPEED && detent === 'half') return close();
+    if (ended.height < half * 0.7) return close();
+    if (ended.speed > FLICK_SPEED) return onDetent('full');
+    if (ended.speed < -FLICK_SPEED) return onDetent('half');
+    onDetent(ended.height > (half + fullHeight()) / 2 ? 'full' : 'half');
   };
 
-  const shown = isClosing ? 0 : height ?? heightOf(detent);
-  const className = ['drag-sheet', drag ? 'is-dragging' : '', detent === 'full' ? 'is-full' : ''].filter(Boolean).join(' ');
+  const className = ['drag-sheet', isDragging ? 'is-dragging' : '', detent === 'full' ? 'is-full' : ''].filter(Boolean).join(' ');
+  // At half height the sheet's lower part is off screen; its list gets room to scroll past it.
+  const style = { height: full, '--sheet-hidden': `${detent === 'half' ? full - heightOf('half') : 0}px` } as CSSProperties;
 
   return (
     <div className={isClosing ? 'drag-layer is-hidden' : 'drag-layer'}>
       <div className="drag-scrim" onClick={close} />
-      <section className={className} style={{ height: shown }} role="dialog" aria-label={label}>
+      <section ref={sheet} className={className} style={style} role="dialog" aria-label={label}>
         <header className="drag-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
           <div className="sheet-grab" />
           {head(close)}
