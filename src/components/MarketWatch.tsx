@@ -555,7 +555,7 @@ export function MarketWatch() {
           ])}
         >
           {signIn && <p className="empty"><SigningIn signIn={signIn} /></p>}
-          <div className="quotes" role="list">
+          <div className="quotes" role="group" aria-label="Symbols">
             {!rows.length && !signIn && <p className="empty is-centred">No symbols in this list yet. Add one with the plus button, or type a symbol while a chart is focused.</p>}
             {rows.map((row) => {
               if (row.kind === 'section') {

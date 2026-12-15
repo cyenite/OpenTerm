@@ -50,7 +50,7 @@ export function ToolButton({ hint, icon, glyph, text, count, isActive, isPrimary
     <button
       type="button"
       className={className}
-      aria-label={hint.title}
+      aria-label={text ? undefined : hint.title}
       aria-keyshortcuts={hint.shortcut}
       aria-pressed={hasMenu ? undefined : isActive}
       aria-haspopup={hasMenu ? 'menu' : undefined}
@@ -146,7 +146,8 @@ export function SymbolButton({ isLarge = false }: SymbolButtonProps) {
   const symbol = useStore(workspace, (state) => activeChart(state)?.symbol);
   const description = useStore(session, (state) => symbol ? state.symbols[symbol]?.description : undefined);
   return (
-    <button type="button" className={`tap symbol-button${isLarge ? ' is-large' : ' tbtn'}`} aria-label="Change symbol" title="Change symbol (or type on the chart)" onClick={() => { void loadFeedSymbols(); openPalette(); }}>
+    <button type="button" className={`tap symbol-button${isLarge ? ' is-large' : ' tbtn'}`} title="Change symbol (or type on the chart)" onClick={() => { void loadFeedSymbols(); openPalette(); }}>
+      <span className="sr-only">Change symbol: </span>
       <span className="symbol-button-name">{symbol ? <SymbolName symbol={symbol} /> : 'No chart'}</span>
       <span className="symbol-button-chevron"><Glyph name="chevronDown" size={10} isBold /></span>
       {isLarge && description && <span className="symbol-button-desc">{description}</span>}

@@ -1,4 +1,5 @@
 import type { ChartTimeframe } from './mt5-timeframes';
+import { isWeb } from './platform';
 import { canTradeSymbol } from '../../shared/feeds';
 import { defaultSymbol } from './broker-symbols';
 import { confirmAction } from './confirm';
@@ -185,7 +186,7 @@ export function handleShortcut(event: KeyboardEvent): boolean {
     const page = isCtrl ? pageForKey(key) : undefined;
     if (page) return () => workspace.set({ page: page.key });
     if (isCtrl && key === 'm') return () => showSide('watch', true);
-    if (isCtrl && key === 'i') return () => togglePanel('isAgentPanelShown');
+    if (isCtrl && key === 'i' && !isWeb) return () => togglePanel('isAgentPanelShown');
     if (isCtrl && key === 'n') return () => showSide('navigator', true);
     if (isCtrl && key === 't') return () => togglePanel('isToolboxShown');
     if (isCtrl && key === 'd') return () => showSide('data', true);

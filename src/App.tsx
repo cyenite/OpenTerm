@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { isWeb } from './lib/platform';
 import { CloseByDialog } from './components/dialogs/CloseByDialog';
 import { ManagePositionDialog } from './components/dialogs/ManagePositionDialog';
 import { AutomationPage } from './components/pages/AutomationPage';
@@ -205,6 +206,7 @@ export function App() {
       <a className="skip-link" href="#stage">Skip to the chart</a>
       {/* The stage stays mounted under every page and mode, so the charts survive a switch. */}
       <main id="stage" className={`stage mv${isTrading ? '' : ' is-offstage'}`} aria-hidden={!isTrading} aria-label="Charts">
+        <h1 className="sr-only">{isWeb ? 'OpenTerm Charts' : 'OpenTerm'}</h1>
         {mode === 'trade' && <TradeHeader />}
         <div className="stage-body">
           <ChartWorkspace />
@@ -219,11 +221,16 @@ export function App() {
       {hasTopBar && <TopBar />}
       {isTrading && mode === 'trade' && <ControlCluster isSideOnScreen={isSideOnScreen} />}
       {isSideOnScreen && <SidePanel hasNavigation={!hasTopBar} />}
-      {isSideOnScreen && isTrading && <ResizeGrip panel="side" edge={edgeOf('side')} label="Resize the side panel" room={room('side')} />}
       {frame.right === 'inspector' && (mode === 'backtest' ? <aside className="glass insp mv" aria-label="Backtest panel"><BacktestPanel /></aside> : <Inspector />)}
-      {frame.right === 'inspector' && <ResizeGrip panel="inspector" edge="right" label={mode === 'backtest' ? 'Resize the backtest panel' : 'Resize the trading panel'} room={room('inspector')} />}
       {isAgentOnScreen && <aside className={`glass agent-dock mv is-${edgeOf('agent')}`} aria-label="AI Agent"><AgentPanel /></aside>}
-      {isAgentOnScreen && <ResizeGrip panel="agent" edge={edgeOf('agent')} label="Resize the agent panel" room={room('agent')} />}
+      {/* Grips sit beside the panels they size, positioned against the window, so their landmark takes no box. */}
+      {isTrading && (
+        <div className="panel-grips" role="region" aria-label="Panel sizes">
+          {isSideOnScreen && <ResizeGrip panel="side" edge={edgeOf('side')} label="Resize the side panel" room={room('side')} />}
+          {frame.right === 'inspector' && <ResizeGrip panel="inspector" edge="right" label={mode === 'backtest' ? 'Resize the backtest panel' : 'Resize the trading panel'} room={room('inspector')} />}
+          {isAgentOnScreen && <ResizeGrip panel="agent" edge={edgeOf('agent')} label="Resize the agent panel" room={room('agent')} />}
+        </div>
+      )}
       {!isTrading && (
         <div className="page scroll">
           {page === 'copier' && <TradeCopierPage />}

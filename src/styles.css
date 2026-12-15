@@ -981,7 +981,13 @@ button:disabled {
 
 .toolbar[data-level='1'] .tool-button[data-text-level='1'] .tool-text,
 .toolbar[data-level='2'] .tool-button.has-text .tool-text {
-  display: none;
+  /* Hidden from sight only: the text is the button's accessible name. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .toolbar-group {
@@ -4039,3 +4045,5 @@ button.is-link {
   width: 64px;
   text-align: right;
 }
+
+.indicator-cell { display: contents; }

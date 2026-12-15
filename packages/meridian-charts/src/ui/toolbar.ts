@@ -31,6 +31,7 @@ export interface ToolbarActions {
 
 const MEASURE = 'measure';
 const ZOOM = 'zoom-in';
+const HOLD_MS = 450;
 const FAVORITES_POSITION_KEY = 'meridian.favorites.position';
 
 function loadFavoritesPosition(): { x: number; y: number } | null {
@@ -122,20 +123,47 @@ export class DrawingToolbar {
   // A rail button with a flyout arrow beside it.
   private cell(icon: string, title: string, isActive: boolean, onClick: () => void, openFlyout: (anchor: HTMLElement) => void): void {
     const cell = element('div', 'mc-cell', this.element);
-    this.button(cell, icon, title, isActive, onClick);
+    const button = this.button(cell, icon, title, isActive, onClick);
     const arrow = element('button', 'mc-arrow', cell);
     arrow.type = 'button';
     arrow.setAttribute('aria-label', `${title}: more`);
     arrow.setAttribute('aria-haspopup', 'menu');
     arrow.innerHTML = iconSvg('chevron-right', 10);
-    arrow.onclick = (event) => {
-      event.stopPropagation();
-      if (this.openArrow === arrow) { this.closeFlyout(); return; }
+    const open = () => {
       this.closeFlyout();
       this.openArrow = arrow;
       arrow.classList.add('is-open');
       openFlyout(cell);
     };
+    arrow.onclick = (event) => {
+      event.stopPropagation();
+      if (this.openArrow === arrow) this.closeFlyout();
+      else open();
+    };
+    // The arrow is a small target, so the button opens the same menu by holding it, right-clicking
+    // it or pressing the right arrow key.
+    let hold: ReturnType<typeof setTimeout> | undefined;
+    let isHeld = false;
+    const release = () => clearTimeout(hold);
+    button.addEventListener('pointerdown', (event) => {
+      isHeld = false;
+      if (event.button !== 0) return;
+      hold = setTimeout(() => { isHeld = true; open(); }, HOLD_MS);
+    });
+    for (const name of ['pointerup', 'pointerleave', 'pointercancel'] as const) button.addEventListener(name, release);
+    button.onclick = () => {
+      if (isHeld) isHeld = false;
+      else onClick();
+    };
+    button.oncontextmenu = (event) => {
+      event.preventDefault();
+      open();
+    };
+    button.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      open();
+    });
   }
 
   private render(): void {

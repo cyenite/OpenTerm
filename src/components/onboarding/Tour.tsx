@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isWeb } from '../../lib/platform';
 import { endTour, nextStep, onboarding, previousStep, skipMissingStep } from '../../lib/onboarding';
 import { placeCard, tourStepsFor, unionBox, type Box, type Size, type TourStep } from '../../lib/onboarding-model';
 import { useStore } from '../../lib/store';
@@ -77,7 +78,7 @@ function TourDots({ index, steps }: TourDotsProps) {
 // it is for. Nothing under the dim can be pressed while it runs.
 export function Tour() {
   const index = useStore(onboarding, (state) => state.index);
-  const tourSteps = useStore(workspace, (state) => tourStepsFor(state.hasTradingAccount));
+  const tourSteps = useStore(workspace, (state) => tourStepsFor(state.hasTradingAccount, isWeb));
   const step = tourSteps[index];
   const lit = useLit(step);
   const card = useRef<HTMLDivElement>(null);

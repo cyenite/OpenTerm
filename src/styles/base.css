@@ -26,6 +26,7 @@
   }
 
   /* The pairs accessibility.md lists as under 4.5:1, with the values it gives that pass. */
+  [data-theme="dark"] { --label2: #aaaab1; }
   [data-theme="tokyo"] { --label2: #99a2cc; --up-blue-t: #4aa2ff; }
   [data-theme="nord"] { --label2: #b6c1d1; --up-blue-t: #77bcff; --up-t: #4cd86d; --down-t: #ff968e; --orange-t: #ffad2d; --up-safe-t: #7ec9f2; --down-safe-t: #f2a882; }
   [data-theme="mocha"] { --up-blue-t: #459fff; --down-t: #ff6e66; }

@@ -203,6 +203,7 @@
 /* Pages have no chart behind them, so nothing to blur. */
 .app:not([data-page="trading"]) .side { background: var(--solid); backdrop-filter: none; }
 
+.panel-grips { display: contents; }
 .a5 .grip { top: calc(var(--panel-top) + 20px); bottom: 30px; }
 .grip-side.is-left { left: calc(8px + var(--sw)); }
 .grip-side.is-right { right: calc(8px + var(--sw)); }
@@ -305,6 +306,8 @@
 }
 
 .side-search > span:nth-child(2) { flex: 1; }
+/* The key sits on a card on a fill, two grounds up, where label2 cannot reach 4.5:1. */
+.a5 .side-search .kbd { color: var(--label); }
 
 .page-nav { display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
 
@@ -603,7 +606,7 @@
 .tool-count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--fill); display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: var(--label); }
 .chart-toolbar:is([data-level="1"], [data-level="2"], [data-level="3"], [data-level="4"]) .tool-button[data-text-level="1"] .tool-text,
 .chart-toolbar:is([data-level="3"], [data-level="4"]) .tool-button[data-text-level="3"] .tool-text,
-.chart-toolbar[data-level="4"] .tool-button[data-text-level="4"] .tool-text { display: none; }
+.chart-toolbar[data-level="4"] .tool-button[data-text-level="4"] .tool-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .drawing-rail {
   position: absolute;

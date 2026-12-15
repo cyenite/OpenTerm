@@ -1,9 +1,8 @@
-import { EventEmitter } from 'node:events';
-import { FeedClient } from '../shared/feed-client';
-import { feedPeriods, type FeedTick } from '../shared/feed-chunks';
-import { feedOf, feedSymbol, qualifiedSymbol, type FeedSymbol } from '../shared/feeds';
-import type { Bar, TerminalEvents, TerminalMethods, Timeframe } from '../shared/protocol';
-import { aggregateBars, planKlines, type KlinePlan } from './exchange-common';
+import { FeedClient } from './feed-client';
+import { feedPeriods, type FeedTick } from './feed-chunks';
+import { feedOf, feedSymbol, qualifiedSymbol, type FeedSymbol } from './feeds';
+import { aggregateBars, planKlines, type KlinePlan } from './klines';
+import type { Bar, TerminalEvents, TerminalMethods, Timeframe } from './protocol';
 
 export interface OpenTermFeedOptions {
   // The feed server; `filesUrl` is the CDN in front of its store, the server itself when absent.
@@ -24,6 +23,13 @@ interface ChartFeed {
 }
 
 type FeedEvent = 'feedBar' | 'feedQuote';
+
+// Runs in Electron's main process and in the browser build, so it carries its own two events
+// rather than Node's EventEmitter.
+interface FeedListeners {
+  readonly event: (event: FeedEvent, data: TerminalEvents[FeedEvent]) => void;
+  readonly journal: (message: string) => void;
+}
 
 const MAX_BARS = 5_000;
 const MAX_SOURCES = 20_000;
@@ -54,7 +60,7 @@ function combine(minutes: readonly Bar[], time: number): Bar {
 // Charts on the data-only OpenTerm Feed: closed bars from its published files, and every
 // timeframe's forming bar built here from the live M1 bar each tick carries. The feed holds the
 // broker credentials; this side never sees them and has nothing to trade with.
-export class OpenTermFeed extends EventEmitter {
+export class OpenTermFeed {
   private loadedAt = 0;
   private watched = new Set<string>();
   private markets?: Map<string, FeedSymbol>;
@@ -62,10 +68,16 @@ export class OpenTermFeed extends EventEmitter {
   private readonly client?: FeedClient;
   private readonly charts = new Map<string, ChartFeed>();
   private readonly ticks = new Map<string, () => void>();
+  private readonly listeners: { [K in keyof FeedListeners]: Set<FeedListeners[K]> } = { event: new Set(), journal: new Set() };
 
   constructor(private readonly options: OpenTermFeedOptions = {}) {
-    super();
     if (options.url) this.client = new FeedClient({ serverUrl: options.url, filesUrl: options.filesUrl ?? options.url, now: options.now });
+  }
+
+  on<K extends keyof FeedListeners>(name: K, listener: FeedListeners[K]): () => void {
+    const set = this.listeners[name] as Set<FeedListeners[K]>;
+    set.add(listener);
+    return () => { set.delete(listener); };
   }
 
   get isConfigured(): boolean {
@@ -101,7 +113,7 @@ export class OpenTermFeed extends EventEmitter {
     const feed: ChartFeed = { viewers: 1, offset: 0, isSeeded: false, name, symbol, plan, timeframe, minutes: new Map() };
     this.charts.set(key, feed);
     this.retick();
-    void this.seed(feed).catch((error: Error) => this.emit('journal', `Chart ${name},${timeframe} could not load its current bar: ${error.message}`));
+    void this.seed(feed).catch((error: Error) => this.journal(`Chart ${name},${timeframe} could not load its current bar: ${error.message}`));
     return true;
   }
 
@@ -122,7 +134,7 @@ export class OpenTermFeed extends EventEmitter {
     if (this.watched.size && this.client) {
       const listing = await this.listing();
       const unknown = [...this.watched].filter((symbol) => !listing.has(symbol));
-      if (unknown.length) this.emit('journal', `Market Watch: the OpenTerm Feed has no ${unknown.map(feedSymbol).join(', ')} market`);
+      if (unknown.length) this.journal(`Market Watch: the OpenTerm Feed has no ${unknown.map(feedSymbol).join(', ')} market`);
     }
     this.retick();
     return true;
@@ -136,7 +148,13 @@ export class OpenTermFeed extends EventEmitter {
     this.client?.close();
   }
 
-  private publish<E extends FeedEvent>(event: E, data: TerminalEvents[E]): void { this.emit('event', event, data); }
+  private publish<E extends FeedEvent>(event: E, data: TerminalEvents[E]): void {
+    for (const listener of this.listeners.event) listener(event, data);
+  }
+
+  private journal(message: string): void {
+    for (const listener of this.listeners.journal) listener(message);
+  }
 
   // The market list changes rarely; a failed refresh keeps the last one.
   private listing(): Promise<Map<string, FeedSymbol>> {

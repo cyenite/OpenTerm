@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { isWeb } from '../../lib/platform';
 import { showSide, toggleFullScreen, togglePanel } from '../../lib/commands';
 import { openMenuAt } from '../../lib/context-menu';
 import { stepAppZoom } from '../../lib/app-zoom';
@@ -25,8 +26,10 @@ function viewItems(): MenuItem[] {
     ...(mode === 'backtest' ? [] : [{ label: mode === 'trade' ? 'Side Panel' : 'Watchlist Panel', shortcut: 'Ctrl+M', isChecked: state.isSideShown, action: () => togglePanel('isSideShown') }]),
     ...(mode === 'trade' ? [{ label: 'Trading Panel', shortcut: 'Ctrl+T', isChecked: state.isToolboxShown, action: () => togglePanel('isToolboxShown') }] : []),
     ...(mode === 'backtest' ? [{ label: 'Backtest Panel', isChecked: state.isBacktestPanelShown, action: () => togglePanel('isBacktestPanelShown') }] : []),
-    { label: 'AI Agent', shortcut: 'Ctrl+I', isChecked: state.isAgentPanelShown, action: () => togglePanel('isAgentPanelShown') },
-    { label: 'AI Agent on the Left', isChecked: state.dock.sides.agent === 'left', action: () => moveDockPanel('agent', state.dock.sides.agent === 'left' ? 'right' : 'left') },
+    ...(isWeb ? [] : [
+      { label: 'AI Agent', shortcut: 'Ctrl+I', isChecked: state.isAgentPanelShown, action: () => togglePanel('isAgentPanelShown') },
+      { label: 'AI Agent on the Left', isChecked: state.dock.sides.agent === 'left', action: () => moveDockPanel('agent', state.dock.sides.agent === 'left' ? 'right' : 'left') },
+    ]),
     { label: '', isSeparator: true },
     ...(mode === 'trade' ? [{ label: 'Drawing Toolbar', isChecked: state.isTradeDrawingToolbarShown, action: () => togglePanel('isTradeDrawingToolbarShown') }] : []),
     ...(mode === 'analysis' ? [{ label: 'Positions on Charts', isChecked: state.isAnalysisPositionsShown, action: toggleAnalysisPositions }] : []),
@@ -84,10 +87,10 @@ export function ControlCluster({ isSideOnScreen }: ControlClusterProps) {
       <button type="button" className="tbtn tap bar-button" aria-haspopup="menu" aria-label="Panels and view" onClick={openView} {...hintProps({ title: 'Panels and View', description: 'Show or hide the panels, go full screen and change the interface zoom.' })}>
         <Glyph name="panels" size={15} />
       </button>
-      <button type="button" className={`tbtn tap bar-button agent-button${isAgentShown ? ' is-on' : ''}`} aria-pressed={isAgentShown} aria-label="AI Agent" onClick={() => togglePanel('isAgentPanelShown')} {...hintProps({ title: 'AI Agent', shortcut: 'Ctrl+I', description: 'Ask an AI agent about the chart. It reads the bars, adds indicators and draws its analysis.' })}>
+      {!isWeb && <button type="button" className={`tbtn tap bar-button agent-button${isAgentShown ? ' is-on' : ''}`} aria-pressed={isAgentShown} aria-label="AI Agent" onClick={() => togglePanel('isAgentPanelShown')} {...hintProps({ title: 'AI Agent', shortcut: 'Ctrl+I', description: 'Ask an AI agent about the chart. It reads the bars, adds indicators and draws its analysis.' })}>
         <AgentMark />
         <span className="agent-button-label">Agent</span>
-      </button>
+      </button>}
       <button ref={lookTrigger} type="button" className={`tbtn tap bar-button is-extra${isLookOpen ? ' is-on' : ''}`} aria-expanded={isLookOpen} aria-haspopup="dialog" aria-label="Appearance" title="Appearance" onClick={() => setIsLookOpen((open) => !open)}>
         <Glyph name="appearance" size={15} />
       </button>

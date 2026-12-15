@@ -1,4 +1,5 @@
 import { connectProfile } from '../../lib/accounts';
+import { isWeb } from '../../lib/platform';
 import { openContextMenu } from '../../lib/context-menu';
 import { activeBacktest, backtest } from '../../lib/backtest/runtime';
 import { session, signInName } from '../../lib/session';
@@ -68,7 +69,7 @@ export function AccountChip({ isCompact = false }: AccountChipProps) {
             {!isCompact && <span className="account-sub" title="No trading account is connected, so nothing can be traded.">Charts from the OpenTerm Feed</span>}
           </span>
         </div>
-        <button type="button" className="tap account-login" onClick={() => openDialog({ kind: 'login' })}>Connect a trading account</button>
+        {!isWeb && <button type="button" className="tap account-login" onClick={() => openDialog({ kind: 'login' })}>Connect a trading account</button>}
       </div>
     );
   }

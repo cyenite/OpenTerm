@@ -1,6 +1,8 @@
 // Appearance is data: one object holds every choice, `theme.ts` turns it into attributes on the
 // root element, and CSS does the rest. No component reads it to branch on the theme.
 
+import { isWeb } from './platform';
+
 // The eight themes the design system specifies, in the order the Appearance page shows them, each
 // with the id it has in the chart package's registry (the id `workspace.theme` stores).
 export const skins = [
@@ -88,7 +90,7 @@ export const defaultLook: Look = {
   font: 'system',
   accent: 'blue',
   motion: 'system',
-  corners: 'round',
+  corners: isWeb ? 'sharp' : 'round',
   darkTheme: 'meridian-dark',
   lightTheme: 'meridian-light',
   hasGrid: true,

@@ -50,10 +50,10 @@ export function Dialog({ title, width = 420, header, children }: DialogProps) {
   return (
     <div className="dialog-backdrop">
       <div ref={box} className={`dialog pop${header ? ' is-sheet' : ''}`} role="dialog" aria-modal="true" aria-label={title} style={{ width, transform: `translate(${offset.x}px, ${offset.y}px)` }}>
-        <header className={`${header ? 'dialog-handle' : 'dialog-title'} is-draggable`} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={() => setOffset({ x: 0, y: 0 })}>
+        <div className={`${header ? 'dialog-handle' : 'dialog-title'} is-draggable`} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={() => setOffset({ x: 0, y: 0 })}>
           {header ?? <h2 className="h2">{title}</h2>}
           {!header && <button type="button" className="tbtn tap icon-button" onClick={closeDialog} aria-label="Close" title="Close (Esc)"><Glyph name="close" /></button>}
-        </header>
+        </div>
         <div className="dialog-body">{children}</div>
       </div>
     </div>

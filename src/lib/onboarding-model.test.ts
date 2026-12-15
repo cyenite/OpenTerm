@@ -7,7 +7,7 @@ const card = { width: 320, height: 180 };
 const longDashes = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`);
 
 test('both tours are short lists of steps with unique keys, each with something to point at', () => {
-  for (const steps of [tourStepsFor(true), tourStepsFor(false)]) {
+  for (const steps of [tourStepsFor(true), tourStepsFor(false), tourStepsFor(false, true)]) {
     assert.ok(steps.length >= 5 && steps.length <= 8);
     assert.equal(new Set(steps.map((step) => step.key)).size, steps.length);
     for (const step of steps) {
@@ -19,6 +19,13 @@ test('both tours are short lists of steps with unique keys, each with something 
   }
   assert.equal(tourStepsFor(true), tourSteps);
   assert.ok(tourStepsFor(false).every((step) => !/order|one-click|trade copier/i.test(step.body)), 'the analysis tour mentions no trading');
+});
+
+test('the web tour points at nothing only the desktop app has', () => {
+  const steps = tourStepsFor(false, true);
+  assert.equal(tourStepsFor(true, true), steps);
+  assert.ok(steps.every((step) => !step.targets.includes('.agent-button')));
+  assert.ok(steps.every((step) => !/account|agent/i.test(step.title + step.body)));
 });
 
 test('only a saved "seen" mark counts as seen', () => {

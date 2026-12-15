@@ -55,7 +55,7 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
         <button type="submit">Add alert</button>
       </form>
       {error && <p role="alert" className="is-loss">{error}</p>}
-      <div className="scroll" style={{ maxHeight: 260 }}><table className="grid"><thead><tr><th>Symbol</th><th>Condition</th><th>Price</th><th>Status</th><th /></tr></thead><tbody>{alerts.map((alert) => <tr key={alert.id}><td>{alert.symbol}</td><td>{alertConditions.find((item) => item.key === alert.condition)?.label}</td><td>{alert.price}</td><td>{alert.triggeredAt ? 'Triggered' : alert.profileId === session.get().profileId ? 'Armed' : 'Inactive account'}</td><td><button onClick={() => this.remove(alert.id)}>Remove</button></td></tr>)}</tbody></table>{!alerts.length && <p>No price alerts.</p>}</div>
+      <div className="scroll" style={{ maxHeight: 260 }}><table className="grid"><thead><tr><th>Symbol</th><th>Condition</th><th>Price</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{alerts.map((alert) => <tr key={alert.id}><td>{alert.symbol}</td><td>{alertConditions.find((item) => item.key === alert.condition)?.label}</td><td>{alert.price}</td><td>{alert.triggeredAt ? 'Triggered' : alert.profileId === session.get().profileId ? 'Armed' : 'Inactive account'}</td><td><button onClick={() => this.remove(alert.id)}>Remove</button></td></tr>)}</tbody></table>{!alerts.length && <p>No price alerts.</p>}</div>
       <div className="dialog-actions"><button onClick={closeDialog}>Close</button></div>
     </Dialog>;
   }
