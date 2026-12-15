@@ -1,6 +1,6 @@
 import type { TradingViewAccount, TradingViewChange, TradingViewChartSettings, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingSet, TradingViewDrawingTemplate, TradingViewLineToolData, TradingViewOrigin, TradingViewPointData, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptFeed, TradingViewScriptListing, TradingViewScriptPage, TradingViewSkippedLayout, TradingViewSource, TradingViewSymbol, TradingViewWatchedLayout } from '../shared/tradingview';
 import { displaySymbol, isTradingViewScriptId, scriptFeeds, scriptListPages } from '../shared/tradingview';
-import { parseScriptSource, scriptSourceUrl } from '../shared/tradingview-scripts';
+import { parseScriptSearch, parseScriptSource, scriptSearchUrl, scriptSourceUrl, type TradingViewScriptSearch } from '../shared/tradingview-scripts';
 
 export { parseScriptSource };
 
@@ -544,6 +544,14 @@ export class TradingViewClient {
     const body = await this.json(scriptSourceUrl(scriptId, version), "the script's source");
     // The shared parser throws a plain Error; a refusal is still TradingView's answer, not an outage.
     try { return parseScriptSource(body); }
+    catch (error) { throw new TradingViewError((error as Error).message); }
+  }
+
+  // The name search TradingView's own Indicators dialog runs; open-source, protected and
+  // invite-only indicators alike, 50 at a time.
+  async scriptSearch(query: string, offset: number): Promise<TradingViewScriptSearch> {
+    const body = await this.json(scriptSearchUrl(query, offset), 'the script search');
+    try { return parseScriptSearch(body); }
     catch (error) { throw new TradingViewError((error as Error).message); }
   }
 

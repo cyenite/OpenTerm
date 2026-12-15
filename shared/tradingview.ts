@@ -183,7 +183,8 @@ export type TradingViewScriptFeed = (typeof scriptFeeds)[number];
 export const scriptListPages = 500;
 
 // TradingView's id for a published script: `PUB;` and 32 hex digits.
-export const isTradingViewScriptId = (value: unknown): value is string => typeof value === 'string' && /^PUB;[0-9a-f]{32}$/i.test(value);
+// Older published scripts have mixed-case ids (PUB;VfOPXWDH...), newer ones 32 hex digits.
+export const isTradingViewScriptId = (value: unknown): value is string => typeof value === 'string' && /^PUB;[A-Za-z0-9]{32}$/.test(value);
 
 // One script in one of TradingView's lists of open-source indicators.
 export interface TradingViewScriptListing {

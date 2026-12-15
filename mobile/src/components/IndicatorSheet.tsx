@@ -137,7 +137,7 @@ export function IndicatorSheet({ chart, onClose }: IndicatorSheetProps) {
       )}
       <SavedScripts chart={chart} title={needle ? 'Saved community scripts' : 'Your community scripts'} scripts={saved} />
       {isCommunitySearched && <CommunitySearch key={needle} chart={chart} query={query.trim()} />}
-      {!canSearchCommunity && <p className="community-status">Community indicators from TradingView are in the phone app.</p>}
+      {!canSearchCommunity && <p className="community-status">Community indicators from TradingView need the OpenTerm Feed, which this build has no address for.</p>}
     </Sheet>
   );
 }

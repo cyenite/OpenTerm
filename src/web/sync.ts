@@ -36,6 +36,9 @@ export interface WebSyncOptions {
   readonly fetch?: (url: string, init?: RequestInit) => Promise<Response>;
   // The kinds this app keeps; the engine carries the others along untouched.
   readonly kinds?: readonly RendererSyncKind[];
+  // Keeps this app's sync records and tab lock apart from another app on the same site: the phone
+  // layout at /m/ is a different device from the full web app beside it.
+  readonly space?: string;
 }
 
 // Google's answer as query parameters: the state named `google`, then Appwrite's user and token.
@@ -86,17 +89,19 @@ export class WebSync implements SyncApi {
   // Why the last return from Google signed nobody in; it stays until the next action.
   private googleError: string | null = null;
   private handler: ((request: SyncSourceRequest) => Promise<unknown>) | null = null;
+  private readonly lock: string;
   private readonly ready: Promise<void>;
   private readonly google: GoogleRoute;
   private readonly service: SyncService;
   private readonly sources: RendererSources;
   private readonly listeners = new Set<(view: SyncView) => void>();
 
-  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds }: WebSyncOptions) {
+  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, space }: WebSyncOptions) {
+    this.lock = space ? `${LOCK}-${space}` : LOCK;
     this.google = google ?? pageGoogleRoute();
     this.sources = new RendererSources({ send: (id, request) => this.ask(id, request) });
     this.service = new SyncService({
-      dir: '/openterm', fetch: send ?? ((url, init) => fetch(url, init)), cipher: browserStorage, platform: 'web', appVersion, deviceName: deviceName ?? browserName(),
+      dir: space ? `/openterm-${space}` : '/openterm', fetch: send ?? ((url, init) => fetch(url, init)), cipher: browserStorage, platform: 'web', appVersion, deviceName: deviceName ?? browserName(),
       send: (view) => this.publish(view),
       journal: (message) => console.info(`Sync: ${message}`),
       openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
@@ -166,11 +171,11 @@ export class WebSync implements SyncApi {
     const locks = navigator.locks;
     if (!locks) return this.begin();
     return new Promise((resolve, reject) => {
-      void locks.request(LOCK, { ifAvailable: true }, (lock) => {
+      void locks.request(this.lock, { ifAvailable: true }, (lock) => {
         if (lock) return this.holdWhile(this.begin().then(resolve, (error: Error) => { reject(error); throw error; }));
         this.isElsewhere = true;
         resolve();
-        void locks.request(LOCK, () => {
+        void locks.request(this.lock, () => {
           this.isElsewhere = false;
           return this.holdWhile(this.begin().then(() => this.publish(this.service.view())));
         });

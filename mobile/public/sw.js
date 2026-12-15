@@ -1,13 +1,15 @@
 // Keeps the app itself on the phone so it opens without a connection. Prices come from the feed's
 // own origin and are never cached here: a chart must not show yesterday's data as today's.
-const CACHE = 'openterm-charts-v1';
+// Its own name: in a browser it shares the origin with the full web app, whose caches are
+// openterm-charts-*, and each worker clears only its own.
+const CACHE = 'openterm-phone-v1';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['./', './manifest.webmanifest', './icons/mark.svg'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('openterm-phone-') && key !== CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (event) => {

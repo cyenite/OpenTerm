@@ -7,6 +7,8 @@ import { chartTimeframeOf, pineSourceProblem, pineStudyPrefix, pineStudyType, re
 import { deleteScripts, loadScriptRecords, loadSource, saveScript, saveSource } from '../../src/lib/pine/pine-storage';
 import { pineStudyDefinition, type PineStudyHost } from '../../src/lib/pine/pine-study';
 import { Store } from '../../src/lib/store';
+import { TradingViewRelayClient } from '../../src/web/tradingview';
+import { feedUrl } from './config';
 import { feed } from './feed';
 import { isNativeApp } from './native';
 
@@ -23,8 +25,9 @@ export interface CommunityState {
   readonly error: string;
 }
 
-// TradingView refuses cross-site requests, so only the native app's HTTP can reach it.
-export const canSearchCommunity = isNativeApp;
+// TradingView refuses cross-site requests: the native app asks it through native HTTP, a phone's
+// browser through the OpenTerm Feed's relay.
+export const canSearchCommunity = isNativeApp || !!feedUrl;
 
 export const community = new Store<CommunityState>({ scripts: [], notes: {}, error: '' });
 
@@ -41,8 +44,9 @@ const registered = new Map<string, () => void>();
 
 const byName = (left: PineScript, right: PineScript) => left.name.localeCompare(right.name);
 
+const relay = new TradingViewRelayClient(feedUrl || undefined, (url, init) => fetch(url, init));
+
 async function nativeJson(url: string): Promise<unknown> {
-  if (!canSearchCommunity) throw new Error('Community indicators are in the phone app.');
   // TradingView answers 403 to a request without a user agent; the WebView's own is sent.
   const request = CapacitorHttp.get({ url, headers: { Accept: 'application/json', 'User-Agent': navigator.userAgent }, responseType: 'json', connectTimeout: TIMEOUT_MS, readTimeout: TIMEOUT_MS });
   const response = await request.catch(() => {
@@ -57,12 +61,14 @@ async function nativeJson(url: string): Promise<unknown> {
   }
 }
 
+const fetchSource = (scriptId: string, version: number): Promise<string> => (isNativeApp ? fetchScriptSource(nativeJson, scriptId, version) : relay.scriptSource(scriptId, version));
+
 async function savedOrFetchedSource(id: string): Promise<string> {
   const saved = await loadSource(id);
   if (saved !== undefined) return saved;
   const origin = community.get().scripts.find((script) => script.id === id)?.origin;
   if (origin?.kind !== 'tradingview') throw new Error('The script\'s source is missing; add it again.');
-  const fetched = await fetchScriptSource(nativeJson, origin.scriptId, origin.version);
+  const fetched = await fetchSource(origin.scriptId, origin.version);
   await saveSource(id, fetched);
   return fetched;
 }
@@ -114,7 +120,7 @@ export const communityReady: Promise<void> = (typeof indexedDB === 'undefined' ?
   })
   .catch((error: unknown) => community.set({ error: `Saved community scripts could not be loaded: ${(error as Error).message}` }));
 
-export const searchCommunity = (query: string, offset = 0): Promise<TradingViewScriptSearch> => searchScripts(nativeJson, query, offset);
+export const searchCommunity = (query: string, offset = 0): Promise<TradingViewScriptSearch> => (isNativeApp ? searchScripts(nativeJson, query, offset) : relay.scriptSearch(query, offset));
 
 export function savedScriptOf(scriptId: string): PineScript | undefined {
   return community.get().scripts.find((script) => script.origin.kind === 'tradingview' && script.origin.scriptId === scriptId);
@@ -126,7 +132,7 @@ export async function saveCommunityScript(match: TradingViewScriptMatch): Promis
   const existing = savedScriptOf(match.scriptId);
   if (existing?.origin.kind === 'tradingview' && existing.origin.version === match.version) return existing;
   if (match.access !== 'open') throw new Error('Its source is not public, so it runs on TradingView only.');
-  const source = await fetchScriptSource(nativeJson, match.scriptId, match.version);
+  const source = await fetchSource(match.scriptId, match.version);
   const problem = pineSourceProblem(source);
   if (problem) throw new Error(problem);
   const declaration = await inspectPine(source);

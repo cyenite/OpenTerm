@@ -46,3 +46,18 @@ test('an unreadable answer, a missing feed or no connection is reported plainly'
   await assert.rejects(new TradingViewRelayClient(undefined, fetch).scriptList('popular', 1), /no address/);
   await assert.rejects(new TradingViewRelayClient('https://feed.example.test', async () => { throw new TypeError('Failed to fetch'); }).scriptList('popular', 1), /could not be reached/);
 });
+
+test("a search is read from the relay, and a match that fails the shared checks is left out", async () => {
+  const match = { likes: 12, version: 3, url: 'https://www.tradingview.com/script/6SgfnZ2H/', name: 'CKD', author: 'builtbyuba', scriptId, access: 'open', isOverlay: true };
+  const { client, seen } = relay(() => Response.json({ nextOffset: 50, scripts: [match, { ...match, url: 'https://evil.example.com/script/x/' }, { ...match, access: 'secret' }] }));
+  assert.deepEqual(await client.scriptSearch('CKD', 0), { nextOffset: 50, scripts: [match] });
+  assert.equal(seen[0].url, 'https://feed.example.test/tradingview/search?q=CKD&offset=0');
+  await assert.rejects(relay(() => Response.json({ scripts: [] })).client.scriptSearch('rsi', 0), /unreadable search/);
+});
+
+test('older mixed-case script ids are accepted alongside hex ones', async () => {
+  const older = 'PUB;VfOPXWDHgMvY6dsk8Gv8z0Bq3jQ7rTla';
+  const { client, seen } = relay(() => Response.json({ source: '//@version=4' }));
+  assert.equal(await client.scriptSource(older, 1), '//@version=4');
+  assert.equal(seen.length, 1);
+});

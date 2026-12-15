@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { isWeb } from '../../lib/platform';
+import { isTouchPhone, openPhoneLayout } from '../../lib/phone-layout';
 import { TabBar } from '../ChartWorkspace';
 import { SymbolButton } from '../Toolbar';
 import { TopBarPrice } from './TradeHeader';
@@ -28,6 +29,7 @@ function PagesMenu({ onDone }: PagesMenuProps) {
         {!isWeb && <button type="button" className="row mi tap" onClick={() => { workspace.set({ page: 'accounts' }); onDone(); }}><Glyph name="accounts" />Accounts</button>}
         <button type="button" className="row mi tap" onClick={() => { openSettings(); onDone(); }}><Glyph name="cog" />Settings<span className="kbd">Ctrl ,</span></button>
         <button type="button" className="row mi tap" onClick={() => { openPalette(); onDone(); }}><Glyph name="search" />Search commands<span className="kbd">Ctrl K</span></button>
+        {isWeb && isTouchPhone() && <button type="button" className="row mi tap" onClick={openPhoneLayout}><Glyph name="phone" />Phone layout</button>}
       </div>
     </>
   );

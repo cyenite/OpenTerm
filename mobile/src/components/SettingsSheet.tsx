@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { feed, type FeedStatus } from '../feed';
 import { prefs, type Prefs } from '../prefs';
+import { isNativeApp } from '../native';
+import { openFullSite } from '../../../src/lib/phone-layout';
 import { AccountSection } from './AccountSection';
 import { DragSheet, type Detent } from './DragSheet';
 import { Icon } from './Icon';
@@ -96,6 +98,13 @@ export function SettingsSheet({ onClose }: SettingsSheetProps) {
                 <span className="grow">Show the welcome screen</span>
                 <Icon name="chevr" />
               </button>
+              {!isNativeApp && (
+                <button className="list-row tap" onClick={openFullSite}>
+                  <Icon name="globe" />
+                  <span className="grow">Full site<small>The desktop layout, with every panel and tool</small></span>
+                  <Icon name="chevr" />
+                </button>
+              )}
             </div>
           </section>
         </>
