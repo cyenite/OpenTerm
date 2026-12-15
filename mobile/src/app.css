@@ -66,7 +66,9 @@ li { list-style: none; }
 /* chart: a flat top bar, the chart, and the controls under it, all on the chart's own background */
 .chart-screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 .chart-screen > .notice { margin: 0 calc(16px + env(safe-area-inset-right)) 6px calc(16px + env(safe-area-inset-left)); }
-.top-bar { flex: none; overflow: hidden; touch-action: pan-y; padding: calc(env(safe-area-inset-top) + 6px) calc(16px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left)); }
+/* iOS 26 blurs the top of a home-screen app unless a full-width, opaque, fixed or sticky box covers
+   the top centre; sticky with a solid background is what turns its blur into this bar's colour. */
+.top-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); flex: none; overflow: hidden; touch-action: pan-y; padding: calc(env(safe-area-inset-top) + 6px) calc(16px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left)); }
 .top-bar-slide { display: flex; align-items: center; gap: 12px; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.28s; }
 .top-bar.is-swiping .top-bar-slide { transition: none; }
 .top-bar-slide[data-arrival="next"] { animation: arrive-next 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
