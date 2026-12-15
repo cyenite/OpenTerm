@@ -21,6 +21,7 @@ const glyphs = {
   line: <path d="M2 11.5l3.5-4.5 3 2.5L14 4" />,
   indicators: <path d="M2 12c2 0 2.5-8 4.5-8S9 12 11 12s2-4 3-4" />,
   alert: <path d="M4 11V7a4 4 0 018 0v4l1 1.5H3L4 11zM6.5 14h3" />,
+  calendar: <><rect x="2.5" y="3.5" width="11" height="10" rx="1.5" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></>,
   replay: <path d="M4 3v10M13 3L7 8l6 5z" />,
   undo: <path d="M5.5 3L2.5 6l3 3M2.5 6h6.5a3.75 3.75 0 010 7.5H6" />,
   redo: <path d="M10.5 3l3 3-3 3M13.5 6H7a3.75 3.75 0 000 7.5h3" />,

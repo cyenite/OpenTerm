@@ -286,3 +286,21 @@
 .a5 .ticket-submit:disabled { opacity: var(--alpha-disabled); cursor: default; }
 .position-dialog > .ticket-foot { padding-top: 12px; padding-bottom: 12px; }
 .position-tools { display: flex; flex-wrap: wrap; gap: var(--space-6) var(--space-16); padding: 12px 20px 18px; border-top: 1px solid var(--sep); }
+.ecal-filters { display: flex; flex-direction: column; gap: var(--space-8); margin-bottom: var(--space-12); }
+.a5 .ecal-impact.is-high.is-on { background: color-mix(in srgb, var(--down-t) 17%, transparent); color: var(--down-t); }
+.a5 .ecal-impact.is-medium.is-on { background: color-mix(in srgb, var(--orange-t) 17%, transparent); color: var(--orange-t); }
+.ecal-list { max-height: min(56vh, 520px); }
+.ecal-day { width: 100%; border-collapse: collapse; margin-bottom: var(--space-12); font-size: 12.5px; }
+.ecal-day caption { text-align: left; padding: 6px 8px; font-weight: 700; }
+.ecal-day th { height: 26px; padding: 0 8px; text-align: left; font-size: 11.5px; font-weight: 600; color: var(--label2); white-space: nowrap; }
+.ecal-day td { padding: 6px 8px; border-top: 1px solid var(--sep); vertical-align: top; }
+.ecal-day tr.is-past td { color: var(--label2); }
+.ecal-day .ecal-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ecal-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ecal-until { display: block; font-size: 11px; color: var(--label2); }
+.ecal-ccy { font-weight: 700; }
+.ecal-title { width: 100%; }
+.ecal-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--label2); vertical-align: 1px; }
+.ecal-dot.is-high { background: var(--down-t); }
+.ecal-dot.is-medium { background: var(--orange-t); }
+.ecal-foot { justify-content: space-between; align-items: center; }

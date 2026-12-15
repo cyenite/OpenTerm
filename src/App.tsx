@@ -13,6 +13,7 @@ import { PriceAlertNotice } from './components/PriceAlertNotice';
 import { DrawingObjectsDialog } from './components/dialogs/DrawingObjectsDialog';
 import { SymbolSpecificationDialog } from './components/dialogs/SymbolSpecificationDialog';
 import { PriceAlertsDialog } from './components/dialogs/PriceAlertsDialog';
+import { EconomicCalendarDialog } from './components/dialogs/EconomicCalendarDialog';
 import { WorkspacePresetDialog } from './components/dialogs/WorkspacePresetDialog';
 import { IndicatorsDialog } from './components/dialogs/IndicatorsDialog';
 import { BacktestDialog } from './components/backtest/BacktestDialog';
@@ -74,6 +75,7 @@ function ActiveDialog({ dialog }: ActiveDialogProps) {
     case 'profile': return <WorkspacePresetDialog />;
     case 'template': return <WorkspacePresetDialog chartId={dialog.chartId} />;
     case 'alerts': return <PriceAlertsDialog />;
+    case 'calendar': return <EconomicCalendarDialog />;
     case 'indicators': return <IndicatorsDialog initialSection={dialog.section} />;
     case 'backtests': return <BacktestDialog />;
     case 'backtestPosition': return <BacktestPositionDialog ticket={dialog.ticket} />;
