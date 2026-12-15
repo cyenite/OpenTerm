@@ -1,5 +1,8 @@
 import type { TradingViewAccount, TradingViewChange, TradingViewChartSettings, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingSet, TradingViewDrawingTemplate, TradingViewLineToolData, TradingViewOrigin, TradingViewPointData, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptFeed, TradingViewScriptListing, TradingViewScriptPage, TradingViewSkippedLayout, TradingViewSource, TradingViewSymbol, TradingViewWatchedLayout } from '../shared/tradingview';
 import { displaySymbol, isTradingViewScriptId, scriptFeeds, scriptListPages } from '../shared/tradingview';
+import { parseScriptSource, scriptSourceUrl } from '../shared/tradingview-scripts';
+
+export { parseScriptSource };
 
 interface LineToolRecord extends TradingViewLineToolData {
   ownerSource?: string;
@@ -18,9 +21,6 @@ const sharedChartId = '_shared';
 const syncedChartId = 'UserSync';
 
 const defaultStorage = 'https://charts-storage.tradingview.com/charts-storage/';
-
-// TradingView's Pine service; its public script page asks it for the source (2026-10-16 build).
-const pineFacade = 'https://pine-facade.tradingview.com/pine-facade';
 
 // `script.access` on a script page for an open-source script; protected and invite-only scripts
 // run on TradingView's servers and their source is never sent.
@@ -297,15 +297,6 @@ export function parseScriptList(html: string, before: number): TradingViewScript
   throw new TradingViewError('TradingView sent a scripts page without its list.');
 }
 
-export function parseScriptSource(body: unknown): string {
-  if (isRecord(body) && body.success === false) {
-    const reason = text(body.reason);
-    throw new TradingViewError(`TradingView would not send the script's source${reason ? `: ${reason}` : ''}.`);
-  }
-  if (!isRecord(body) || typeof body.source !== 'string' || !body.source.trim()) throw new TradingViewError("TradingView did not send the script's source. Only open-source scripts can be imported.");
-  return body.source;
-}
-
 // The error TradingView gives, such as "JWT validation failed", for the message the user sees.
 async function reasonOf(response: Response): Promise<string | undefined> {
   try {
@@ -550,7 +541,7 @@ export class TradingViewClient {
 
   async scriptSource(scriptId: string, version: number): Promise<string> {
     if (!isTradingViewScriptId(scriptId) || !Number.isInteger(version) || version < 1) throw new TradingViewError('That is not a published TradingView script.');
-    return parseScriptSource(await this.json(`${pineFacade}/get/${encodeURIComponent(scriptId)}/${version}?no_4xx=true`, "the script's source"));
+    return parseScriptSource(await this.json(scriptSourceUrl(scriptId, version), "the script's source"));
   }
 
   private async sourceTools(account: TradingViewAccount, source: TradingViewSource): Promise<LineToolRecord[]> {

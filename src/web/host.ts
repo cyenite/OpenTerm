@@ -122,5 +122,5 @@ const automation: AutomationApi = {
 window.automation = automation;
 window.journaling = unavailable('Journaling') as JournalingApi;
 window.updates = unavailable('Updates') as UpdateApi;
-window.sync = new WebSync(env.VITE_OPENTERM_ACCOUNT_URL || undefined, env.VITE_OPENTERM_VERSION);
+window.sync = new WebSync({ accountUrl: env.VITE_OPENTERM_ACCOUNT_URL || undefined, appVersion: env.VITE_OPENTERM_VERSION });
 window.agent = { ...unavailable('The AI agent'), serve: () => undefined } as AgentApi;

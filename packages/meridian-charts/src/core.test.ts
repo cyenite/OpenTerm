@@ -141,6 +141,9 @@ test('time labels use clock times within a day and dates at day boundaries', () 
   assert.match(formatCrosshairTime(Date.UTC(2026, 9, 14, 9, 30, 15), 5000), /09:30:15$/);
   assert.equal(precisionOf(0.00001), 5);
   assert.equal(precisionOf(0.25), 2);
+  assert.equal(precisionOf(10 ** -5), 5);
+  assert.equal(precisionOf(10 ** -3), 3);
+  assert.equal(precisionOf(1e-8), 8);
 });
 
 test('every catalogued tool has a definition and an icon', () => {

@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json } from '../../shared/sync';
+import type { PineScript } from '../../src/lib/pine/pine-record';
+import { migrateDrawing, type Drawing } from '../../src/lib/chart-model';
+import { checkPreferences, drawingMap, watchlistsFromMap, workspacePreferences, type Records } from '../../src/lib/sync-model';
+import { workspace as desktop } from '../../src/lib/workspace';
+import { pineRecords, syncedPineScript } from '../../src/lib/sync-source-kit';
+import { applyDrawings, desktopSymbol, drawingRecords, phoneLookOf, phoneSymbol, phoneWatchlist, preferenceRecords, watchlistRecord } from './sync-records';
+
+const line = (id: string, price: number): Drawing => migrateDrawing({
+  id, type: 'horizontal-line', paneId: 'price', anchors: [{ time: 1_700_000_000_000, price }], style: { lineColor: '#2962ff', lineWidth: 1, lineStyle: 'solid' }, locked: false, visible: true, zIndex: 0, createdAt: 1,
+})!;
+
+const symbol = (name: string): Json => ({ kind: 'symbol', name });
+const section = (id: string, name: string): Json => ({ kind: 'section', id, name, isCollapsed: false });
+
+// The forex market's record as the desktop writes it: two lists, sections, a broker symbol, another
+// feed's symbol and one market listed twice.
+const desktopWatchlists: Json = {
+  main: {
+    name: 'Majors',
+    entries: [
+      section('s-fx', 'Forex'), symbol('OPENTERM:EURUSD'), symbol('EURUSD.m'), symbol('OPENTERM:GBPUSD'),
+      section('s-metals', 'Metals'), symbol('OPENTERM:XAUUSD'), symbol('HYPERLIQUID:BTC'), symbol('OPENTERM:EURUSD'),
+    ],
+  },
+  second: { name: 'Indices', entries: [symbol('OPENTERM:US500')] },
+  '#order': ['main', 'second'],
+};
+
+test('phone names are the OpenTerm Feed names; other feeds keep their prefix and broker symbols have none', () => {
+  assert.equal(desktopSymbol('EURUSD'), 'OPENTERM:EURUSD');
+  assert.equal(desktopSymbol('HYPERLIQUID:BTC'), 'HYPERLIQUID:BTC');
+  assert.equal(phoneSymbol('OPENTERM:EURUSD'), 'EURUSD');
+  assert.equal(phoneSymbol('HYPERLIQUID:BTC'), 'HYPERLIQUID:BTC');
+  assert.equal(phoneSymbol('EURUSD.m'), null);
+});
+
+test('the phone shows the first forex list and gives a desktop record back unchanged', () => {
+  const names = phoneWatchlist(desktopWatchlists);
+  assert.deepEqual(names, ['EURUSD', 'GBPUSD', 'XAUUSD', 'HYPERLIQUID:BTC']);
+  assert.equal(watchlistRecord(desktopWatchlists, names, 'phone-list'), desktopWatchlists);
+});
+
+test('a phone edit keeps sections, broker rows and the other lists', () => {
+  const edited = watchlistRecord(desktopWatchlists, ['XAUUSD', 'EURUSD', 'HYPERLIQUID:BTC', 'USDJPY'], 'phone-list') as Record<string, Json>;
+  // GBPUSD goes; the phone's rows fill their own slots in the phone's order; USDJPY comes last.
+  assert.deepEqual((edited.main as { entries: Json[] }).entries, [
+    section('s-fx', 'Forex'), symbol('OPENTERM:XAUUSD'), symbol('EURUSD.m'),
+    section('s-metals', 'Metals'), symbol('OPENTERM:EURUSD'), symbol('OPENTERM:EURUSD'), symbol('HYPERLIQUID:BTC'), symbol('OPENTERM:USDJPY'),
+  ]);
+  assert.equal((edited.main as { name: string }).name, 'Majors');
+  assert.equal(edited.second, (desktopWatchlists as Record<string, Json>).second);
+  assert.deepEqual(edited['#order'], ['main', 'second']);
+  assert.doesNotThrow(() => watchlistsFromMap('fx', edited, ''));
+  assert.deepEqual(phoneWatchlist(edited), ['XAUUSD', 'EURUSD', 'HYPERLIQUID:BTC', 'USDJPY']);
+});
+
+test('with no forex lists yet the phone starts one the desktop can read', () => {
+  const created = watchlistRecord(undefined, ['EURUSD', 'XAUUSD'], 'phone-list');
+  assert.deepEqual(created, { 'phone-list': { name: 'Watchlist', entries: [symbol('OPENTERM:EURUSD'), symbol('OPENTERM:XAUUSD')] }, '#order': ['phone-list'] });
+  assert.doesNotThrow(() => watchlistsFromMap('fx', created, ''));
+});
+
+const desktopDrawings: Records = {
+  'OPENTERM:EURUSD': drawingMap([line('d1', 1.1), line('d2', 1.2)]),
+  'HYPERLIQUID:BTC': drawingMap([line('d3', 60_000)]),
+  EURUSD: drawingMap([line('d4', 1.15)]),
+};
+
+test('drawings round-trip: the phone keeps broker charts\' drawings aside and sends them back', () => {
+  const applied = applyDrawings({ bySymbol: {}, others: {} }, { upserts: desktopDrawings, deletes: [] });
+  assert.deepEqual(Object.keys(applied.bySymbol).sort(), ['EURUSD', 'HYPERLIQUID:BTC']);
+  assert.deepEqual(applied.bySymbol.EURUSD.map((drawing) => drawing.id), ['d1', 'd2']);
+  assert.deepEqual(Object.keys(applied.others), ['EURUSD']);
+  assert.deepEqual(drawingRecords(applied), desktopDrawings);
+});
+
+test('a deletion removes the phone\'s drawings or the kept ones by id', () => {
+  const applied = applyDrawings({ bySymbol: {}, others: {} }, { upserts: desktopDrawings, deletes: [] });
+  const removed = applyDrawings(applied, { upserts: {}, deletes: ['OPENTERM:EURUSD', 'EURUSD'] });
+  assert.deepEqual(Object.keys(removed.bySymbol), ['HYPERLIQUID:BTC']);
+  assert.deepEqual(removed.others, {});
+  const emptied = applyDrawings(applied, { upserts: { 'HYPERLIQUID:BTC': { '#order': [] } }, deletes: [] });
+  assert.equal(emptied.bySymbol['HYPERLIQUID:BTC'], undefined);
+});
+
+// The desktop's own workspace preferences record, with a theme and colours the phone has.
+const desktopWorkspace = workspacePreferences(desktop.get()) as { look: object };
+const workspace: Json = { ...desktopWorkspace, theme: 'tokyo-night', look: { ...desktopWorkspace.look, up: 'blue', hue: 210 } };
+
+const desktopPreferences: Records = { workspace, tradeAssistant: { isOn: true }, risk: { maxRisk: 1 }, 'riskTicket:fx': { lots: 0.1 } };
+
+test('the phone reads the theme and candle colours from the desktop\'s workspace preferences', () => {
+  assert.deepEqual(phoneLookOf(workspace), { skin: 'tokyo', up: 'blue' });
+  assert.deepEqual(phoneLookOf({ theme: 'system' }), { skin: 'system' });
+  assert.deepEqual(phoneLookOf({ theme: 'imported-theme', look: { up: 'nope' } }), {});
+});
+
+test('preferences round-trip, and a phone edit changes only the theme or the candle colours', () => {
+  const seen = { skin: 'tokyo', up: 'blue' } as const;
+  assert.equal(preferenceRecords(desktopPreferences, seen, seen), desktopPreferences);
+  const themed = preferenceRecords(desktopPreferences, { skin: 'paper', up: 'blue' }, seen);
+  assert.deepEqual(themed, { ...desktopPreferences, workspace: { ...(workspace as object), theme: 'paper' } });
+  const coloured = preferenceRecords(desktopPreferences, { skin: 'tokyo', up: 'safe' }, seen);
+  assert.deepEqual((coloured.workspace as { look: Json }).look, { ...((workspace as { look: object }).look), up: 'safe' });
+  assert.equal((coloured.workspace as { theme: string }).theme, 'tokyo-night');
+  for (const [id, value] of Object.entries(coloured)) assert.doesNotThrow(() => checkPreferences(value, id));
+});
+
+test('a theme the phone does not have stays until the phone picks another', () => {
+  const imported = { ...desktopPreferences, workspace: { ...(workspace as object), theme: 'imported-theme' } };
+  const seen = { skin: 'dark', up: 'blue' } as const;
+  assert.equal(preferenceRecords(imported, seen, seen), imported);
+  assert.equal((preferenceRecords(imported, { skin: 'dark', up: 'green' }, seen).workspace as { theme: string }).theme, 'imported-theme');
+  assert.equal((preferenceRecords(imported, { skin: 'nord', up: 'blue' }, seen).workspace as { theme: string }).theme, 'nord');
+});
+
+test('with no workspace record yet the phone sends only its theme', () => {
+  assert.deepEqual(preferenceRecords({}, { skin: 'system', up: 'green' }, null), { workspace: { theme: 'system' } });
+});
+
+test('Pine scripts round-trip: TradingView ones without their source, pasted ones with it', async () => {
+  const tradingView: Json = {
+    name: 'Squeeze', shortName: 'SQZ', author: 'someone', license: 'MPL-2.0', importedAt: 5, overlay: false,
+    origin: { kind: 'tradingview', likes: 3, version: 4, url: 'https://www.tradingview.com/script/abc/', author: 'someone', scriptId: 'PUB;abc' }, inputs: [],
+  };
+  const pasted: Json = { name: 'Mine', shortName: '', author: null, license: null, importedAt: 6, overlay: true, origin: { kind: 'pasted' }, inputs: [], source: '//@version=5\nindicator("Mine")\nplot(close)' };
+  const records: Records = { tv: tradingView, own: pasted };
+  const scripts: PineScript[] = [];
+  const sources = new Map<string, string>();
+  for (const [id, value] of Object.entries(records)) {
+    const { script, source } = syncedPineScript(value, id);
+    scripts.push(script);
+    if (source !== undefined) sources.set(id, source);
+  }
+  assert.equal(sources.has('tv'), false);
+  assert.deepEqual(await pineRecords(scripts, async (id) => sources.get(id)), records);
+});

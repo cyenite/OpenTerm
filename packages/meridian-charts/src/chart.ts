@@ -367,6 +367,9 @@ const ZOOM_EASE_MS = 45;
 const ZOOM_REST = 0.004;
 const ZOOM_BUTTON_NOTCHES = 2.4;
 const RETURN_MS = 360;
+// A finger held this long within TOUCH_SLOP pixels shows the crosshair instead of panning.
+const TOUCH_PRESS_MS = 400;
+const TOUCH_SLOP = 8;
 const NARROW_PLOT = 380;
 
 let nextChartId = 0;
@@ -507,6 +510,11 @@ export class MeridianChart {
   private zoomPending = 0;
   private zoomAnchorX = 0;
   private pointerTime = 0;
+  private pinch: { distance: number; midX: number } | null = null;
+  private pressTimer?: ReturnType<typeof setTimeout>;
+  private pressStart: Pt | null = null;
+  private isTouchCrosshair = false;
+  private readonly touches = new Map<number, Pt>();
   private isAway = false;
   private isCrosshairFrame = false;
   private clockOffsetMs = 0;
@@ -583,6 +591,8 @@ export class MeridianChart {
     this.main.setAttribute('role', 'application');
     this.main.setAttribute('aria-label', 'Price chart. Drag to scroll, use the mouse wheel or plus and minus to zoom.');
     this.canvas = element('canvas', 'mc-canvas', this.main);
+    // Pans and pinches are the chart's own; the page must not scroll or zoom under them.
+    this.canvas.style.touchAction = 'none';
     this.context = this.canvas.getContext('2d')!;
     this.overlay = element('canvas', 'mc-canvas mc-overlay', this.main);
     this.overlay.setAttribute('aria-hidden', 'true');
@@ -677,6 +687,7 @@ export class MeridianChart {
     this.view.cancelAnimationFrame(this.liveFrame);
     this.stopMotion();
     clearInterval(this.countdownTimer);
+    clearTimeout(this.pressTimer);
     this.unsubscribe?.();
     this.closeDialog?.();
     this.closeMenu?.();
@@ -1904,6 +1915,7 @@ export class MeridianChart {
   }
 
   private onPointerDown = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' && this.touchDown(event)) return;
     this.stopMotion();
     this.closeTextEditor(true);
     this.main.focus({ preventScroll: true });
@@ -1980,6 +1992,7 @@ export class MeridianChart {
   };
 
   private onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' && this.touchMove(event)) return;
     const p = this.point(event);
     this.isCtrlDown = event.ctrlKey || event.metaKey;
     this.isShiftDown = event.shiftKey;
@@ -1995,6 +2008,7 @@ export class MeridianChart {
   };
 
   private onPointerUp = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' && this.touchUp(event)) return;
     const drag = this.drag;
     this.drag = null;
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
@@ -2024,6 +2038,98 @@ export class MeridianChart {
     if (!this.tool) this.updateHoverCursor(p);
     this.invalidate();
   };
+
+  // Touch: a second finger turns a pan into a pinch that zooms the time axis around the fingers'
+  // midpoint, and a finger held still on the chart shows the crosshair, which then follows it
+  // until it lifts. True when the event was handled here.
+  private touchDown(event: PointerEvent): boolean {
+    const p = this.point(event);
+    this.touches.set(event.pointerId, p);
+    clearTimeout(this.pressTimer);
+    if (this.touches.size === 2) {
+      const [a, b] = [...this.touches.values()];
+      this.drag = null;
+      this.stopMotion();
+      this.isTouchCrosshair = false;
+      this.hover = null;
+      this.pinch = { distance: Math.max(1, Math.abs(a.x - b.x)), midX: (a.x + b.x) / 2 };
+      this.emitHover();
+      this.invalidate();
+      this.canvas.setPointerCapture(event.pointerId);
+      return true;
+    }
+    if (this.touches.size > 2) return true;
+    // With a drawing tool armed a still finger is placing an anchor, not asking for the crosshair.
+    if (this.tool || this.draft || this.replay?.isSelecting) return false;
+    this.pressStart = p;
+    this.pressTimer = setTimeout(() => this.startTouchCrosshair(), TOUCH_PRESS_MS);
+    return false;
+  }
+
+  private touchMove(event: PointerEvent): boolean {
+    if (!this.touches.has(event.pointerId)) return false;
+    const p = this.point(event);
+    this.touches.set(event.pointerId, p);
+    if (this.pressStart && Math.hypot(p.x - this.pressStart.x, p.y - this.pressStart.y) > TOUCH_SLOP) {
+      clearTimeout(this.pressTimer);
+      this.pressStart = null;
+    }
+    if (this.pinch && this.touches.size >= 2) {
+      const [a, b] = [...this.touches.values()];
+      const distance = Math.max(1, Math.abs(a.x - b.x));
+      const midX = (a.x + b.x) / 2;
+      this.requestedView = null;
+      this.timeScale.pan(midX - this.pinch.midX);
+      this.timeScale.zoom(distance / this.pinch.distance, Math.max(1, Math.min(midX, this.plotWidth - 2)));
+      this.pinch = { distance, midX };
+      this.invalidate();
+      return true;
+    }
+    if (this.isTouchCrosshair) {
+      this.hover = p;
+      this.emitHover();
+      this.invalidate();
+      return true;
+    }
+    // Without a held finger, a touch pans without showing the crosshair.
+    if (this.drag) {
+      this.pointerTime = event.timeStamp;
+      this.continueDrag(this.drag, p);
+      this.invalidate();
+      return true;
+    }
+    return false;
+  }
+
+  private touchUp(event: PointerEvent): boolean {
+    if (!this.touches.delete(event.pointerId)) return false;
+    clearTimeout(this.pressTimer);
+    this.pressStart = null;
+    if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+    if (this.pinch) {
+      if (!this.touches.size) this.pinch = null;
+      return true;
+    }
+    if (this.isTouchCrosshair) {
+      this.isTouchCrosshair = false;
+      this.drag = null;
+      this.hover = null;
+      this.emitHover();
+      this.invalidate();
+      return true;
+    }
+    return false;
+  }
+
+  private startTouchCrosshair(): void {
+    if (!this.pressStart || this.touches.size !== 1 || this.drag?.kind !== 'pan') return;
+    this.drag = null;
+    this.isTouchCrosshair = true;
+    this.hover = this.pressStart;
+    this.pressStart = null;
+    this.emitHover();
+    this.invalidate();
+  }
 
   private onPointerLeave = (): void => {
     if (this.drag) return;
