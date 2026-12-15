@@ -3,6 +3,7 @@ node_modules/
 dist/
 dist-electron/
 dist-mobile/
+dist-web/
 release/
 
 # Logs and editor or OS files

@@ -19,6 +19,7 @@ These values are kept as designed. Each row is a pair that falls short, with a v
 
 | Token | Theme | Value | Falls short on | Needs | Value that passes |
 | --- | --- | --- | --- | --- | --- |
+| `label2` | Dark | `#A1A1A8` | fill on solid 4.48 | 4.5:1 | `#A4A4AB` |
 | `label2` | Tokyo Night | `#9099C6` | fill on glass 4.16; card-hi on glass 4.17 | 4.5:1 | `#99A2CC` |
 | `label2` | Nord | `#AAB5C9` | fill on glass 4.27; card-hi on glass 4.04 | 4.5:1 | `#B6C1D1` |
 | `label2` | Paper | `#655E50` | fill on glass 4.48 | 4.5:1 | `#625B4E` |

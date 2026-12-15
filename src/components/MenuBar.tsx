@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { isWeb } from '../lib/platform';
 import {
   closeActiveChart,
   newOrder,
@@ -122,7 +123,7 @@ export function useMenus(): { label: string; items: MenuItem[] }[] {
         { label: 'Side Panel', isChecked: state.isSideShown, action: () => togglePanel('isSideShown') },
         { label: 'Market Watch', shortcut: 'Ctrl+M', isChecked: state.isSideShown && state.sideTab === 'watch', action: () => showSide('watch', true) },
         { label: 'Data Window', shortcut: 'Ctrl+D', isChecked: state.isSideShown && state.sideTab === 'data', action: () => showSide('data', true) },
-        { label: 'AI Agent', shortcut: 'Ctrl+I', isChecked: state.isAgentPanelShown, action: () => togglePanel('isAgentPanelShown') },
+        ...(isWeb ? [] : [{ label: 'AI Agent', shortcut: 'Ctrl+I', isChecked: state.isAgentPanelShown, action: () => togglePanel('isAgentPanelShown') }]),
         ...unlessAnalysis([
           { label: 'Navigator', shortcut: 'Ctrl+N', isChecked: state.isSideShown && state.sideTab === 'navigator', action: () => showSide('navigator', true) },
           { label: 'Trading Panel', shortcut: 'Ctrl+T', isChecked: state.isToolboxShown, action: () => togglePanel('isToolboxShown') },
@@ -223,8 +224,7 @@ export function useMenus(): { label: string; items: MenuItem[] }[] {
     {
       label: 'Help',
       items: [
-        { label: 'Check for Updates', action: () => { showToolbox('journal'); requestUpdate('updates.check', {}); } },
-        separator,
+        ...(isWeb ? [] : [{ label: 'Check for Updates', action: () => { showToolbox('journal'); requestUpdate('updates.check', {}); } }, separator]),
         { label: 'Show the Walkthrough', action: () => startTour() },
         { label: 'Keyboard Shortcuts', action: () => openSettings('shortcuts') },
         { label: 'About OpenTerm', action: () => openSettings('about') },

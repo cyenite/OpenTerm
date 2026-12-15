@@ -16,7 +16,7 @@ import { CTraderLink, grantedAccounts, type CTraderTokenChange } from './ctrader
 import { DEFAULT_REDIRECT_URI, exchangeCode, type CTraderApp, type CTraderTokens } from './ctrader-auth';
 import { grantCode } from './ctrader-signin';
 import { HyperliquidFeed } from './hyperliquid-feed';
-import { OpenTermFeed } from './openterm-feed';
+import { OpenTermFeed } from '../shared/openterm-feed';
 import { shippedEndpoints } from './shipped-endpoints';
 import { feedOf, type FeedSymbol } from '../shared/feeds';
 import { UiLink } from './ui-link';
@@ -800,7 +800,7 @@ ipcMain.handle('settings:save', async (_event, next: ConnectionSettings) => chan
 
 hyperliquid.on('event', (event: TerminalEvent, data: unknown) => send(event, data));
 hyperliquid.on('journal', (message: string) => journal(message, 'Hyperliquid'));
-openTermFeed.on('event', (event: TerminalEvent, data: unknown) => send(event, data));
+openTermFeed.on('event', (event, data) => send(event, data));
 openTermFeed.on('journal', (message: string) => journal(message, 'OpenTerm Feed'));
 
 // Every data feed's markets for symbol search. One feed failing leaves the others listed; the

@@ -203,6 +203,7 @@
 /* Pages have no chart behind them, so nothing to blur. */
 .app:not([data-page="trading"]) .side { background: var(--solid); backdrop-filter: none; }
 
+.panel-grips { display: contents; }
 .a5 .grip { top: calc(var(--panel-top) + 20px); bottom: 30px; }
 .grip-side.is-left { left: calc(8px + var(--sw)); }
 .grip-side.is-right { right: calc(8px + var(--sw)); }
@@ -305,6 +306,8 @@
 }
 
 .side-search > span:nth-child(2) { flex: 1; }
+/* The key sits on a card on a fill, two grounds up, where label2 cannot reach 4.5:1. */
+.a5 .side-search .kbd { color: var(--label); }
 
 .page-nav { display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
 

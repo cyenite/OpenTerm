@@ -168,6 +168,6 @@ p.st-ban { margin-top: 12px; }
 .a5 .theme-search > input { height: 30px; color: var(--label); }
 .theme-search > input::-webkit-search-cancel-button { display: none; }
 .theme-shelf-cap { display: flex; align-items: baseline; gap: var(--space-6); margin: 0; }
-.theme-shelf-count { font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.7; }
+.theme-shelf-count { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--label2); }
 .a5 .skin { min-width: 0; }
 .skin-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

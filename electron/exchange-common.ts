@@ -40,4 +40,3 @@ export const formatPrice = (value: number, tickSize: number) => roundTo(value, t
 export const klineBar = (row: readonly string[]): Bar => ({
   time: Math.floor(num(row[0]) / 1000), open: num(row[1]), high: num(row[2]), low: num(row[3]), close: num(row[4]), volume: num(row[5]),
 });
-
