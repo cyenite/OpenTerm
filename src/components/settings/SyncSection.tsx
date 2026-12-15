@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { passphraseProblem, syncKindInfo, syncProgressLabel, syncStatuses, type SyncAttention, type SyncMethod, type SyncMethods, type SyncResolution, type SyncView } from '../../../shared/sync';
+import { passphraseProblem, syncKindInfo, syncProgressLabel, syncResolutions, syncStatuses, type SyncAttention, type SyncMethod, type SyncMethods, type SyncResolutionChoice, type SyncView } from '../../../shared/sync';
 import { confirmAction } from '../../lib/confirm';
 import { showNotice } from '../../lib/notice';
 import { isWeb } from '../../lib/platform';
@@ -360,23 +360,10 @@ function RecoveryStep({ view }: SyncStepProps) {
   );
 }
 
-interface Resolution {
-  readonly choice: SyncResolution;
-  readonly label: string;
-  readonly isAsked?: boolean;
-}
-
-const resolutions: Partial<Record<SyncAttention['reason'], readonly Resolution[]>> = {
-  held: [{ choice: 'useSynced', label: 'Restore from sync' }, { choice: 'allowDeletions', label: 'Delete everywhere', isAsked: true }],
-  join: [{ choice: 'merge', label: 'Merge' }, { choice: 'useSynced', label: 'Use synced data', isAsked: true }],
-  stale: [{ choice: 'useSynced', label: 'Use the synced data', isAsked: true }],
-  rollback: [{ choice: 'acceptHistory', label: 'I restored it on purpose' }],
-};
-
 const changeLine = (change: SyncAttention['changes'][number]) => `${syncKindInfo(change.kind).label}: ${change.removed} of ${change.total} removed ${change.side === 'local' ? `on ${here}` : 'on another computer'}`;
 
 // Removing data everywhere or replacing this computer's asks first: neither can be undone from sync.
-function askResolution(attention: SyncAttention, resolution: Resolution): Promise<boolean> {
+function askResolution(attention: SyncAttention, resolution: SyncResolutionChoice): Promise<boolean> {
   if (!resolution.isAsked) return Promise.resolve(true);
   if (resolution.choice === 'allowDeletions') {
     return confirmAction({
@@ -404,8 +391,8 @@ interface AttentionCalloutProps {
 
 function AttentionCallout({ attention }: AttentionCalloutProps) {
   const { error, isBusy, run } = useAction();
-  const choices = resolutions[attention.reason] ?? [];
-  const resolve = async (resolution: Resolution) => {
+  const choices = syncResolutions[attention.reason] ?? [];
+  const resolve = async (resolution: SyncResolutionChoice) => {
     if (isBusy || !await askResolution(attention, resolution)) return;
     void run('sync.resolve', { choice: resolution.choice });
   };

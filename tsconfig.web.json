@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["src/web", "src/*.d.ts"],
-  "exclude": ["src/web/**/*.test.ts"]
+  "include": ["src/web", "mobile/src", "src/*.d.ts"],
+  "exclude": ["src/web/**/*.test.ts", "mobile/**/*.test.ts"]
 }

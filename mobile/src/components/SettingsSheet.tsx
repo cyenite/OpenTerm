@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { feed, type FeedStatus } from '../feed';
 import { prefs, type Prefs } from '../prefs';
+import { AccountSection } from './AccountSection';
 import { DragSheet, type Detent } from './DragSheet';
 import { Icon } from './Icon';
 
@@ -69,6 +70,8 @@ export function SettingsSheet({ onClose }: SettingsSheetProps) {
               ))}
             </ul>
           </section>
+
+          <AccountSection />
 
           <section className="settings-group">
             <h2>Data</h2>

@@ -402,6 +402,31 @@ li { list-style: none; }
 .palette-dots .is-down { background: var(--down); }
 .status-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--label2); flex: none; }
 .status-dot.is-on { background: var(--good); }
+.status-dot.is-warn { background: var(--orange); }
+
+/* account */
+.account-card { display: grid; gap: 12px; padding: 14px; }
+.account-form { display: grid; gap: 12px; }
+.account-lead { font-size: 14px; line-height: 1.45; color: var(--label2); }
+.account-lead b { color: var(--label); }
+.account-or { text-align: center; font-size: 13px; color: var(--label2); }
+.account-status { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 500; }
+.account-status small { word-break: break-all; }
+.account-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-actions > button { flex: 1 1 140px; }
+.account-attention { display: grid; gap: 10px; margin: 0; }
+.account-attention ul { display: grid; gap: 2px; font-size: 13px; }
+.account-confirm { display: grid; gap: 10px; }
+.account-confirm p { font-size: 14px; }
+.account-error { font-size: 13.5px; color: var(--down-t); }
+.field-label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; color: var(--label2); }
+.field-label .note-field { width: 100%; box-sizing: border-box; font-size: 16px; }
+.field-hint { margin-top: -6px; font-size: 12.5px; color: var(--label2); }
+.secondary-button, .danger-button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 16px; border-radius: calc(14px * var(--rs)); font-size: 15px; font-weight: 500; }
+.secondary-button { background: var(--card-hi); color: var(--label); }
+.danger-button { background: var(--down-soft); color: var(--down-t); }
+.primary-button[aria-disabled="true"], .secondary-button[aria-disabled="true"], .danger-button[aria-disabled="true"] { opacity: var(--alpha-disabled); }
 
 /* welcome */
 .welcome { height: 100%; overflow-y: auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 56px) 24px calc(env(safe-area-inset-bottom) + 24px); }

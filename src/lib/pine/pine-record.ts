@@ -43,3 +43,5 @@ export function restorePineScripts(value: readonly unknown[]): PineScript[] {
     }];
   });
 }
+
+export const restorePineScript = (value: unknown): PineScript | null => restorePineScripts([value])[0] ?? null;
