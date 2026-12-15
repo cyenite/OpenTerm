@@ -38,13 +38,15 @@ class BrowserSocket extends EventEmitter implements StreamSocket {
     this.socket.close();
   }
 
-  // Not every WebSocket follows an error with 'close' (Node's on the Linux and Windows CI runners
-  // did not), so the close is reported here, once.
+  // Not every WebSocket follows an error with 'close' (Node's on the CI runners did not, and closing
+  // it there fired 'error' again at once), so this marks the socket closed before anything else runs
+  // and reports the close itself, once.
   private fail(error: Error): void {
     if (this.isClosed) return;
+    this.isClosed = true;
     if (this.listenerCount('error')) this.emit('error', error);
     this.socket.close();
-    this.closed();
+    this.emit('close');
   }
 
   private closed(): void {

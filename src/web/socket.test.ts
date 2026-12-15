@@ -49,3 +49,27 @@ test('an error with no close after it still reports one close', () => {
     globalThis.WebSocket = real;
   }
 });
+
+test('a socket that errors again as it closes still reports one error and one close', () => {
+  const real = globalThis.WebSocket;
+  class ErrorOnClose extends EventTarget {
+    static readonly OPEN = 1;
+    readyState = 0;
+    constructor() { super(); queueMicrotask(() => this.dispatchEvent(new Event('error'))); }
+    close() { this.dispatchEvent(new Event('error')); }
+    send() { /* never open */ }
+  }
+  globalThis.WebSocket = ErrorOnClose as unknown as typeof WebSocket;
+  try {
+    const socket = openBrowserSocket('ws://127.0.0.1:9');
+    const events: string[] = [];
+    socket.on('error', () => events.push('error'));
+    socket.on('close', () => events.push('close'));
+    return new Promise<void>((resolve) => setTimeout(() => {
+      assert.deepEqual(events, ['error', 'close']);
+      resolve();
+    }, 10));
+  } finally {
+    globalThis.WebSocket = real;
+  }
+});
