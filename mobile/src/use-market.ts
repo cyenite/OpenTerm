@@ -22,9 +22,14 @@ export function formatPrice(value: number, digits: number): string {
   return format.format(value);
 }
 
-export const formatSigned = (value: number, digits: number) => Number.isFinite(value) ? `${value >= 0 ? '+' : '-'}${formatPrice(Math.abs(value), digits)}` : '';
+// U+2212, not a hyphen: with tabular figures Inter sets a hyphen as wide as a digit, which leaves
+// a gap after it, while the minus sign is drawn to fill that width like the plus.
+const MINUS = '\u2212';
+const signOf = (value: number) => value >= 0 ? '+' : MINUS;
 
-export const formatPercent = (value: number) => Number.isFinite(value) ? `${value >= 0 ? '+' : '-'}${Math.abs(value).toFixed(2)}%` : '';
+export const formatSigned = (value: number, digits: number) => Number.isFinite(value) ? `${signOf(value)}${formatPrice(Math.abs(value), digits)}` : '';
+
+export const formatPercent = (value: number) => Number.isFinite(value) ? `${signOf(value)}${Math.abs(value).toFixed(2)}%` : '';
 
 // A market's price now and its change since the last daily close. The quote comes from whoever
 // watches the market (the watchlist or the chart); the closes are read once per session.
