@@ -13,7 +13,7 @@ interface CalendarSheetProps {
   readonly onClose: () => void;
 }
 
-const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const leadTimes = [5, 15, 30, 60] as const;
 
@@ -41,10 +41,12 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
 
   useEffect(() => void refreshCalendar(), []);
 
+  // The server reads an empty list of impacts as none, where the filter reads it as all.
+  const ruleOf = ({ impacts, currencies }: Pick<CalendarFilter, 'impacts' | 'currencies'>) => ({ impacts: impacts.length ? impacts : newsImpacts.map((impact) => impact.key), currencies });
+
   const change = (patch: Partial<CalendarFilter>) => {
     calendarFilter.set(patch);
-    const merged = { ...calendarFilter.get() };
-    if (rule.isEnabled) setCalendarRule({ impacts: merged.impacts, currencies: merged.currencies });
+    if (rule.isEnabled) setCalendarRule(ruleOf(calendarFilter.get()));
   };
 
   const toggleImpact = (impact: NewsImpact) => change({ impacts: filter.impacts.includes(impact) ? filter.impacts.filter((key) => key !== impact) : [...filter.impacts, impact] });
@@ -53,22 +55,23 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
 
   return (
     <Sheet title="Economic calendar" isTall onClose={onClose}>
+      <div className="cal-head">
+        <Segmented label="Range" value={filter.range} options={calendarRanges} onChange={(range) => change({ range })} />
+        <div className="chips cal-filters" role="group" aria-label="Impact and currency">
+          {newsImpacts.map((impact) => (
+            <button key={impact.key} className={filter.impacts.includes(impact.key) ? 'chip impact-chip is-on tap' : 'chip impact-chip tap'} data-impact={impact.key} aria-pressed={filter.impacts.includes(impact.key)} onClick={() => toggleImpact(impact.key)}>
+              <span className="impact-dot" data-impact={impact.key} />{impact.label}
+            </button>
+          ))}
+          <span className="chip-rule" />
+          <button className={!filter.currencies.length ? 'chip is-on tap' : 'chip tap'} aria-pressed={!filter.currencies.length} onClick={() => change({ currencies: [] })}>All</button>
+          {myCurrencies.length > 0 && <button className={isMine ? 'chip is-on tap' : 'chip tap'} aria-pressed={isMine} onClick={() => change({ currencies: myCurrencies })}>Mine</button>}
+          {calendarCurrencies.map((code) => (
+            <button key={code} className={filter.currencies.includes(code) && !isMine ? 'chip is-on tap' : 'chip tap'} aria-pressed={filter.currencies.includes(code)} onClick={() => toggleCurrency(code)}>{code}</button>
+          ))}
+        </div>
+      </div>
       {next ? <NextEvent event={next} now={now} /> : null}
-      <Segmented label="Range" value={filter.range} options={calendarRanges} onChange={(range) => change({ range })} />
-      <div className="chips calendar-chips" role="group" aria-label="Impact">
-        {newsImpacts.map((impact) => (
-          <button key={impact.key} className={filter.impacts.includes(impact.key) ? 'chip impact-chip is-on tap' : 'chip impact-chip tap'} data-impact={impact.key} aria-pressed={filter.impacts.includes(impact.key)} onClick={() => toggleImpact(impact.key)}>
-            <span className="impact-dot" data-impact={impact.key} />{impact.label}
-          </button>
-        ))}
-      </div>
-      <div className="chips calendar-chips" role="group" aria-label="Currencies">
-        <button className={!filter.currencies.length ? 'chip is-on tap' : 'chip tap'} aria-pressed={!filter.currencies.length} onClick={() => change({ currencies: [] })}>All</button>
-        {myCurrencies.length > 0 && <button className={isMine ? 'chip is-on tap' : 'chip tap'} aria-pressed={isMine} onClick={() => change({ currencies: myCurrencies })}>My markets</button>}
-        {calendarCurrencies.map((code) => (
-          <button key={code} className={filter.currencies.includes(code) && !isMine ? 'chip is-on tap' : 'chip tap'} aria-pressed={filter.currencies.includes(code)} onClick={() => toggleCurrency(code)}>{code}</button>
-        ))}
-      </div>
       {!feedUrl && <p className="notice is-quiet">This build has no feed, so there is no calendar to show.</p>}
       {feedUrl && error && !events.length && (
         <div className="empty-state">
@@ -89,9 +92,9 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
         <div className="group-card">
           <SwitchRow
             label="Notify before events"
-            detail={`${filter.impacts.length ? filter.impacts.map(impactLabel).join(', ') : 'No'} impact, ${filter.currencies.length ? filter.currencies.join(', ') : 'all currencies'}`}
+            detail={`${filter.impacts.length ? `${filter.impacts.map(impactLabel).join(', ')} impact` : 'Every impact'}, ${filter.currencies.length ? filter.currencies.join(', ') : 'all currencies'}`}
             isOn={rule.isEnabled}
-            onChange={(isEnabled) => setCalendarRule({ isEnabled, impacts: filter.impacts, currencies: filter.currencies })}
+            onChange={(isEnabled) => setCalendarRule({ isEnabled, ...ruleOf(filter) })}
           />
           {rule.isEnabled && (
             <div className="lead-row">
@@ -99,7 +102,7 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
             </div>
           )}
         </div>
-        {rule.isEnabled && !hasPush && <p className="sheet-hint draw-note">Push notifications aren't set up for this build yet, so these reach the phone once they are.</p>}
+        {rule.isEnabled && !hasPush && <p className="sheet-hint cal-note">Push notifications aren't set up for this build yet, so these reach the phone once they are.</p>}
       </section>
     </Sheet>
   );
@@ -114,10 +117,11 @@ function NextEvent({ now, event }: NextEventProps) {
   const left = event.time - now;
   return (
     <div className="next-event" data-impact={event.impact} data-soon={left < 3_600_000}>
-      <div className="next-copy">
+      <span className="impact-dot" data-impact={event.impact} />
+      <span className="next-copy">
         <span className="next-title">{event.title}</span>
-        <span className="next-meta">{event.currency}, {impactLabel(event.impact).toLowerCase()} impact, {timeFormat.format(event.time)}</span>
-      </div>
+        <span className="next-meta">Next for {event.currency} at {timeFormat.format(event.time)}</span>
+      </span>
       <span className="next-clock num" aria-label={`Starts in ${clock(left)}`}>{clock(left)}</span>
     </div>
   );
@@ -132,25 +136,26 @@ function Timeline({ now, events }: TimelineProps) {
   const today = dayKey(now);
   const nextAt = events.findIndex((event) => event.time > now);
   return (
-    <ol className="timeline">
+    <ol className="cal-table">
       {events.map((event, index) => {
         const isNewDay = index === 0 || dayKey(events[index - 1].time) !== dayKey(event.time);
         const isPast = event.time <= now;
         return (
           <Fragment key={`${event.time}-${event.currency}-${event.title}`}>
-            {isNewDay && <li className="timeline-day">{dayKey(event.time) === today ? `Today, ${dayFormat.format(event.time)}` : dayFormat.format(event.time)}</li>}
-            {index === nextAt && dayKey(event.time) === today && <li className="timeline-now"><span className="num">Now {timeFormat.format(now)}</span></li>}
-            <li className={isPast ? 'timeline-event is-past' : 'timeline-event'} data-impact={event.impact}>
-              <span className="timeline-time num">{timeFormat.format(event.time)}</span>
-              <span className="timeline-node" data-impact={event.impact} />
-              <span className="timeline-copy">
-                <span className="timeline-title">{event.title}</span>
-                <span className="timeline-figures">
-                  <span className="currency-tag">{event.currency}</span>
-                  {event.forecast && <span>Forecast <b className="num">{event.forecast}</b></span>}
-                  {event.previous && <span>Previous <b className="num">{event.previous}</b></span>}
-                </span>
-              </span>
+            {isNewDay && (
+              <li className="cal-day">
+                <span>{dayKey(event.time) === today ? `Today, ${dayFormat.format(event.time)}` : dayFormat.format(event.time)}</span>
+                <span className="cal-fig" title="Forecast">Fcst</span>
+                <span className="cal-fig" title="Previous">Prev</span>
+              </li>
+            )}
+            {index === nextAt && dayKey(event.time) === today && <li className="cal-now"><span className="num">Now {timeFormat.format(now)}</span></li>}
+            <li className={isPast ? 'cal-row is-past' : 'cal-row'} data-impact={event.impact}>
+              <span className="cal-time num">{timeFormat.format(event.time)}</span>
+              <span className="cal-currency">{event.currency}</span>
+              <span className="cal-title">{event.title}</span>
+              <span className="cal-fig num">{event.forecast ?? ''}</span>
+              <span className="cal-fig num">{event.previous ?? ''}</span>
             </li>
           </Fragment>
         );

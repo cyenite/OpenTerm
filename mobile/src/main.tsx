@@ -1,6 +1,8 @@
 import '@fontsource-variable/inter';
 import { createRoot } from 'react-dom/client';
 import './app.css';
+import './indicators.css';
+import { startIndicatorFavorites } from '../../src/lib/indicator-favorites';
 import { startAlerts } from './alerts';
 import { startBackKey } from './back';
 import { startCalendar } from './calendar';
@@ -12,6 +14,7 @@ import { startTheming } from './theme';
 startTheming();
 startBackKey();
 startCalendar();
+startIndicatorFavorites((message) => console.warn(message));
 void startAlerts();
 void feed.load();
 createRoot(document.getElementById('root')!).render(<App />);

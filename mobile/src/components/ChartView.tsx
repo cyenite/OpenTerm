@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { Timeframe } from '../../../shared/protocol';
 import { toChartTimeframe } from '../../../src/lib/mt5-timeframes';
 import type { ChartLook } from '../chart-options';
+import { communityReady, isCommunityType } from '../community';
 import { feed } from '../feed';
 import { prefs } from '../prefs';
 
@@ -44,11 +45,20 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
       isDrawingToolbarShown: false,
       settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false, ...settingsOf(look) },
     });
-    if (isPrimary) for (const saved of prefs.get().indicators) created.addIndicator(saved.type, saved.inputs);
-    const stop = isPrimary ? created.onIndicatorsChange(() => prefs.set({ indicators: created.indicators().map(({ type, inputs }) => ({ type, inputs })) })) : () => undefined;
+    let isGone = false;
+    let stop: () => void = () => undefined;
+    const restore = () => {
+      if (isGone) return;
+      for (const saved of prefs.get().indicators) created.addIndicator(saved.type, saved.inputs);
+      stop = created.onIndicatorsChange(() => prefs.set({ indicators: created.indicators().map(({ type, inputs }) => ({ type, inputs })) }));
+    };
+    // A community script's study type exists only once its saved record is read back.
+    if (isPrimary && prefs.get().indicators.some((saved) => isCommunityType(saved.type))) void communityReady.then(restore);
+    else if (isPrimary) restore();
     chart.current = created;
     onChart?.(created);
     return () => {
+      isGone = true;
       stop();
       onChart?.(null);
       chart.current = null;

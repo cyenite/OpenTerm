@@ -1,27 +1,36 @@
-import { toolGroups, type MeridianChart, type MeridianDrawingTools } from '@meridian/charts';
+import { drawingToolInfo, toolGroups, type MeridianChart, type ToolInfo } from '@meridian/charts';
 import { useEffect, useState } from 'react';
-import { quickTools } from '../drawings';
-import { SwitchRow, Segmented } from './Controls';
-import { Icon } from './Icon';
+import { useStore } from '../../../src/lib/store';
+import { favoriteTools, toggleFavoriteTool } from '../drawings';
+import { DrawToggle, MagnetButton } from './DrawControls';
 import { Sheet } from './Sheet';
+import { FavoriteStar } from './FavoriteStar';
+import { ToolIcon } from './ToolIcon';
 
 interface DrawToolsSheetProps {
   readonly chart: MeridianChart;
   readonly onClose: () => void;
 }
 
-type Magnet = MeridianDrawingTools['magnet'];
+const FAVORITES = 'favorites';
 
-const magnets: readonly { key: Magnet; label: string }[] = [
-  { key: 'off', label: 'Off' },
-  { key: 'weak', label: 'Weak' },
-  { key: 'strong', label: 'Strong' },
-];
+// The engine's group names are written for a desktop flyout; these fit a chip.
+const chipLabels: Readonly<Record<string, string>> = {
+  lines: 'Lines',
+  fibonacci: 'Fib and Gann',
+  patterns: 'Patterns',
+  forecasting: 'Forecast',
+  shapes: 'Shapes',
+  annotation: 'Text',
+};
 
-// The whole drawing catalogue, by group, and how drawings behave on this chart.
+// The whole drawing catalogue, a group at a time, with stars for the drawing bar, and how
+// drawings behave on this chart.
 export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
   const [tools, setTools] = useState(() => chart.drawingTools());
   const [count, setCount] = useState(() => chart.drawings().length);
+  const favorites = useStore(favoriteTools, (state) => state.types);
+  const [groupId, setGroupId] = useState(() => (tools.tool ? drawingToolInfo.get(tools.tool)?.groupId : undefined) ?? FAVORITES);
 
   useEffect(() => {
     const stopTools = chart.onDrawingToolsChange(setTools);
@@ -37,38 +46,81 @@ export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
     onClose();
   };
 
+  const group = toolGroups.find((each) => each.id === groupId);
+  const starred = favorites.map((type) => drawingToolInfo.get(type)).filter((info): info is NonNullable<typeof info> => !!info);
+
   return (
     <Sheet title="Drawing tools" isTall onClose={onClose}>
-      <section className="sheet-section">
-        <h3>Magnet</h3>
-        <Segmented label="Magnet" value={tools.magnet} options={magnets} onChange={(magnet) => chart.setDrawingTools({ magnet })} />
-        <p className="sheet-hint draw-note">Snaps anchors to the nearest open, high, low or close.</p>
-        <div className="group-card">
-          <SwitchRow label="Keep drawing" detail="The tool stays armed after each drawing" isOn={tools.isStayMode} onChange={(isStayMode) => chart.setDrawingTools({ isStayMode })} />
-          <SwitchRow label="Lock drawings" detail="Drawings can't be moved by mistake" isOn={tools.isLocked} onChange={(isLocked) => chart.setDrawingTools({ isLocked })} />
-          <SwitchRow label="Hide drawings" isOn={tools.isHidden} onChange={(isHidden) => chart.setDrawingTools({ isHidden })} />
-        </div>
-      </section>
-      {toolGroups.map((group) => group.sections.map((section) => (
-        <section key={`${group.id}-${section.title}`} className="sheet-section">
+      <div className="draw-controls">
+        <MagnetButton chart={chart} magnet={tools.magnet} hasLabel />
+        <DrawToggle icon="stay-in-drawing-mode" label="Stay" title="Keep the tool armed after each drawing" isOn={tools.isStayMode} onPress={() => chart.setDrawingTools({ isStayMode: !tools.isStayMode })} />
+        <DrawToggle icon={tools.isLocked ? 'lock' : 'unlock'} label={tools.isLocked ? 'Locked' : 'Lock'} title="Lock all drawings" isOn={tools.isLocked} onPress={() => chart.setDrawingTools({ isLocked: !tools.isLocked })} />
+        <DrawToggle icon={tools.isHidden ? 'eye-off' : 'eye'} label={tools.isHidden ? 'Hidden' : 'Hide'} title="Hide all drawings" isOn={tools.isHidden} onPress={() => chart.setDrawingTools({ isHidden: !tools.isHidden })} />
+        <DrawToggle icon="remove-all" label="Clear" title="Remove every drawing on this market" isDanger isDisabled={!count} onPress={() => chart.removeAllDrawings()} />
+      </div>
+      <div className="chips draw-groups" role="tablist" aria-label="Tool groups">
+        <GroupChip id={FAVORITES} label="Favorites" icon="favorite" isOn={groupId === FAVORITES} onPick={setGroupId} />
+        {toolGroups.map((each) => (
+          <GroupChip key={each.id} id={each.id} label={chipLabels[each.id] ?? each.label} icon={`group-${each.id}`} isOn={groupId === each.id} onPick={setGroupId} />
+        ))}
+      </div>
+      {group ? group.sections.map((section) => (
+        <section key={section.title} className="tool-section">
           <h3>{section.title}</h3>
-          <div className="tool-grid">
-            {section.tools.map((info) => {
-              const icon = quickTools.find((quick) => quick.type === info.type)?.icon ?? 'pencil';
-              return (
-                <button key={info.type} className={info.type === tools.tool ? 'tool-tile tap is-sel' : 'tool-tile tap'} onClick={() => arm(info.type)}>
-                  <Icon name={icon} size={18} />
-                  <span>{info.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <ToolList tools={section.tools} armed={tools.tool} favorites={favorites} onArm={arm} />
         </section>
-      )))}
-      <button className="danger-row tap" disabled={!count} onClick={() => chart.removeAllDrawings()}>
-        <Icon name="trash" />
-        {count ? `Remove ${count === 1 ? 'the drawing' : `all ${count} drawings`} on this market` : 'No drawings on this market'}
-      </button>
+      )) : (
+        <section className="tool-section">
+          {starred.length ? (
+            <ToolList tools={starred} armed={tools.tool} favorites={favorites} onArm={arm} />
+          ) : (
+            <p className="sheet-hint">Star a tool in any group to keep it on the drawing bar.</p>
+          )}
+        </section>
+      )}
     </Sheet>
+  );
+}
+
+interface GroupChipProps {
+  readonly id: string;
+  readonly icon: string;
+  readonly label: string;
+  readonly isOn: boolean;
+  readonly onPick: (id: string) => void;
+}
+
+function GroupChip({ id, icon, label, isOn, onPick }: GroupChipProps) {
+  return (
+    <button className={isOn ? 'chip group-chip tap is-on' : 'chip group-chip tap'} role="tab" aria-selected={isOn} onClick={() => onPick(id)}>
+      <ToolIcon name={icon} size={20} />
+      {label}
+    </button>
+  );
+}
+
+interface ToolListProps {
+  readonly armed: string | null;
+  readonly tools: readonly ToolInfo[];
+  readonly favorites: readonly string[];
+  readonly onArm: (type: string) => void;
+}
+
+function ToolList({ armed, tools, favorites, onArm }: ToolListProps) {
+  return (
+    <ul className="tool-list">
+      {tools.map((info) => {
+        const isStarred = favorites.includes(info.type);
+        return (
+          <li key={info.type} className={info.type === armed ? 'tool-row is-armed' : 'tool-row'}>
+            <button className="tool-pick tap" onClick={() => onArm(info.type)}>
+              <ToolIcon name={info.type} />
+              <span>{info.label}</span>
+            </button>
+            <FavoriteStar isOn={isStarred} onLabel={`Remove ${info.label} from the drawing bar`} offLabel={`Add ${info.label} to the drawing bar`} onToggle={() => toggleFavoriteTool(info.type)} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }

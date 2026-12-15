@@ -25,6 +25,8 @@ export default defineConfig(({ mode }) => {
     },
     server: { port: 5201, strictPort: true, host: true },
     preview: { port: 5202, strictPort: true, host: true },
+    // The Pine runtime worker loads PineTS with a dynamic import, which classic workers cannot do.
+    worker: { format: 'es' },
     build: { outDir: at('./dist-mobile'), emptyOutDir: true, chunkSizeWarningLimit: 1600 },
   };
 });

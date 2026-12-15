@@ -1,6 +1,5 @@
-import type { SerializedDrawing } from '@meridian/charts';
+import { drawingToolInfo, type SerializedDrawing } from '@meridian/charts';
 import { Store } from '../../src/lib/store';
-import type { IconName } from './components/Icon';
 
 type DrawingsBySymbol = Readonly<Record<string, readonly SerializedDrawing[]>>;
 
@@ -9,19 +8,6 @@ interface DrawingsState {
 }
 
 const KEY = 'openterm-charts.drawings';
-
-// The tools on the drawing bar, in its order; the rest of the catalogue is in the tools sheet.
-export const quickTools: readonly { type: string; label: string; icon: IconName }[] = [
-  { type: 'trend-line', label: 'Trend', icon: 'trend' },
-  { type: 'horizontal-line', label: 'Horizontal', icon: 'hline' },
-  { type: 'ray', label: 'Ray', icon: 'ray' },
-  { type: 'fib-retracement', label: 'Fib', icon: 'fib' },
-  { type: 'rectangle', label: 'Box', icon: 'rect' },
-  { type: 'vertical-line', label: 'Vertical', icon: 'vline' },
-  { type: 'arrow', label: 'Arrow', icon: 'arrow' },
-  { type: 'text', label: 'Text', icon: 'text' },
-  { type: 'date-price-range', label: 'Measure', icon: 'measure' },
-];
 
 function load(): DrawingsBySymbol {
   try {
@@ -42,4 +28,27 @@ export function saveDrawings(symbol: string, list: readonly SerializedDrawing[])
   const { [symbol]: previous, ...others } = drawings.get().bySymbol;
   if (!previous?.length && !list.length) return;
   drawings.set({ bySymbol: list.length ? { ...others, [symbol]: list } : others });
+}
+
+const FAVORITES_KEY = 'openterm-charts.draw-favorites';
+
+const defaultFavorites: readonly string[] = ['trend-line', 'horizontal-line', 'ray', 'fib-retracement', 'rectangle', 'long-position', 'short-position', 'text', 'date-price-range', 'brush'];
+
+function loadFavorites(): readonly string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? 'null') as unknown;
+    return Array.isArray(raw) ? raw.filter((type): type is string => typeof type === 'string' && drawingToolInfo.has(type)) : defaultFavorites;
+  } catch {
+    return defaultFavorites;
+  }
+}
+
+// The starred tools, in the order they were starred: the drawing bar shows these.
+export const favoriteTools = new Store<{ readonly types: readonly string[] }>({ types: loadFavorites() });
+
+favoriteTools.subscribe(() => localStorage.setItem(FAVORITES_KEY, JSON.stringify(favoriteTools.get().types)));
+
+export function toggleFavoriteTool(type: string): void {
+  const { types } = favoriteTools.get();
+  favoriteTools.set({ types: types.includes(type) ? types.filter((each) => each !== type) : [...types, type] });
 }

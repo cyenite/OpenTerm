@@ -98,8 +98,9 @@ export function currenciesOf(symbol: string): string[] {
   return codes.filter((code) => (calendarCurrencies as readonly string[]).includes(code));
 }
 
+// An empty list of impacts or currencies leaves that filter off, as a chip row with none picked reads.
 export function matchesFilter(event: NewsEvent, filter: Pick<CalendarFilter, 'impacts' | 'currencies'>): boolean {
-  return filter.impacts.includes(event.impact) && (!filter.currencies.length || filter.currencies.includes(event.currency));
+  return (!filter.impacts.length || filter.impacts.includes(event.impact)) && (!filter.currencies.length || filter.currencies.includes(event.currency));
 }
 
 function startOfDay(time: number): number {
