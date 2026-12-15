@@ -104,8 +104,8 @@ function addAlert(symbol: string, price: number, digits: number): void {
 
 // TradingView's chart menu: the view, the price under the pointer, trading at it, what is on the
 // chart and its settings. Timeframes, chart types, indicators, templates, grid, zoom, replay and
-// images are on the chart bar and the menu bar, so they are left out; only what has no other place
-// (the chart's own theme and its place in a layout) is kept.
+// images are on the chart bar, so they are left out; only what has no other place (volume, the
+// chart's own theme and its place in a layout) is kept.
 export function chartMenu(chartId: string, price?: number): MenuItem[] {
   focusChart(chartId);
   const state = workspace.get();
@@ -150,6 +150,7 @@ export function chartMenu(chartId: string, price?: number): MenuItem[] {
     view,
     [...alert, ...trading],
     [
+      { label: 'Volume', shortcut: 'Ctrl+L', isChecked: chart.isVolumeShown, action: () => updateChart(chartId, { isVolumeShown: !chart.isVolumeShown }) },
       { label: 'Object Tree', isChecked: !!instance?.isObjectTreeShown(), action: () => instance?.toggleObjectTree() },
       {
         label: 'Remove',

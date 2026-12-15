@@ -5,10 +5,11 @@ import { HYPERLIQUID_STREAM, HyperliquidStream } from '../../electron/hyperliqui
 import { feedOf, type FeedSymbol } from '../../shared/feeds';
 import { OpenTermFeed } from '../../shared/openterm-feed';
 import type { AgentApi } from '../../shared/agent';
-import type { AutomationApi } from '../../shared/automation';
+import type { AutomationApi, AutomationMethod, AutomationMethods } from '../../shared/automation';
 import type { JournalingApi } from '../../shared/journaling';
 import type { UpdateApi } from '../../shared/updates';
 import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, TerminalMethods } from '../../shared/protocol';
+import { FeedCalendar } from './calendar';
 import { openBrowserSocket } from './socket';
 import { WebSync } from './sync';
 import { TradingViewRelayClient } from './tradingview';
@@ -105,7 +106,20 @@ const unavailable = (what: string) => ({
 });
 
 window.terminal = terminal;
-window.automation = unavailable('Automation') as AutomationApi;
+const calendar = new FeedCalendar(env.VITE_OPENTERM_FEED_URL || undefined);
+
+// The economic calendar is the one automation the web has: no broker, so no guards or copier.
+const automation: AutomationApi = {
+  request: async <M extends AutomationMethod>(method: M) => {
+    if (method === 'news.week') return calendar.week() as Promise<AutomationMethods[M][1]>;
+    if (method === 'news.refresh') return calendar.refresh() as Promise<AutomationMethods[M][1]>;
+    if (method === 'news.view') return calendar.view() as AutomationMethods[M][1];
+    throw new DesktopOnlyError('Automation');
+  },
+  on: () => () => undefined,
+};
+
+window.automation = automation;
 window.journaling = unavailable('Journaling') as JournalingApi;
 window.updates = unavailable('Updates') as UpdateApi;
 window.sync = new WebSync(env.VITE_OPENTERM_ACCOUNT_URL || undefined, env.VITE_OPENTERM_VERSION);
