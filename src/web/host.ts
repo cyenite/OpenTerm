@@ -12,6 +12,7 @@ import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, Termin
 import { FeedCalendar } from './calendar';
 import { openBrowserSocket } from './socket';
 import { WebSync } from './sync';
+import { TradingViewRelayClient } from './tradingview';
 
 export class DesktopOnlyError extends Error {
   constructor(what: string) { super(`${what} is in the OpenTerm desktop app.`); }
@@ -45,6 +46,8 @@ const hyperliquid = new HyperliquidFeed(
 hyperliquid.on('event', (event: TerminalEvent, data: TerminalEvents[TerminalEvent]) => publish(event, data));
 hyperliquid.on('journal', (message: string) => console.info(`Hyperliquid: ${message}`));
 
+const tradingView = new TradingViewRelayClient(env.VITE_OPENTERM_FEED_URL || undefined, (url, init) => fetch(url, init));
+
 const feedFor = (symbol: string) => feedOf(symbol) === 'hyperliquid' ? hyperliquid : feed;
 
 // One feed failing leaves the other's markets listed, as on the desktop.
@@ -56,8 +59,9 @@ async function feedSymbols(): Promise<FeedSymbol[]> {
   return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
 }
 
-// The web version is analysis only: charts come from the OpenTerm Feed and Hyperliquid, and there
-// are no trading accounts. Anything else the interface asks for belongs to the desktop app.
+// The web version is analysis only: charts come from the OpenTerm Feed and Hyperliquid, TradingView's
+// open-source scripts through the feed's relay, and there are no trading accounts. Anything else the
+// interface asks for belongs to the desktop app.
 async function request<M extends TerminalMethod>(method: M, params: TerminalMethods[M][0]): Promise<TerminalMethods[M][1]> {
   const answer = async (): Promise<unknown> => {
     if (method === 'feeds.symbols') return feedSymbols();
@@ -69,6 +73,15 @@ async function request<M extends TerminalMethod>(method: M, params: TerminalMeth
       await Promise.all([hyperliquid.watchQuotes(watch), feed.watchQuotes(watch)]);
       return true;
     }
+    if (method === 'tradingview.scriptList') {
+      const list = params as TerminalMethods['tradingview.scriptList'][0];
+      return tradingView.scriptList(list.feed, list.page);
+    }
+    if (method === 'tradingview.scriptSource') {
+      const { scriptId, version } = params as TerminalMethods['tradingview.scriptSource'][0];
+      return tradingView.scriptSource(scriptId, version);
+    }
+    if (method === 'tradingview.script') return tradingView.script((params as TerminalMethods['tradingview.script'][0]).url);
     if (method === 'accounts.list') return [];
     if (method === 'accounts.signIn') return null;
     throw new DesktopOnlyError(`"${method}"`);

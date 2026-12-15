@@ -1,5 +1,5 @@
 import type { TradingViewAccount, TradingViewChange, TradingViewChartSettings, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingSet, TradingViewDrawingTemplate, TradingViewLineToolData, TradingViewOrigin, TradingViewPointData, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptFeed, TradingViewScriptListing, TradingViewScriptPage, TradingViewSkippedLayout, TradingViewSource, TradingViewSymbol, TradingViewWatchedLayout } from '../shared/tradingview';
-import { displaySymbol, scriptFeeds } from '../shared/tradingview';
+import { displaySymbol, isTradingViewScriptId, scriptFeeds, scriptListPages } from '../shared/tradingview';
 
 interface LineToolRecord extends TradingViewLineToolData {
   ownerSource?: string;
@@ -26,19 +26,15 @@ const pineFacade = 'https://pine-facade.tradingview.com/pine-facade';
 // run on TradingView's servers and their source is never sent.
 const publicAccess = 1;
 
-// A list of open-source scripts comes 24 to a page, at most 500 pages (newest first, the longest
-// list). Its `next` links drop the type and sort filters, so every page carries them again.
+// A list of open-source scripts comes 24 to a page, at most `scriptListPages` pages (newest first,
+// the longest list). Its `next` links drop the type and sort filters, so every page carries them again.
 const SCRIPTS_PER_PAGE = 24;
-
-export const scriptListPages = 500;
 
 function scriptListUrl(feed: TradingViewScriptFeed, page: number): string {
   const base = feed === 'popular' || feed === 'newest' ? '/scripts/' : `/scripts/${feed}/`;
   const path = page === 1 ? base : `${base}page-${page}/`;
   return `${tradingViewSite}${path}?script_type=indicators${feed === 'newest' ? '&sort=recent_extended' : ''}`;
 }
-
-const isScriptId = (value: unknown): value is string => typeof value === 'string' && /^PUB;[0-9a-f]{32}$/i.test(value);
 
 interface ScriptPage {
   version: number;
@@ -271,7 +267,7 @@ export function parseScriptPage(html: string, url: string): ScriptPage {
     const script = idea.script as Record<string, unknown>;
     const scriptId = String(script.script_id_part);
     const version = finite(script.version_maj) ?? Number(text(script.version_maj));
-    if (!isScriptId(scriptId) || !Number.isInteger(version) || version < 1) break;
+    if (!isTradingViewScriptId(scriptId) || !Number.isInteger(version) || version < 1) break;
     if (script.access !== publicAccess) throw new TradingViewError("This script's source is protected or invite-only. TradingView shares the source of open-source scripts only.");
     return { version, url, name: text(idea.name) ?? 'TradingView script', author: (isRecord(idea.user) ? text(idea.user.username) : undefined) ?? '', scriptId };
   }
@@ -289,7 +285,7 @@ export function parseScriptList(html: string, before: number): TradingViewScript
       const ideas = isRecord(block) && isRecord(block.data) && isRecord(block.data.data) ? block.data.data.ideas : undefined;
       if (!isRecord(ideas) || !isRecord(ideas.data) || !Array.isArray(ideas.data.items)) continue;
       const scripts = ideas.data.items.flatMap((item, index): TradingViewScriptListing[] => {
-        if (!isRecord(item) || item.script_access !== publicAccess || item.script_type !== 'indicator' || !isScriptId(item.script_id_part)) return [];
+        if (!isRecord(item) || item.script_access !== publicAccess || item.script_type !== 'indicator' || !isTradingViewScriptId(item.script_id_part)) return [];
         const version = Number(text(item.version));
         const url = text(item.chart_url);
         if (!Number.isInteger(version) || version < 1 || !url?.startsWith(`${tradingViewSite}/script/`)) return [];
@@ -553,7 +549,7 @@ export class TradingViewClient {
   }
 
   async scriptSource(scriptId: string, version: number): Promise<string> {
-    if (!isScriptId(scriptId) || !Number.isInteger(version) || version < 1) throw new TradingViewError('That is not a published TradingView script.');
+    if (!isTradingViewScriptId(scriptId) || !Number.isInteger(version) || version < 1) throw new TradingViewError('That is not a published TradingView script.');
     return parseScriptSource(await this.json(`${pineFacade}/get/${encodeURIComponent(scriptId)}/${version}?no_4xx=true`, "the script's source"));
   }
 

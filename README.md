@@ -412,7 +412,7 @@ analysis only: nothing in them places an order.
 |---|---|---|---|
 | Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed |
 | Charts | 86 studies, 82 drawing tools, layouts of up to 16 synced charts | The same studies, drawing tools and layouts | Built-in studies and drawing tools made for touch; one, two or four charts |
-| Pine Script indicators | Paste the code, or search and import TradingView community scripts | Paste the code | Search and add TradingView community scripts |
+| Pine Script indicators | Paste the code, or search and import TradingView community scripts | The same | Search and add TradingView community scripts |
 | Bar replay | Yes | Yes | Yes |
 | Price alerts | In the app | In the open tab, while it stays open | Kept on the server and sent as a push notification (Android now, iOS to follow) |
 | Economic calendar | This week's releases by impact and currency, also marked on the chart by the AI agent | The same calendar | Yes, with an optional reminder before events |
