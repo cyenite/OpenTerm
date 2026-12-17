@@ -95,7 +95,7 @@ Checked on 27 and 28 October 2026: each address lists its server and completes t
 | MetaQuotes | MetaQuotes-Demo |
 | Moneta Markets | MonetaMarkets-Demo, MonetaMarkets-Live |
 | MultiBank (MEX) | MEXIntGroup-Real, MEXMarkets-Real-3 |
-| OANDA | OANDA-Prop Trader |
+| OANDA | OANDA-Demo-1, OANDA-Live-1, OANDA-Prop Trader; OANDA_UK-Demo-1, -Live-1 (UK); OANDA_AU-Demo-1, -Live-1 (Australia); OANDA_SG-Demo-1, -Live-1 (Singapore) |
 | Pepperstone | Pepperstone-Demo, Pepperstone-MT5-Live01, PepperstoneUK-Demo, PepperstoneUK-Live |
 | PU Prime | PUPrime-Demo, PUPrime-Live, -Live2, -Live 4 to -Live 7, PUPrimeTrading-Live |
 | RoboForex | RoboForex-ECN, RoboForex-Pro |
