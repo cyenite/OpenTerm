@@ -8,6 +8,51 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-17
+
+### Added
+
+- **Charts without a trading account.** OpenTerm now charts the hosted OpenTerm Feed (`OPENTERM:`
+  symbols) with no broker login: forex, metals, indices and crypto, with history and live prices.
+  Until a trading account is connected the app offers Analysis only, and the trading pages, tools and
+  dialogs stay hidden. Onboarding, the account chip and the status line describe the feed instead of
+  asking for a login.
+- **Sync with an OpenTerm account.** Settings, Sync can sign in with email and password or Google
+  instead of a GitHub repository. Accounts are shared with Tradescribe. Saved broker secrets do not
+  sync to an account. Long transfers show their progress, a large first upload finishes across the
+  server's write limit, and "Forgot password?" emails a reset link.
+- **Economic calendar.** A Calendar button on the chart toolbar (also Tools > Economic Calendar)
+  shows this week's releases in your time zone, grouped by day, with impact, currency, forecast,
+  previous reading and a countdown. Range, impact and currency filters are remembered.
+- **Teach the AI agent a playbook.** Trade the replay by hand and each entry becomes a case, with the
+  charts as they stood and your reason. Runs from a taught setup recall your nearest cases, an Exam
+  scores the agent against entries it has not seen (with a "Rules only" baseline), and Distil
+  proposes rules of thumb for you to approve. You can import past trades from a journal file, answer
+  "Why did you pass?" on setups you skipped, and review each entry the agent places.
+- **Demo runs across several markets.** One demo run can trade up to five markets, hold trades over
+  the weekend, and read higher-timeframe bars back by name (`d1.close[3]`).
+- **Touch gestures on the chart.** Pinch to zoom, pan with one finger, and hold still to show the
+  crosshair.
+- **A Volume toggle** in the chart's right-click menu.
+- **More brokers found automatically:** OANDA's retail servers for the UK, Australia, Singapore and
+  global, demo and live ([#116](https://github.com/cyenite/OpenTerm/issues/116)).
+- **OpenTerm Charts on the web and on phones.** The charts also run in a browser at
+  charts.tradescribe.io and as an Android and iOS app, analysis only, syncing with the desktop
+  through an OpenTerm account.
+
+### Changed
+
+- **The starter chart opens without the volume overlay**, with Bollinger Bands, SuperTrend and RSI.
+  Saved charts keep their setting.
+
+### Fixed
+
+- **Price axes on 5-digit markets** showed ten decimals from floating point noise; they show five.
+- **Accessibility:** toolbar buttons keep their names in a narrow window, the dark theme's secondary
+  text reaches 4.5:1 contrast, the Object Tree works from the keyboard, and menus, dialogs and the
+  alerts table name what they show.
+- **Account sync keys** can no longer be claimed, hidden or forged by another account.
+
 ## [2.3.0] - 2026-12-14
 
 ### Added
@@ -927,7 +972,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/cyenite/OpenTerm/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/cyenite/OpenTerm/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/cyenite/OpenTerm/compare/v2.1.0...v2.1.1
