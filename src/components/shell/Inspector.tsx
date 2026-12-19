@@ -115,9 +115,9 @@ function QuickTicket({ symbol, isOff }: QuickTicketProps) {
       <div className="quick-volume">
         <span>{spec?.volumeStep && spec.contractSize === 1 ? 'Size' : 'Lots'}</span>
         <div>
-          <button type="button" className="tbtn tap" aria-label="Decrease volume" onClick={() => adjust(-step)}><Glyph name="minus" size={11} isBold /></button>
+          <button type="button" className="tbtn tap" aria-label="Decrease volume" disabled={volume <= limits.min} onClick={() => adjust(-step)}><Glyph name="minus" size={11} isBold /></button>
           <b>{formatVolume(volume)}</b>
-          <button type="button" className="tbtn tap" aria-label="Increase volume" onClick={() => adjust(step)}><Glyph name="plus" size={11} isBold /></button>
+          <button type="button" className="tbtn tap" aria-label="Increase volume" disabled={volume >= limits.max} onClick={() => adjust(step)}><Glyph name="plus" size={11} isBold /></button>
         </div>
       </div>
       <button type="button" className="tap quick-side is-buy" disabled={isBlocked} aria-busy={pendingSide === 'buy'} onClick={() => void trade('buy')}>
