@@ -1,4 +1,4 @@
-import { showSide } from '../../lib/commands';
+import { hidePanel, showSide } from '../../lib/commands';
 import { openPalette } from '../../lib/palette';
 import { useStore } from '../../lib/store';
 import { openSettings, sideTabs, workspace } from '../../lib/workspace';
@@ -22,6 +22,8 @@ interface SidePanelProps {
 export function SidePanel({ hasNavigation }: SidePanelProps) {
   const tab = useStore(workspace, (state) => state.sideTab);
   const isSettingsOpen = useStore(workspace, (state) => state.page === 'settings');
+  // Only the trading page lets the side panel go; the other pages always keep it.
+  const canHide = useStore(workspace, (state) => state.page === 'trading');
   return (
     <aside className="glass side mv" aria-label={hasNavigation ? 'Account, pages and watchlist' : 'Watchlist and chart details'}>
       {hasNavigation && (
@@ -42,6 +44,12 @@ export function SidePanel({ hasNavigation }: SidePanelProps) {
       )}
       <div className="side-tabs">
         <Segments label="Side panel" value={tab} height={28} options={sideTabs.map((item) => ({ key: item.key, label: item.label, title: `${item.label} (${item.shortcut})` }))} onChange={(key) => showSide(key)} />
+        {canHide && (
+          <button type="button" className="tbtn tap panel-hide" aria-label="Hide the side panel" onClick={() => hidePanel('side')} {...hintProps({ title: 'Hide the Side Panel', description: 'More room for the charts. Panels and View at the top right brings it back.' })}>
+            {/* It sits on the left in Trade mode and on the right in Analysis mode. */}
+            <Glyph name={hasNavigation ? 'chevronLeft' : 'chevronRight'} size={14} />
+          </button>
+        )}
       </div>
       <div className="side-body">
         {tab === 'watch' && <MarketWatch />}
