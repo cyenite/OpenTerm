@@ -770,7 +770,9 @@
 
 /* The app's menus: opaque, over the glass. */
 .context-menu {
-  z-index: var(--z-popover);
+  /* Above popovers (dialog + 10) and below the confirm scrim: a menu opened from inside a popover,
+     like the account chip's in the Pages and account popover, was drawn behind it (#128). */
+  z-index: calc(var(--z-dialog) + 15);
 }
 
 .menu-list {

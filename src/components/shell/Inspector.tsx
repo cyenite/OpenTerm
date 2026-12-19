@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { newOrder, showInspector, showToolbox, toggleOneClick } from '../../lib/commands';
 import { useTradingOff } from '../../lib/trading-off';
 import { useVenue } from '../../lib/trading-venue';
@@ -8,7 +8,7 @@ import { log, session } from '../../lib/session';
 import { useStore } from '../../lib/store';
 import { activeChart, inspectorTabs, openDialog, tradeLists, workspace } from '../../lib/workspace';
 import { canTradeSymbol } from '../../../shared/feeds';
-import { formatPrice, formatVolume, roundToStep } from '../../lib/format';
+import { clampVolume, formatPrice, formatVolume, volumeLimits } from '../../lib/format';
 import { DepthOfMarket } from '../DepthOfMarket';
 import { ExposureTab, HistoryTab, JournalTab, OrdersList, PositionsList, TradeTools } from '../Toolbox';
 import { TradeAssistant } from '../TradeAssistant';
@@ -88,12 +88,15 @@ function QuickTicket({ symbol, isOff }: QuickTicketProps) {
   const venue = useVenue(false);
   const tick = venue.quotes[symbol];
   const spec = useStore(session, (state) => state.symbols[symbol]);
-  const [volume, setVolume] = useState(0.1);
+  const limits = volumeLimits(spec);
+  const [volume, setVolume] = useState(() => clampVolume(0.1, limits));
   const [pendingSide, setPendingSide] = useState<'buy' | 'sell' | null>(null);
   const digits = spec?.digits ?? 5;
-  const step = spec?.volumeStep ?? 0.01;
-  const isBlocked = isOff || !venue.canTrade || !!pendingSide || !tick;
-  const adjust = (delta: number) => setVolume(roundToStep(Math.min(spec?.volumeMax ?? 100, Math.max(spec?.volumeMin ?? 0.01, volume + delta)), step));
+  const step = limits.step;
+  // Another symbol, or its limits arriving from the broker, puts the volume back on its step.
+  useEffect(() => { setVolume((current) => clampVolume(current, limits)); }, [limits.min, limits.max, limits.step]);
+  const isBlocked = isOff || !venue.canTrade || !!pendingSide || !tick || (!!spec && !limits.isKnown);
+  const adjust = (delta: number) => setVolume(clampVolume(volume + delta, limits));
   const trade = async (side: 'buy' | 'sell') => {
     setPendingSide(side);
     try {
