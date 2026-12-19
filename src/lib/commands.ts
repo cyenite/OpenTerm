@@ -25,6 +25,11 @@ export function showInspector(tab: InspectorTab, isToggle = false): void {
   workspace.set((state) => isToggle && state.isToolboxShown && state.inspectorTab === tab ? { isToolboxShown: false } : { isToolboxShown: true, inspectorTab: tab });
 }
 
+// A panel's own hide button. Panels and View at the top right, or the panel's shortcut, brings it back.
+export function hidePanel(panel: 'side' | 'trading'): void {
+  workspace.set(panel === 'side' ? { isSideShown: false } : { isToolboxShown: false });
+}
+
 export function showSide(tab: SideTab, isToggle = false): void {
   workspace.set((state) => isToggle && state.isSideShown && state.sideTab === tab ? { isSideShown: false } : { isSideShown: true, sideTab: tab });
 }

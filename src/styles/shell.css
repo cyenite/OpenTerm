@@ -332,7 +332,9 @@
 .page-row-note.is-bad { color: var(--down-t); font-weight: 600; }
 .page-row[aria-disabled="true"] { opacity: var(--alpha-disabled); }
 
-.side-tabs { flex: none; padding: 12px 10px 0; }
+.side-tabs { flex: none; display: flex; align-items: center; gap: var(--space-4); padding: 12px 10px 0; }
+.side-tabs > .segs, .insp-head > .segs { flex: 1; min-width: 0; }
+.panel-hide { flex: none; width: 28px; height: 28px; }
 .a5 .side-tabs .seg, .a5 .insp-lists .seg { font-size: 12px; }
 .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .side-body .scroll { padding: 0 10px 8px; }
@@ -433,7 +435,7 @@
 
 /* Trading panel */
 
-.insp-head { flex: none; padding: 12px 12px 0; }
+.insp-head { flex: none; display: flex; align-items: center; gap: var(--space-4); padding: 12px 12px 0; }
 .insp-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .a5 .insp-body > .cover { top: 0; z-index: 2; }
 .insp-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
