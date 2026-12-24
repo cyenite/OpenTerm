@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RiskOrderRequest } from '../../../shared/automation';
 import { marketOfMode, orderType, type Market, type OrderTypeKey, type TradeResult } from '../../../shared/protocol';
-import { distanceUnits, riskModes, type DistanceUnit, type RiskMode } from '../../../shared/risk';
+import { distanceUnits, riskModes, stepDecimals, type DistanceUnit, type RiskMode } from '../../../shared/risk';
 import { placeRiskOrder } from '../../lib/automation';
-import { formatMoney, formatPrice } from '../../lib/format';
+import { formatMoney, formatPrice, volumeLimits } from '../../lib/format';
 import { session } from '../../lib/session';
 import { useStore } from '../../lib/store';
 import { useRiskPreview } from '../../lib/risk-preview';
@@ -91,6 +91,7 @@ interface RiskTicketFormProps extends RiskTicketProps {
 function RiskTicketForm({ symbol, canTrade, market, onResult }: RiskTicketFormProps) {
   const tick = useStore(session, (state) => state.ticks[symbol]);
   const digits = useStore(session, (state) => state.symbols[symbol]?.digits ?? 5);
+  const lotStep = useStore(session, (state) => volumeLimits(state.symbols[symbol]).step);
   const currency = useStore(session, (state) => state.account?.currency ?? '');
   const baseCurrency = useStore(session, (state) => state.symbols[symbol]?.currencyBase ?? '');
   const isExchange = market === 'crypto';
@@ -155,7 +156,8 @@ function RiskTicketForm({ symbol, canTrade, market, onResult }: RiskTicketFormPr
   };
 
   const stopStep = preferences.unit === 'price' ? 10 ** -digits : preferences.unit === 'percent' ? 0.1 : 1;
-  const valueStep = preferences.mode === 'lots' ? 0.01 : preferences.mode === 'money' ? 10 : 0.25;
+  // In lots the buttons move by the symbol's own step (0.1 on an index CFD), not a fixed 0.01.
+  const valueStep = preferences.mode === 'lots' ? lotStep : preferences.mode === 'money' ? 10 : 0.25;
   const nudge = (value: number, delta: number, decimals: number) => Math.max(0, Number((value + delta).toFixed(decimals)));
   const valueText = preferences.mode === 'money' ? `${formatMoney(preferences.value)} ${currency}` : preferences.mode === 'lots' ? `${preferences.value} ${unit}` : `${preferences.value.toFixed(2)}%`;
   const stopText = preferences.unit === 'price' ? formatPrice(preferences.stop, digits) : preferences.unit === 'percent' ? `${preferences.stop}%` : `${preferences.stop} ${preferences.unit}`;
@@ -186,9 +188,9 @@ function RiskTicketForm({ symbol, canTrade, market, onResult }: RiskTicketFormPr
           </div>
           <div className="nrow ticket-sub">
             <span>{sizeHelp(preferences.mode, currency, unit)}</span>
-            <button type="button" className="nudge tap" aria-label="Decrease" onClick={() => set({ value: nudge(preferences.value, -valueStep, 2) })}><Glyph name="minus" size={12} isBold /></button>
+            <button type="button" className="nudge tap" aria-label="Decrease" onClick={() => set({ value: nudge(preferences.value, -valueStep, preferences.mode === 'lots' ? stepDecimals(valueStep) : 2) })}><Glyph name="minus" size={12} isBold /></button>
             <span className="ticket-value" title={valueText}><input className="plain ticket-number" type="number" aria-label={sizeHelp(preferences.mode, currency, unit)} step={valueStep} min={0} value={preferences.value || ''} onChange={(event) => set({ value: Number(event.target.value) || 0 })} /><i>{preferences.mode === 'money' ? currency : preferences.mode === 'lots' ? unit : '%'}</i></span>
-            <button type="button" className="nudge tap" aria-label="Increase" onClick={() => set({ value: nudge(preferences.value, valueStep, 2) })}><Glyph name="plus" size={12} isBold /></button>
+            <button type="button" className="nudge tap" aria-label="Increase" onClick={() => set({ value: nudge(preferences.value, valueStep, preferences.mode === 'lots' ? stepDecimals(valueStep) : 2) })}><Glyph name="plus" size={12} isBold /></button>
           </div>
         </div>
         <div className="ticket-line">

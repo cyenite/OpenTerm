@@ -360,6 +360,10 @@ export class Mt5WebLink extends EventEmitter {
     });
     const parsed = parseSymbolDetails(await client.transport.request(18, buildSymbolSubscription(ids)), this.profile);
     for (const detail of parsed) this.details.set(detail.spec.name, detail);
+    // The app lists every symbol from the summaries, whose volume limits are 0 until these load.
+    // Without this the one-click and ticket volume controls kept a step of 0 for any symbol that
+    // was not selected through symbols.select (issues #123, #124, #125, #127).
+    if (parsed.length) this.publish('symbols', parsed.map((detail) => ({ ...detail.spec, visible: this.visible.has(detail.spec.name) })));
     if (missing.some((name) => !this.details.has(name))) throw new Error('Broker did not supply the requested symbol metadata');
   }
 
