@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-24
+
 ### Added
 
 - **Synthetic symbols.** The app now computes a US Dollar Index (DXY, ICE weighting), a euro index,
@@ -1005,7 +1007,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/cyenite/OpenTerm/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/cyenite/OpenTerm/compare/v2.1.1...v2.2.0
