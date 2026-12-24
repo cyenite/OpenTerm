@@ -6,12 +6,14 @@ export interface ColorPick {
   opacity?: number;
   // Line width in pixels, when the picker offers thickness.
   thickness?: number;
+  // The widths to choose from, in place of the usual ones.
+  thicknesses?: readonly number[];
 }
 
 const CUSTOM_KEY = 'meridian.custom-colors';
 const CUSTOM_LIMIT = 10;
 
-export const thicknesses = [1, 2, 3, 4] as const;
+export const lineThicknesses: readonly number[] = [1, 2, 3, 4];
 
 function loadCustom(): string[] {
   try {
@@ -167,13 +169,14 @@ export function openColorPicker(host: HTMLElement, anchor: HTMLElement, current:
     const row = element('div', 'mc-thickness', popup);
     row.setAttribute('role', 'radiogroup');
     row.setAttribute('aria-label', 'Thickness');
-    for (const width of thicknesses) {
+    for (const width of pick.thicknesses ?? lineThicknesses) {
       const button = element('button', pick.thickness === width ? 'is-on' : '', row);
       button.type = 'button';
       button.setAttribute('role', 'radio');
       button.setAttribute('aria-checked', String(pick.thickness === width));
       button.setAttribute('aria-label', `${width}px`);
-      element('span', undefined, button).style.height = `${width}px`;
+      if (pick.thicknesses) button.textContent = String(width);
+      else element('span', undefined, button).style.height = `${width}px`;
       button.onclick = () => {
         pick.thickness = width;
         for (const node of row.children) {

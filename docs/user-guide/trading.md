@@ -156,7 +156,10 @@ high, low or close: always with the strong magnet, within 50px with the weak one
 hide and remove.
 
 Click to place each anchor, or press and drag for two-point tools. Polylines and paths end with a
-double-click. Shift-click an empty part of the chart to measure. Hold **Shift** while you place or drag
+double-click. A right-click or Escape puts the tool away. The brush and highlighter stay on until you
+do that or pick another tool; the others go back to the cursor after one drawing, unless Stay in Drawing
+Mode is on. The highlighter comes in widths from 8 to 96 px, and a single click with it leaves a dot of
+that size. Shift-click an empty part of the chart to measure. Hold **Shift** while you place or drag
 a point of a line to keep it level, upright or at 45 degrees to the point before it (the magnet is
 ignored while Shift is down), or while you drag a whole object to move it only sideways or only up and
 down. Hover an object to see its handles and drag them straight away (a

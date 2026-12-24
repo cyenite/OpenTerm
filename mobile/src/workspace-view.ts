@@ -79,13 +79,13 @@ export function workspacesOf(records: WorkspaceRecords): PhoneWorkspace[] {
   });
 }
 
-// What the desktop would draw on a chart of `market` in this workspace: the workspace's shared
-// drawings, those of its charts on that market, and the symbol's own from broker charts. They are
-// locked, since a change made on the phone has nowhere to go.
-export function workspaceDrawings(records: WorkspaceRecords, brokerDrawings: Records, workspace: PhoneWorkspace, market: string, available: readonly string[]): SerializedDrawing[] {
+// What the desktop would draw on charts of `market` in these workspaces: each one's shared drawings,
+// those of its charts on that market, and the symbol's own from broker charts. They are locked,
+// since a change made on the phone has nowhere to go.
+export function workspaceDrawings(records: WorkspaceRecords, brokerDrawings: Records, shown: readonly PhoneWorkspace[], market: string, available: readonly string[]): SerializedDrawing[] {
   const isShown = (name: string) => marketFor(name, available) === market;
-  const shared = Object.entries(read(records.layoutDrawings[workspace.id], restoreLayoutDrawings, {})).flatMap(([symbol, drawings]) => isShown(symbol) ? drawings : []);
-  const own = workspace.charts.flatMap((chart) => isShown(chart.symbol) ? read(records.chartDrawings[chart.id], restoreDrawingMap, []) : []);
+  const shared = shown.flatMap((workspace) => Object.entries(read(records.layoutDrawings[workspace.id], restoreLayoutDrawings, {})).flatMap(([symbol, drawings]) => isShown(symbol) ? drawings : []));
+  const own = shown.flatMap((workspace) => workspace.charts).flatMap((chart) => isShown(chart.symbol) ? read(records.chartDrawings[chart.id], restoreDrawingMap, []) : []);
   const bySymbol = Object.entries(brokerDrawings).flatMap(([symbol, drawings]) => isShown(symbol) ? read(drawings, restoreDrawingMap, []) : []);
   const byId = new Map([...own, ...shared, ...bySymbol].map((drawing) => [drawing.id, { ...drawing, locked: true }]));
   return [...byId.values()];

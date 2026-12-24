@@ -25,7 +25,7 @@ import {
 } from './workspace';
 import { isReplayingChart, replay, replayTradingHint } from './replay-session';
 import { canTradeSymbol, dataOnlyHint, feedSymbol } from '../../shared/feeds';
-import { feedSymbols } from './feed-symbols';
+import { symbolDigits } from './feed-symbols';
 import { activeBacktest, backtest, closeBacktestPositions, isBacktestingChart, reportBacktest } from './backtest/runtime';
 
 const separator: MenuItem = { label: '', isSeparator: true };
@@ -108,7 +108,7 @@ export function chartMenu(chartId: string, price?: number): MenuItem[] {
   const chart = state.charts.find((candidate) => candidate.id === chartId);
   if (!chart) return [];
   const instance = chartInstance(chartId);
-  const digits = session.get().symbols[chart.symbol]?.digits ?? feedSymbols.get().symbols[chart.symbol]?.digits ?? 5;
+  const digits = symbolDigits(chart.symbol);
   const level = price === undefined ? undefined : formatPrice(Number(price.toFixed(digits)), digits);
   const tab = tabOfChart(state, chartId);
   const others = tab ? tab.chartIds.filter((id) => id !== chartId) : [];

@@ -1,4 +1,5 @@
 import { feedSymbols } from '../../lib/feed-symbols';
+import { pricedSymbol } from '../../lib/web-markets';
 import { formatPrice } from '../../lib/format';
 import { session } from '../../lib/session';
 import { useStore } from '../../lib/store';
@@ -13,10 +14,10 @@ export function TradeHeader() {
   const spec = useStore(session, (state) => symbol ? state.symbols[symbol] : undefined);
   const tick = useStore(session, (state) => symbol ? state.ticks[symbol] : undefined);
   const direction = useStore(session, (state) => symbol ? state.directions[symbol] : undefined);
-  const feedQuote = useStore(feedSymbols, (state) => symbol ? state.quotes[symbol] : undefined);
+  const feedQuote = useStore(feedSymbols, (state) => symbol ? state.quotes[pricedSymbol(symbol, state.symbols)] : undefined);
   const isLive = useStore(session, (state) => !!state.account);
   const isFeed = symbol !== undefined && !isBrokerSymbol(symbol);
-  const feedDigits = useStore(feedSymbols, (state) => symbol ? state.symbols[symbol]?.digits : undefined);
+  const feedDigits = useStore(feedSymbols, (state) => symbol ? state.symbols[pricedSymbol(symbol, state.symbols)]?.digits : undefined);
   const digits = spec?.digits ?? feedDigits ?? 5;
   const bid = tick?.bid || feedQuote?.bid || 0;
   const ask = tick?.ask || feedQuote?.ask || 0;
@@ -45,11 +46,11 @@ export function TradeHeader() {
 export function TopBarPrice() {
   const symbol = useStore(workspace, (state) => activeChart(state)?.symbol);
   const brokerDigits = useStore(session, (state) => symbol ? state.symbols[symbol]?.digits : undefined);
-  const feedDigits = useStore(feedSymbols, (state) => symbol ? state.symbols[symbol]?.digits : undefined);
+  const feedDigits = useStore(feedSymbols, (state) => symbol ? state.symbols[pricedSymbol(symbol, state.symbols)]?.digits : undefined);
   const digits = brokerDigits ?? feedDigits ?? 5;
   const tick = useStore(session, (state) => symbol ? state.ticks[symbol] : undefined);
   const direction = useStore(session, (state) => symbol ? state.directions[symbol] : undefined);
-  const feedQuote = useStore(feedSymbols, (state) => symbol ? state.quotes[symbol] : undefined);
+  const feedQuote = useStore(feedSymbols, (state) => symbol ? state.quotes[pricedSymbol(symbol, state.symbols)] : undefined);
   const bid = tick?.bid || feedQuote?.bid || 0;
   if (!bid) return null;
   return <span className={`topbar-price${direction === 'up' ? ' is-profit' : direction === 'down' ? ' is-loss' : ''}`}>{formatPrice(bid, digits)}</span>;

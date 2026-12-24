@@ -11,7 +11,7 @@ import { synced, type SyncedState } from '../sync';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
 import { useMarketNames, useWatchlist } from '../watchlists';
 import { workspaceDrawings, type WorkspaceRecords } from '../workspace-view';
-import { useOpenWorkspace, workspaces } from '../workspaces';
+import { useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
 import { showDrawings } from '../chart-drawings';
 import { chartLayouts, timeframeLabel } from '../chart-options';
 import { drawings, saveDrawings } from '../drawings';
@@ -77,10 +77,12 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
   const activeAlerts = prices.filter((alert) => alert.triggeredAt === null && alert.isEnabled);
   const drawingsRevision = useStore(drawings, selectRevision);
   const workspace = useOpenWorkspace();
+  const allWorkspaces = useWorkspaces();
   const workspaceRecords = useStore(workspaces, selectRecords);
   const brokerDrawings = useStore(synced, selectDrawings);
   const available = useMarketNames();
-  const viewedDrawings = useMemo(() => workspace ? workspaceDrawings(workspaceRecords, brokerDrawings, workspace, symbol, available) : [], [workspace, workspaceRecords, brokerDrawings, symbol, available]);
+  // With no workspace chosen, a drawing made in any of them shows on its market.
+  const viewedDrawings = useMemo(() => workspaceDrawings(workspaceRecords, brokerDrawings, workspace ? [workspace] : allWorkspaces, symbol, available), [workspace, allWorkspaces, workspaceRecords, brokerDrawings, symbol, available]);
 
   useEffect(() => {
     if (!chart) return;
