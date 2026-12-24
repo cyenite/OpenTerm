@@ -1,5 +1,5 @@
 import './storage-identity';
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, type MenuItemConstructorOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -159,10 +159,14 @@ function deliverLinks(): void {
   for (const link of pendingLinks.splice(0)) void journaling.receiveLink(link);
 }
 
-function receiveLink(link: string): void {
-  pendingLinks.push(link);
+function showWindow(): void {
   if (window?.isMinimized()) window.restore();
   window?.focus();
+}
+
+function receiveLink(link: string): void {
+  pendingLinks.push(link);
+  showWindow();
   deliverLinks();
 }
 
@@ -787,6 +791,18 @@ ipcMain.handle('window:action', (event, action: unknown) => {
     else if (window.isMaximized()) window.unmaximize();
     else window.maximize();
   }
+});
+// Kept until closed, or the click handler goes with the collected object.
+const notices = new Set<Notification>();
+
+ipcMain.handle('window:notify', (event, title: unknown, body: unknown) => {
+  if (!window || event.sender !== window.webContents || typeof title !== 'string' || typeof body !== 'string') return;
+  if (!Notification.isSupported()) throw new Error('This system does not show notifications.');
+  const notice = new Notification({ body, title, ...windowIcon(), urgency: 'critical', timeoutType: 'never' });
+  notices.add(notice);
+  notice.on('close', () => notices.delete(notice));
+  notice.on('click', () => { notices.delete(notice); showWindow(); });
+  notice.show();
 });
 ipcMain.handle('settings:save', async (_event, next: ConnectionSettings) => changeConnection(async () => {
   await saveSettings(next);

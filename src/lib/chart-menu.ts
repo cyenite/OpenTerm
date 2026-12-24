@@ -5,7 +5,8 @@ import { popoutMenuItems } from './popouts';
 import { timeframeMenuItems } from './timeframe-favorites';
 import { formatPrice } from './format';
 import { log, session } from './session';
-import { priceAlerts, updateAlerts } from './price-alerts';
+import { addAlert } from './alert-commands';
+import { alertOwner } from './price-alerts-model';
 import { chartObjects, replaceChartObjects } from './symbol-drawings';
 import { placeBacktestOrder, setChartType, setTimeframe } from './commands';
 import { visibleChartIds } from './chart-tabs';
@@ -23,7 +24,7 @@ import {
   type ChartConfig,
 } from './workspace';
 import { isReplayingChart, replay, replayTradingHint } from './replay-session';
-import { canAlertSymbol, canTradeSymbol, dataOnlyHint } from '../../shared/feeds';
+import { canTradeSymbol, dataOnlyHint, feedSymbol } from '../../shared/feeds';
 import { feedSymbols } from './feed-symbols';
 import { activeBacktest, backtest, closeBacktestPositions, isBacktestingChart, reportBacktest } from './backtest/runtime';
 
@@ -88,15 +89,10 @@ export function liteChartMenu(chartId: string): MenuItem[] {
   ];
 }
 
-function addAlert(symbol: string, price: number, digits: number): void {
-  const profileId = session.get().profileId;
-  const bid = session.get().ticks[symbol]?.bid ?? feedSymbols.get().quotes[symbol]?.bid;
-  if (!profileId) return;
-  const level = Number(price.toFixed(digits));
-  const condition = bid !== undefined && level < bid ? 'bidBelow' : 'bidAbove';
+function addAlertAt(symbol: string, price: number, digits: number): void {
   try {
-    updateAlerts([...priceAlerts.get().alerts, { id: crypto.randomUUID(), profileId, symbol, condition, price: level, createdAt: Date.now(), triggeredAt: null, isEnabled: true }]);
-    log(`${symbol}: alert added at ${formatPrice(level, digits)}.`, 'Alerts');
+    const { price: level } = addAlert(symbol, Number(price.toFixed(digits)));
+    log(`${feedSymbol(symbol)}: alert added at ${formatPrice(level, digits)}.`, 'Alerts');
   } catch {
     log('The alert could not be saved.', 'Alerts');
   }
@@ -123,8 +119,7 @@ export function chartMenu(chartId: string, price?: number): MenuItem[] {
     ...(level === undefined ? [] : [{ label: `Copy Price ${level}`, action: () => void navigator.clipboard.writeText(level).catch(() => undefined) }]),
     ...(instance?.canPaste() ? [{ label: 'Paste', shortcut: 'Ctrl+V', action: () => instance.paste() }] : []),
   ];
-  // Alerts are checked against the broker's quotes and the synthetics' values, not a data feed's.
-  const alert: MenuItem[] = price !== undefined && session.get().profileId && canAlertSymbol(chart.symbol) ? [{ label: `Add Alert at ${level}`, action: () => addAlert(chart.symbol, price, digits) }] : [];
+  const alert: MenuItem[] = price !== undefined && alertOwner(chart.symbol, session.get().profileId) !== null ? [{ label: `Add Alert at ${level}`, action: () => addAlertAt(chart.symbol, price, digits) }] : [];
   // A replaying chart keeps the submenu's place, disabled, so the reason is where trading was; in a
   // running backtest it trades the backtest instead, in either mode.
   const trading: MenuItem[] = isBacktestingChart(chartId)

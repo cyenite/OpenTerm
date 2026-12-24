@@ -4,6 +4,7 @@ import { updateStore } from '../../lib/updates';
 import { offeredSettingsSections, workspace, type SettingsSection } from '../../lib/workspace';
 import { syncStatuses } from '../../../shared/sync';
 import { AboutSection } from '../settings/AboutSection';
+import { AlertsSection } from '../settings/AlertsSection';
 import { AppearanceControls } from '../settings/AppearanceControls';
 import { ChartSection } from '../settings/ChartSection';
 import { ConnectionSection } from '../settings/ConnectionSection';
@@ -15,6 +16,7 @@ import { UpdatesSection } from '../settings/UpdatesSection';
 const sectionIcons: Readonly<Record<SettingsSection, string>> = {
   appearance: 'M8 2.5a5.5 5.5 0 100 11a5.5 5.5 0 000-11zM8 2.5v11M8 5a3 3 0 010 6',
   chart: 'M5 2v3M5 11v3M11 1v2M11 10v4M3.2 5h3.6v6H3.2zM9.2 3h3.6v7H9.2z',
+  alerts: 'M8 2.5a3.5 3.5 0 00-3.5 3.5v3L3 11.5h10L11.5 9V6A3.5 3.5 0 008 2.5zM6.7 13.5h2.6',
   tradingview: 'M3 6h10l-2.5-2.5M13 10H3l2.5 2.5',
   sync: 'M3 7.5a5 5 0 018.6-3L13 6M13 3v3h-3M13 8.5a5 5 0 01-8.6 3L3 10M3 13v-3h3',
   connection: 'M8 2.5a5.5 5.5 0 100 11a5.5 5.5 0 000-11zM2.5 8h11M8 2.5c2 1.8 2 9.2 0 11M8 2.5c-2 1.8-2 9.2 0 11',
@@ -56,6 +58,7 @@ function SectionBody({ section }: SectionBodyProps) {
   switch (section) {
     case 'appearance': return <AppearanceControls />;
     case 'chart': return <ChartSection />;
+    case 'alerts': return <AlertsSection />;
     case 'tradingview': return <TradingViewSection />;
     case 'sync': return <SyncSection />;
     case 'connection': return <ConnectionSection />;

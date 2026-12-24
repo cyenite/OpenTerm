@@ -2,7 +2,7 @@ import type { Account, History, TerminalEvent, Tick, TradeSnapshot } from '../sh
 import {
   journalLinks, journalPlans, normalizeCode, parsePlatformUrl,
   type ClosedTrade, type ConnectFlow, type JournalDay, type JournalingEvent, type JournalingEvents, type JournalingMethod, type JournalingMethods, type JournalingView,
-  type JournalToday, type JournalTrade, type JournalTradeDetail, type JournalUsage, type JournalUser, type OpenTarget, type PendingLink, type Playbook, type TradeReview,
+  type JournalToday, type JournalTrade, type JournalTradeDetail, type JournalUsage, type JournalUser, type OpenTarget, type PendingLink, type Playbook, type PriceAlertEmail, type TradeReview,
 } from '../shared/journaling';
 import type { PasswordCipher } from './account-registry';
 import { JsonStore } from './json-store';
@@ -26,6 +26,7 @@ export interface JournalingDeps {
   // that is no longer the account with this key.
   history(key: string, fromSeconds: number, toSeconds: number): Promise<History>;
   now?(): number;
+  readonly alertRetryMs?: readonly number[];
 }
 
 interface ActiveAccount {
@@ -38,6 +39,7 @@ const TRADE_DEBOUNCE_MS = 4_000;
 const HELD_RETRY_MS = 60 * MINUTE;
 const FAILED_RETRY_MS = 5 * MINUTE;
 const LIMITED_RETRY_MS = MINUTE;
+const ALERT_RETRY_MS = [5_000, 30_000, 2 * MINUTE];
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const textOr = (value: unknown, fallback: string) => typeof value === 'string' ? value : fallback;
@@ -104,6 +106,7 @@ export class JournalingService {
   private tradeTimer: NodeJS.Timeout | undefined;
   private isDirty = false;
   private isReconnectNeeded = false;
+  private hasAlertEmails = false;
   private clock = new ServerClockEstimator();
   private stored: StoredJournaling = emptyJournaling();
   private readonly store: JsonStore<StoredJournaling>;
@@ -151,6 +154,7 @@ export class JournalingService {
       pendingLink: this.pendingLink,
       isConnected: this.isConnected,
       isStored: !!this.stored.credentials || !this.credentials,
+      canEmailAlerts: this.isConnected && this.hasAlertEmails,
       isReconnectNeeded: this.isReconnectNeeded,
     };
   }
@@ -195,6 +199,7 @@ export class JournalingService {
       case 'journaling.playbooks': return this.playbooks();
       case 'journaling.saveNote': return this.saveNote(String(params.date ?? ''), String(params.note ?? ''), typeof params.etag === 'string' ? params.etag : null);
       case 'journaling.open': return this.open(params as unknown as OpenTarget);
+      case 'journaling.emailAlert': await this.emailAlert(params as unknown as PriceAlertEmail); return null;
       default: throw new Error(`Unknown journaling request ${method}.`);
     }
   }
@@ -307,6 +312,22 @@ export class JournalingService {
     }
   }
 
+  private async emailAlert({ id, price, quote, symbol, condition, triggeredAt }: PriceAlertEmail): Promise<void> {
+    this.requireConnection();
+    const body = { price, quote, symbol, condition, triggeredAt: new Date(triggeredAt).toISOString() };
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.api({ method: 'POST', path: '/alerts/price', body, idempotencyKey: `alert-${id}-${triggeredAt}` });
+        return;
+      } catch (error) {
+        const isTemporary = error instanceof JournalingApiError && (error.status === 0 || error.status === 409 || error.status === 429 || error.status >= 500);
+        const delay = (this.deps.alertRetryMs ?? ALERT_RETRY_MS)[attempt];
+        if (!isTemporary || delay === undefined) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
   private loseAuth(): void {
     this.credentials = null;
     this.isReconnectNeeded = true;
@@ -318,7 +339,8 @@ export class JournalingService {
   }
 
   private async refreshMe(): Promise<void> {
-    const { data } = await this.api<{ user?: { plan?: string }; usage?: unknown; features?: unknown }>({ path: '/me' });
+    const { data } = await this.api<{ user?: { plan?: string }; usage?: unknown; features?: unknown; capabilities?: unknown }>({ path: '/me' });
+    this.hasAlertEmails = Array.isArray(data.capabilities) && data.capabilities.includes('price_alert_email');
     const plan = journalPlans.find((item) => item.key === data.user?.plan)?.key;
     if (plan && this.stored.user) this.stored = { ...this.stored, user: { ...this.stored.user, plan } };
     this.usage = parseUsage(data.usage) ?? this.usage;

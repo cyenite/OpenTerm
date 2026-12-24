@@ -9,4 +9,6 @@ import path from 'node:path';
 export const storageName = 'OpenTerm5';
 
 app.setName(storageName);
+// Windows shows notifications only for the id the installer gave the Start menu shortcut.
+app.setAppUserModelId('io.github.cyenite.openterm5');
 app.setPath('userData', path.join(app.getPath('appData'), storageName));

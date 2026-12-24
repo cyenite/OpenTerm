@@ -97,6 +97,12 @@ const terminal: TerminalApi = {
   saveSettings: async () => { throw new DesktopOnlyError('Broker connections'); },
   zoom: async () => { throw new DesktopOnlyError('Interface zoom'); },
   windowAction: async () => undefined,
+  notify: async (title, body) => {
+    if (!('Notification' in window)) throw new Error('This browser has no notifications.');
+    if (Notification.permission !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in the browser.');
+    const notice = new Notification(title, { body, requireInteraction: true });
+    notice.onclick = () => { window.focus(); notice.close(); };
+  },
   platform: 'web',
 };
 

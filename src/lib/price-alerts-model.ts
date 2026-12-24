@@ -1,3 +1,4 @@
+import { isBrokerSymbol, isSyntheticSymbol } from '../../shared/feeds';
 import type { Tick } from '../../shared/protocol';
 
 export const alertConditions = [
@@ -12,6 +13,7 @@ export type AlertCondition = typeof alertConditions[number]['key'];
 export interface PriceAlert {
   readonly id: string;
   readonly symbol: string;
+  // Empty for a data feed's market, which is the same on every account and needs none.
   readonly profileId: string;
   readonly condition: AlertCondition;
   readonly price: number;
@@ -20,9 +22,33 @@ export interface PriceAlert {
   readonly isEnabled: boolean;
 }
 
+export type AlertQuote = Pick<Tick, 'bid' | 'ask'>;
+
+export const conditionOf = (key: AlertCondition) => alertConditions.find((item) => item.key === key)!;
+
+export const needsAccount = (symbol: string): boolean => isBrokerSymbol(symbol) || isSyntheticSymbol(symbol);
+
+export const alertOwner = (symbol: string, profileId: string | null): string | null => needsAccount(symbol) ? profileId : '';
+
+export const isArmed = (alert: PriceAlert): boolean => alert.isEnabled && alert.triggeredAt === null;
+
+export const isWatchedOn = (alert: PriceAlert, profileId: string | null): boolean => alert.profileId === '' || alert.profileId === profileId;
+
+// The side of the price the alert waits on: a level under the current one is reached from above.
+export function conditionFor(field: 'bid' | 'ask', price: number, quote: AlertQuote | undefined): AlertCondition {
+  const isAbove = !quote || price >= quote[field];
+  return alertConditions.find((item) => item.field === field && item.isAbove === isAbove)!.key;
+}
+
+// Moved past the current price an alert waits for the price from the other side, or it would fire
+// the moment it is dropped. Its side (bid or ask) stays.
+export function movedAlert(alert: PriceAlert, price: number, quote: AlertQuote | undefined): PriceAlert {
+  return { ...alert, price, condition: conditionFor(conditionOf(alert.condition).field, price, quote) };
+}
+
 export function evaluateAlert(alert: PriceAlert, tick: Tick, profileId: string | null): boolean {
-  if (!alert.isEnabled || alert.triggeredAt !== null || alert.profileId !== profileId || alert.symbol !== tick.symbol || tick.time < alert.createdAt) return false;
-  const condition = alertConditions.find((item) => item.key === alert.condition)!;
+  if (!isArmed(alert) || !isWatchedOn(alert, profileId) || alert.symbol !== tick.symbol) return false;
+  const condition = conditionOf(alert.condition);
   const value = tick[condition.field];
   return Number.isFinite(value) && value > 0 && (condition.isAbove ? value >= alert.price : value <= alert.price);
 }

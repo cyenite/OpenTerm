@@ -15,7 +15,11 @@
 .overlay-line.is-target { --line: var(--line-target); }
 .overlay-line.is-pending { --line: var(--line-pending); }
 .overlay-line.is-plan.is-entry { --line: var(--accent-ink); }
+.overlay-line.is-alert { --line: var(--orange); }
 .overlay-rule { border-top: 1px dashed var(--line); opacity: 0.9; }
+/* The chart draws an alert's line; the handle's own shows while it is moved. */
+.overlay-line.is-alert:not(.is-edited, :hover) .overlay-rule { opacity: 0; }
+.alert-overlay .overlay-label { right: 88px; }
 .overlay-line.is-position .overlay-rule { border-top-style: solid; }
 .overlay-line.is-dimmed { opacity: 0.25; }
 

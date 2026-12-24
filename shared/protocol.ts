@@ -594,5 +594,7 @@ export interface TerminalApi {
   zoom(step: ZoomStep): Promise<number>;
   // "maximise" restores a window that is already maximised or full screen.
   windowAction(action: WindowAction): Promise<void>;
+  // A notification from the operating system, shown whatever window is in front.
+  notify(title: string, body: string): Promise<void>;
   platform: string;
 }

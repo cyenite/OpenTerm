@@ -4,6 +4,7 @@ import { HOLD_SECONDS } from '../../../shared/synthetic-bars';
 import { applyQuotes, dropQuote, feedSymbols, loadFeedSymbols, quoteComponents } from '../feed-symbols';
 import { quotePrice } from '../mt5-provider';
 import { checkPriceAlerts, priceAlerts } from '../price-alerts';
+import { isArmed, isWatchedOn, needsAccount } from '../price-alerts-model';
 import { log, requireSymbols, session, terminal } from '../session';
 import type { ReadyPlan } from './plan';
 import { planOf, syntheticSources } from './plans';
@@ -21,10 +22,13 @@ const stale = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
+function alertedSymbols(): string[] {
+  const { profileId } = session.get();
+  return priceAlerts.get().alerts.filter((alert) => isArmed(alert) && isWatchedOn(alert, profileId)).map((alert) => alert.symbol);
+}
+
 function wantedSymbols(): string[] {
-  const { profileId, watchedSymbols } = session.get();
-  const alerted = priceAlerts.get().alerts.filter((alert) => alert.isEnabled && alert.triggeredAt === null && alert.profileId === profileId).map((alert) => alert.symbol);
-  return [...new Set([...watchedSymbols, ...listeners.keys(), ...alerted])].filter(isSyntheticSymbol);
+  return [...new Set([...session.get().watchedSymbols, ...listeners.keys(), ...alertedSymbols()])].filter(isSyntheticSymbol);
 }
 
 function priceOf(symbol: string): { price: number; time: number } | null {
@@ -105,7 +109,8 @@ function evaluate(isForced = false): void {
     for (const name of plan.symbols) usedBy.set(name, (usedBy.get(name) ?? new Set()).add(symbol));
   }
   const used = [...usedBy.keys()];
-  quoteComponents(used.filter((name) => !isBrokerSymbol(name)));
+  // An alert on a data feed's market needs its quotes too, on screen or not.
+  quoteComponents([...used.filter((name) => !isBrokerSymbol(name)), ...alertedSymbols().filter((name) => !needsAccount(name))]);
   // An account change clears what charts asked for, so the symbols are asked for again then.
   void requireSymbols(used.filter(isBrokerSymbol)).then(() => markStale(plans.keys())).catch((error: Error) => log(`quotes for synthetic symbols could not start: ${error.message}`, 'Synthetic'));
   markStale([]);
@@ -129,7 +134,10 @@ export function onSyntheticQuote(symbol: string, listener: QuoteListener): () =>
 
 export function startSyntheticQuotes(): void {
   terminal.on('tick', (tick) => markStale(usedBy.get(tick.symbol) ?? []));
-  terminal.on('feedQuote', (quote) => markStale(usedBy.get(quote.symbol) ?? []));
+  terminal.on('feedQuote', (quote) => {
+    checkPriceAlerts({ ...quote, last: 0, volume: 0 }, session.get().profileId);
+    markStale(usedBy.get(quote.symbol) ?? []);
+  });
   session.subscribe(() => evaluate());
   priceAlerts.subscribe(() => evaluate());
   syntheticSources.subscribe(() => evaluate());

@@ -45,9 +45,6 @@ export const qualifiedSymbol = (feed: DataFeed, name: string) => `${prefixOf(fee
 // account here to trade it with.
 export const canTradeSymbol = (symbol: string) => isBrokerSymbol(symbol);
 
-// Alerts watch the broker's quotes and the synthetics worked out in the window.
-export const canAlertSymbol = (symbol: string) => isBrokerSymbol(symbol) || isSyntheticSymbol(symbol);
-
 export function dataOnlyHint(symbol: string): string {
   return `${feeds.find((feed) => feed.key === feedOf(symbol))!.label} charts are data only, so trading is off`;
 }

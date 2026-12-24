@@ -19,7 +19,7 @@ import { LayoutPicker } from './chart/LayoutPicker';
 import type { MenuItem } from './MenuBar';
 import { SymbolSearch } from './SymbolSearch';
 import { SymbolName } from './SymbolName';
-import { canTradeSymbol, dataOnlyHint } from '../../shared/feeds';
+import { canTradeSymbol, dataOnlyHint, feedSymbol } from '../../shared/feeds';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../lib/feed-symbols';
 import { hintProps, type HintContent } from './ui/Hint';
 import { Icon, type IconName } from './ui/Icon';
@@ -228,7 +228,7 @@ interface AlertButtonProps {
 // The count is the alerts still armed on the instrument in front.
 function AlertButton({ symbol }: AlertButtonProps) {
   const count = useStore(priceAlerts, (state) => state.alerts.filter((alert) => alert.isEnabled && alert.triggeredAt === null && alert.symbol === symbol).length);
-  return <ToolButton glyph="alert" text="Alert" textLevel={nextTextLevel} count={count} hint={{ title: 'Price Alerts', description: count ? `${count} armed on ${symbol}. Get notified when price reaches a level.` : 'Get notified when price reaches a level.' }} onClick={() => openDialog({ kind: 'alerts' })} />;
+  return <ToolButton glyph="alert" text="Alert" textLevel={nextTextLevel} count={count} hint={{ title: 'Price Alerts', description: count ? `${count} armed on ${feedSymbol(symbol ?? '')}. Get notified when price reaches a level.` : 'Get notified when price reaches a level.' }} onClick={() => openDialog({ kind: 'alerts' })} />;
 }
 
 // The chart's own controls, in a row above it: what each bar covers, how it is drawn, what is
