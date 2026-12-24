@@ -1,8 +1,11 @@
 import { isBrokerSymbol } from '../../shared/feeds';
 import { marketOf, type Market, type Platform, type SymbolSpec } from '../../shared/protocol';
 import { matchSymbol, syntheticFor } from '../../shared/symbol-match';
+import { feedSymbols, loadFeedSymbols } from './feed-symbols';
+import { isWeb } from './platform';
 import { log, session, setWatchedSymbols } from './session';
 import { Store, useStore } from './store';
+import { feedMarketFor } from './web-markets';
 import { newId } from './workspace';
 import {
   activeWatchlist, addSection, addSymbols, createWatchlist, defaultWatchlists, deleteWatchlist, duplicateWatchlist, hasSymbol, importLegacySets, moveEntry,
@@ -59,51 +62,54 @@ export function activePlatform(): Platform | null {
   return accounts.find((profile) => profile.id === profileId)?.platform ?? null;
 }
 
-const resolvers = new WeakMap<Record<string, SymbolSpec>, Resolve>();
+const resolvers = new WeakMap<object, Resolve>();
 
 // Lists name symbols the way the broker they were added on does; each account resolves them to
 // its own decoration (EURUSD.m, mEURUSD) or another name for the instrument (GOLD for XAUUSD).
 // A data feed's market (HYPERLIQUID:BTC) is the same on every account and never a broker symbol.
 // An instrument the account does not list but OpenTerm computes (DXY) becomes the built-in synthetic.
+// On the web, where no account lists anything, they resolve to the data feeds' markets.
 export function resolverFor(symbols: Record<string, SymbolSpec>): Resolve {
-  let found = resolvers.get(symbols);
+  const markets = isWeb ? feedSymbols.get().symbols : null;
+  let found = resolvers.get(markets ?? symbols);
   if (found) return found;
   const names = Object.keys(symbols);
   const cache = new Map<string, string | null>();
-  found = (name) => {
+  found = markets ? (name) => feedMarketFor(name, markets) : (name) => {
     if (symbols[name] || !isBrokerSymbol(name)) return name;
     if (!cache.has(name)) cache.set(name, (names.length ? matchSymbol(name, names) : null) ?? syntheticFor(name));
     return cache.get(name) ?? null;
   };
-  resolvers.set(symbols, found);
+  resolvers.set(markets ?? symbols, found);
   return found;
 }
 
-const rowCache = new WeakMap<Watchlist, WeakMap<Record<string, SymbolSpec>, WatchRow[]>>();
-const specCache = new WeakMap<Watchlist, WeakMap<Record<string, SymbolSpec>, SymbolSpec[]>>();
+const rowCache = new WeakMap<Watchlist, WeakMap<Resolve, WatchRow[]>>();
+const specCache = new WeakMap<Watchlist, WeakMap<Resolve, SymbolSpec[]>>();
 
-function cached<T>(cache: WeakMap<Watchlist, WeakMap<Record<string, SymbolSpec>, T>>, list: Watchlist, symbols: Record<string, SymbolSpec>, build: () => T): T {
-  let bySymbols = cache.get(list);
-  if (!bySymbols) cache.set(list, bySymbols = new WeakMap());
-  let found = bySymbols.get(symbols);
-  if (found === undefined) bySymbols.set(symbols, found = build());
+function cached<T>(cache: WeakMap<Watchlist, WeakMap<Resolve, T>>, list: Watchlist, symbols: Record<string, SymbolSpec>, build: (resolve: Resolve) => T): T {
+  const resolve = resolverFor(symbols);
+  let byResolver = cache.get(list);
+  if (!byResolver) cache.set(list, byResolver = new WeakMap());
+  let found = byResolver.get(resolve);
+  if (found === undefined) byResolver.set(resolve, found = build(resolve));
   return found;
 }
 
 export function rowsOf(list: Watchlist, symbols: Record<string, SymbolSpec>): WatchRow[] {
-  return cached(rowCache, list, symbols, () => watchRows(list, resolverFor(symbols)));
+  return cached(rowCache, list, symbols, (resolve) => watchRows(list, resolve));
 }
 
 export function watchedSpecs(list: Watchlist, symbols: Record<string, SymbolSpec>): SymbolSpec[] {
-  return cached(specCache, list, symbols, () => resolvedSymbols(list, resolverFor(symbols)).flatMap((name) => symbols[name] ?? []));
+  return cached(specCache, list, symbols, (resolve) => resolvedSymbols(list, resolve).flatMap((name) => symbols[name] ?? []));
 }
 
-const feedCache = new WeakMap<Watchlist, WeakMap<Record<string, SymbolSpec>, string[]>>();
+const feedCache = new WeakMap<Watchlist, WeakMap<Resolve, string[]>>();
 
 // The list's data feed markets and synthetics, in list order; the same list and symbols give the
 // same array.
 export function watchedFeedSymbols(list: Watchlist, symbols: Record<string, SymbolSpec>): string[] {
-  return cached(feedCache, list, symbols, () => resolvedSymbols(list, resolverFor(symbols)).filter((name) => !isBrokerSymbol(name)));
+  return cached(feedCache, list, symbols, (resolve) => resolvedSymbols(list, resolve).filter((name) => !isBrokerSymbol(name)));
 }
 
 export function useActiveWatchlist(): Watchlist {
@@ -192,13 +198,14 @@ export function sortActiveWatchlist(): void {
   changeActive(sortSymbols);
 }
 
-let seen: { list: Watchlist; symbols: Record<string, SymbolSpec> } | undefined;
+let seen: { list: Watchlist; resolve: Resolve } | undefined;
 
 function sync(): void {
   const list = activeWatchlist(watchlists.get());
   const { symbols } = session.get();
-  if (seen?.list === list && seen.symbols === symbols) return;
-  seen = { list, symbols };
+  const resolve = resolverFor(symbols);
+  if (seen?.list === list && seen.resolve === resolve) return;
+  seen = { list, resolve };
   setWatchedSymbols([...watchedSpecs(list, symbols).map((spec) => spec.name), ...watchedFeedSymbols(list, symbols)]);
 }
 
@@ -227,6 +234,10 @@ export function startWatchlists(): void {
   watchlists.subscribe(sync);
   session.subscribe(follow);
   session.subscribe(sync);
+  if (isWeb) {
+    feedSymbols.subscribe(sync);
+    void loadFeedSymbols();
+  }
   follow();
   sync();
 }

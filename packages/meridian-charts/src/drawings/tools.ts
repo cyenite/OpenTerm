@@ -20,6 +20,8 @@ export interface ToolEnv {
   // True while the drawing is still being placed.
   isDraft: boolean;
   isSelected: boolean;
+  // A text's width in pixels.
+  measure: (text: string, size: number, isBold: boolean) => number;
 }
 
 export interface CreateEnv {
@@ -78,6 +80,8 @@ export interface ToolDefinition {
   hasText?: boolean;
   defaultText?: string;
   defaults?: Partial<DrawingStyle>;
+  // The widths offered for the line, where a drawn line's 1 to 4px would be too thin.
+  lineWidths?: readonly number[];
   // Tool-specific settings (levels, options) shown in the settings dialog.
   fields?: readonly ToolField[];
   // Names for the anchors on the Coordinates tab, in place of #1, #2…
@@ -120,6 +124,7 @@ const fontSize = (env: ToolEnv) => env.style.fontSize ?? 13;
 const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 const scale = (a: Pt, k: number): Pt => ({ x: a.x * k, y: a.y * k });
+const turned = (a: Pt, angle: number): Pt => ({ x: a.x * Math.cos(angle) - a.y * Math.sin(angle), y: a.x * Math.sin(angle) + a.y * Math.cos(angle) });
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 // Trims a ratio for display: 0.618, 1.272, 2.
@@ -220,8 +225,10 @@ function label(g: ShapeList, at: Pt, text: string, env: ToolEnv, options: LabelO
     g.rect({ x: left, y: top }, { x: left + width, y: top + height }, { width: options.border ? 1 : 0, color: options.border, dash: [], fill: options.background, fillOpacity: 1 });
   }
   const x = align === 'center' ? left + width / 2 : align === 'right' || align === 'end' ? left + width - padding : left + padding;
+  const rotation = options.rotation ?? 0;
   lines.forEach((line, index) => {
-    g.text({ x, y: top + padding + lineHeight * (index + 0.5) }, line, { color, size, bold: options.bold, italic: options.italic, align: align === 'end' ? 'right' : align === 'start' ? 'left' : align, baseline: 'middle' });
+    const offset = turned({ x: x - at.x, y: top + padding + lineHeight * (index + 0.5) - at.y }, rotation);
+    g.text(add(at, offset), line, { color, size, rotation, bold: options.bold, italic: options.italic, align: align === 'end' ? 'right' : align === 'start' ? 'left' : align, baseline: 'middle' });
   });
 }
 
@@ -767,31 +774,70 @@ const arrowFields: ToolField[] = [checkbox('startArrow', 'Arrow at start'), chec
 
 const lineText = { hasText: true, defaultText: '' };
 
+// The stretch of a line that its own text covers.
+type TextGap = readonly [Pt, Pt];
+
+const TEXT_GAP = 5;
+
+function textSize(env: ToolEnv, o: Options, text: string): { width: number; height: number } {
+  const size = fontSize(env);
+  const lines = text.split('\n');
+  return { width: Math.max(...lines.map((line) => env.measure(line, size, o.bool('bold')))), height: lines.length * Math.round(size * 1.3) };
+}
+
+// The stretch `length` long at `at`, towards `along`, plus a little air at both ends. `share` is how
+// much of it lies before `at`: none for text that starts there, all for text that ends there.
+function gapAt(at: Pt, along: Pt, length: number, share: 0 | 0.5 | 1): TextGap {
+  return [add(at, scale(along, -length * share - TEXT_GAP)), add(at, scale(along, length * (1 - share) + TEXT_GAP))];
+}
+
+// A line left open where its text sits on it, as in TradingView, so neither crosses the other.
+function openLine(g: ShapeList, a: Pt, b: Pt, gap: TextGap | null, style: ShapeStyle): void {
+  const length = distance(a, b);
+  if (!gap || !length) {
+    g.line(a, b, style);
+    return;
+  }
+  const along = scale(add(b, scale(a, -1)), 1 / length);
+  const [from, to] = gap.map((p) => (p.x - a.x) * along.x + (p.y - a.y) * along.y).sort((left, right) => left - right);
+  if (from >= length || to <= 0) {
+    g.line(a, b, style);
+    return;
+  }
+  if (from > 0) g.line(a, add(a, scale(along, from)), style);
+  if (to < length) g.line(add(a, scale(along, to)), b, style);
+}
+
 // The drawing's text along the line from a to b, turned to the line's slope but never upside down.
-function textAlongLine(g: ShapeList, env: ToolEnv, o: Options, a: Pt, b: Pt): void {
+// Text on the line itself gives the gap to leave for it.
+function textAlongLine(g: ShapeList, env: ToolEnv, o: Options, a: Pt, b: Pt): TextGap | null {
   const text = textOf(env);
-  if (!text) return;
+  if (!text) return null;
   const isVertical = Math.abs(b.x - a.x) < 1e-6;
   const [from, to] = isVertical ? (a.y >= b.y ? [a, b] : [b, a]) : a.x <= b.x ? [a, b] : [b, a];
   const rotation = Math.atan2(to.y - from.y, to.x - from.x);
   const where = o.str('textAlign');
   const at = where === 'Left' ? from : where === 'Right' ? to : midpoint(from, to);
   const position = o.str('textPosition');
-  label(g, at, text, env, {
+  const isOnLine = position === 'On line';
+  const away = isOnLine ? 0 : (env.style.lineWidth / 2 + 2) * (position === 'Below line' ? 1 : -1);
+  label(g, add(at, turned({ x: 0, y: away }, rotation)), text, env, {
     align: where === 'Left' ? 'left' : where === 'Right' ? 'right' : 'center',
-    baseline: position === 'On line' ? 'middle' : position === 'Below line' ? 'top' : 'bottom',
+    baseline: isOnLine ? 'middle' : position === 'Below line' ? 'top' : 'bottom',
     color: env.style.textColor ?? env.style.lineColor,
     size: fontSize(env),
     bold: o.bool('bold'),
     italic: o.bool('italic'),
     rotation,
   });
+  return isOnLine ? gapAt(at, { x: Math.cos(rotation), y: Math.sin(rotation) }, textSize(env, o, text).width, where === 'Left' ? 0 : where === 'Right' ? 1 : 0.5) : null;
 }
 
-// Text placed inside a box by the tool's alignment and position.
-function textInBox(g: ShapeList, env: ToolEnv, o: Options, a: Pt, b: Pt): void {
+// Text placed inside a box by the tool's alignment and position. Text in the middle gives the gap to
+// leave for it in the box's middle line.
+function textInBox(g: ShapeList, env: ToolEnv, o: Options, a: Pt, b: Pt): TextGap | null {
   const text = textOf(env);
-  if (!text) return;
+  if (!text) return null;
   const [left, right, top, bottom] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)];
   const where = o.str('textAlign');
   const position = o.str('textPosition');
@@ -805,6 +851,7 @@ function textInBox(g: ShapeList, env: ToolEnv, o: Options, a: Pt, b: Pt): void {
     bold: o.bool('bold'),
     italic: o.bool('italic'),
   });
+  return position === 'Middle' ? gapAt({ x, y }, { x: 1, y: 0 }, textSize(env, o, text).width, where === 'Left' ? 0 : where === 'Right' ? 1 : 0.5) : null;
 }
 
 function lineEnds(g: ShapeList, env: ToolEnv, o: Options, a: Pt, b: Pt): void {
@@ -819,24 +866,21 @@ const definitions: ToolDefinition[] = [
     const [a, b] = env.points;
     if (!b) return;
     const [start, end] = extend(a, b, env.bounds, !!env.style.extendLeft, !!env.style.extendRight);
-    g.line(start, end, stroke(env));
+    openLine(g, start, end, textAlongLine(g, env, o, a, b), stroke(env));
     lineEnds(g, env, o, a, b);
-    textAlongLine(g, env, o, a, b);
     infoLabel(g, env, o, b);
   }, { ...lineText, fields: [...arrowFields, ...lineInfoFields(), ...lineTextFields] }),
   two('ray', (g, env, o) => {
     const [a, b] = env.points;
     if (!b) return;
-    g.line(...extend(a, b, env.bounds, false, true), stroke(env));
+    openLine(g, ...extend(a, b, env.bounds, false, true), textAlongLine(g, env, o, a, b), stroke(env));
     lineEnds(g, env, o, a, b);
-    textAlongLine(g, env, o, a, b);
     infoLabel(g, env, o, b);
   }, { ...lineText, fields: [...arrowFields, ...lineInfoFields(), ...lineTextFields] }),
   two('extended-line', (g, env, o) => {
     const [a, b] = env.points;
     if (!b) return;
-    g.line(...extend(a, b, env.bounds, true, true), stroke(env));
-    textAlongLine(g, env, o, a, b);
+    openLine(g, ...extend(a, b, env.bounds, true, true), textAlongLine(g, env, o, a, b), stroke(env));
     infoLabel(g, env, o, b);
   }, { ...lineText, fields: [...lineInfoFields(), ...lineTextFields] }),
   two('info-line', (g, env) => {
@@ -857,29 +901,30 @@ const definitions: ToolDefinition[] = [
   one('horizontal-line', (g, env, o) => {
     const [a] = env.points;
     const [start, end] = [{ x: 0, y: a.y }, { x: env.bounds.width, y: a.y }];
-    g.line(start, end, stroke(env));
-    textAlongLine(g, env, o, start, { x: end.x - (o.bool('showPrice') ? 80 : 4), y: a.y });
+    openLine(g, start, end, textAlongLine(g, env, o, start, { x: end.x - (o.bool('showPrice') ? 80 : 4), y: a.y }), stroke(env));
     if (o.bool('showPrice')) label(g, { x: env.bounds.width - 4, y: a.y }, env.formatPrice(env.anchors[0].price), env, { align: 'right', background: env.style.lineColor, size: 11 });
   }, { ...lineText, fields: [checkbox('showPrice', 'Price label', true), ...lineTextFields] }),
   one('horizontal-ray', (g, env, o) => {
     const [a] = env.points;
-    g.line(a, { x: env.bounds.width, y: a.y }, stroke(env));
-    textAlongLine(g, env, o, a, { x: env.bounds.width - (o.bool('showPrice') ? 80 : 4), y: a.y });
+    openLine(g, a, { x: env.bounds.width, y: a.y }, textAlongLine(g, env, o, a, { x: env.bounds.width - (o.bool('showPrice') ? 80 : 4), y: a.y }), stroke(env));
     if (o.bool('showPrice')) label(g, { x: env.bounds.width - 4, y: a.y }, env.formatPrice(env.anchors[0].price), env, { align: 'right', background: env.style.lineColor, size: 11 });
   }, { ...lineText, fields: [checkbox('showPrice', 'Price label', true), ...lineTextFields] }),
   one('vertical-line', (g, env, o) => {
     const [a] = env.points;
     const [top, bottom] = [env.bounds.top, env.bounds.top + env.bounds.height];
-    g.line({ x: a.x, y: top }, { x: a.x, y: bottom }, stroke(env));
-    if (o.bool('showTime')) label(g, { x: a.x, y: bottom - 4 }, env.formatTime(env.anchors[0].time), env, { align: 'center', baseline: 'bottom', background: env.style.lineColor, size: 11 });
     const text = textOf(env);
-    if (!text) return;
     const position = o.str('textPosition');
     const side = o.str('textAlign');
+    const isUpwards = o.str('textOrientation') === 'Vertical';
     const y = position === 'Top' ? top + 6 : position === 'Bottom' ? bottom - (o.bool('showTime') ? 26 : 6) : (top + bottom) / 2;
+    const size = textSize(env, o, text);
+    const gap = text && side === 'Center' ? gapAt({ x: a.x, y }, { x: 0, y: 1 }, isUpwards ? size.width : size.height, position === 'Top' ? 0 : position === 'Bottom' ? 1 : 0.5) : null;
+    openLine(g, { x: a.x, y: top }, { x: a.x, y: bottom }, gap, stroke(env));
+    if (o.bool('showTime')) label(g, { x: a.x, y: bottom - 4 }, env.formatTime(env.anchors[0].time), env, { align: 'center', baseline: 'bottom', background: env.style.lineColor, size: 11 });
+    if (!text) return;
     const font = { color: env.style.textColor ?? env.style.lineColor, size: fontSize(env), bold: o.bool('bold'), italic: o.bool('italic') };
     // Turned a quarter left, the text reads upwards and its baseline faces the line's right.
-    if (o.str('textOrientation') === 'Vertical') {
+    if (isUpwards) {
       label(g, { x: side === 'Left' ? a.x - 3 : side === 'Right' ? a.x + 3 : a.x, y }, text, env, { ...font, rotation: -Math.PI / 2, align: position === 'Top' ? 'right' : position === 'Bottom' ? 'left' : 'center', baseline: side === 'Left' ? 'bottom' : side === 'Right' ? 'top' : 'middle' });
     } else {
       label(g, { x: side === 'Left' ? a.x - 4 : side === 'Right' ? a.x + 4 : a.x, y }, text, env, { ...font, align: side === 'Left' ? 'right' : side === 'Right' ? 'left' : 'center', baseline: position === 'Top' ? 'top' : position === 'Bottom' ? 'bottom' : 'middle' });
@@ -1623,7 +1668,7 @@ const definitions: ToolDefinition[] = [
 
   // Brushes
   define('brush', 'free', (g, env) => freehand(g, env, stroke(env)), { defaults: { lineWidth: 2 } }),
-  define('highlighter', 'free', (g, env) => freehand(g, env, stroke(env, { opacity: 0.35 })), { defaults: { lineColor: '#ffeb3b', lineWidth: 12 } }),
+  define('highlighter', 'free', (g, env) => freehand(g, env, stroke(env, { opacity: 0.35 })), { defaults: { lineColor: '#ffeb3b', lineWidth: 20 }, lineWidths: [8, 12, 20, 32, 48, 64, 80, 96] }),
 
   // Arrows
   two('arrow-marker', (g, env) => {
@@ -1663,8 +1708,8 @@ const definitions: ToolDefinition[] = [
     // Fill and border apart, so a transparent border leaves the fill as it is.
     g.rect(a, right, area(env));
     g.rect(a, right, stroke(env));
-    if (o.bool('showMiddleLine')) g.line({ x: a.x, y: (a.y + b.y) / 2 }, { x: right.x, y: (a.y + b.y) / 2 }, stroke(env, { width: 1, dash: [4, 4], opacity: 1 }));
-    textInBox(g, env, o, a, right);
+    const gap = textInBox(g, env, o, a, right);
+    if (o.bool('showMiddleLine')) openLine(g, { x: a.x, y: (a.y + b.y) / 2 }, { x: right.x, y: (a.y + b.y) / 2 }, gap, stroke(env, { width: 1, dash: [4, 4], opacity: 1 }));
   }, { ...lineText, isFillable: true, handles: boxHandles, fields: [checkbox('showMiddleLine', 'Middle line'), ...boxTextFields] }),
   three('rotated-rectangle', (g, env) => {
     const [a, b, c] = env.points;

@@ -4,6 +4,7 @@ import type { AccountSignIn, SymbolSpec } from '../../shared/protocol';
 import { newOrder, showSymbol, toggleDepth } from '../lib/commands';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../lib/feed-symbols';
 import { formatClock, formatPrice } from '../lib/format';
+import { isWeb } from '../lib/platform';
 import { session, signingIn, signInName, type Direction } from '../lib/session';
 import { useStore } from '../lib/store';
 import { openChart, openDialog, workspace } from '../lib/workspace';
@@ -75,6 +76,8 @@ interface QuoteRowProps extends RowProps {
   title?: string;
   digits: number;
   symbol: string;
+  // The name a chart opened from the row carries.
+  chartName: string;
   direction: Direction;
   description: string;
   restingSpread: number | null;
@@ -84,7 +87,7 @@ interface QuoteRowProps extends RowProps {
   onOpen?: () => void;
 }
 
-function QuoteRow({ quote: tick, point, title, digits, symbol, direction, description, restingSpread, isOnePrice, isSelected, dropSide, onOpen, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: QuoteRowProps) {
+function QuoteRow({ quote: tick, point, title, digits, symbol, chartName, direction, description, restingSpread, isOnePrice, isSelected, dropSide, onOpen, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: QuoteRowProps) {
   const stat = useStore(watchStats, (state) => state.bySymbol[symbol]);
   const shown = useStore(listChoices, (state) => state.watch);
   const spread = isOnePrice ? null : tick ? Math.round((tick.ask - tick.bid) / point) : restingSpread;
@@ -105,12 +108,12 @@ function QuoteRow({ quote: tick, point, title, digits, symbol, direction, descri
       aria-pressed={isSelected}
       title={title}
       onMouseDown={onSelect}
-      onClick={() => showSymbol(symbol)}
+      onClick={() => showSymbol(chartName)}
       onDoubleClick={onOpen}
       onContextMenu={onMenu}
       draggable
       onDragStart={(event) => {
-        event.dataTransfer.setData('text/x-openterm-symbol', symbol);
+        event.dataTransfer.setData('text/x-openterm-symbol', chartName);
         onDragStart(event);
       }}
       onDragOver={onDragOver}
@@ -152,6 +155,7 @@ function BrokerQuoteRow({ spec, ...row }: BrokerRowProps) {
       point={spec.point}
       digits={spec.digits}
       symbol={spec.name}
+      chartName={spec.name}
       direction={direction}
       description={spec.description}
       restingSpread={spec.spread}
@@ -162,10 +166,11 @@ function BrokerQuoteRow({ spec, ...row }: BrokerRowProps) {
 
 interface FeedRowProps extends RowProps {
   symbol: string;
+  chartName: string;
 }
 
 // A data feed's market: quoted without an account, and it cannot trade.
-function FeedQuoteRow({ symbol, ...row }: FeedRowProps) {
+function FeedQuoteRow({ symbol, chartName, ...row }: FeedRowProps) {
   const quote = useStore(feedSymbols, (state) => state.quotes[symbol]);
   const market = useStore(feedSymbols, (state) => state.symbols[symbol]);
   const direction = useStore(feedSymbols, (state) => state.directions[symbol] ?? 'flat');
@@ -182,6 +187,7 @@ function FeedQuoteRow({ symbol, ...row }: FeedRowProps) {
       title={problem ?? `${dataOnlyHint(symbol)}. Click to show it in the active chart.`}
       digits={digits}
       symbol={symbol}
+      chartName={chartName}
       direction={direction}
       description={problem ?? market?.description ?? (isListLoaded ? 'No longer listed' : '')}
       restingSpread={null}
@@ -200,7 +206,7 @@ interface MissingRowProps extends DragProps {
 
 function MissingRow({ name, signIn, isSelected, isOffline, dropSide, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: MissingRowProps) {
   const shown = useStore(listChoices, (state) => state.watch);
-  const reason = signIn ? `Quotes appear once ${signInName(signIn)} has signed in` : isOffline ? 'Quotes appear once an account is connected' : 'This account does not offer this symbol under any name';
+  const reason = isWeb ? 'The OpenTerm Feed has no market for this symbol' : signIn ? `Quotes appear once ${signInName(signIn)} has signed in` : isOffline ? 'Quotes appear once an account is connected' : 'This account does not offer this symbol under any name';
   return (
     <button
       type="button"
@@ -218,7 +224,7 @@ function MissingRow({ name, signIn, isSelected, isOffline, dropSide, onSelect, o
     >
       <span className="quote-id">
         <span className="quote-symbol">{name}</span>
-        {shown.name && <span className="quote-desc">{isOffline || signIn ? 'Waiting for an account' : 'Not offered by this account'}</span>}
+        {shown.name && <span className="quote-desc">{isWeb ? 'Not on the OpenTerm Feed' : isOffline || signIn ? 'Waiting for an account' : 'Not offered by this account'}</span>}
       </span>
       <span className="quote-figures"><span className="quote-price">-</span></span>
     </button>
@@ -447,6 +453,8 @@ export function MarketWatch() {
   const isOffline = symbolCount === 0;
   const symbolRows = rows.filter((row): row is Extract<WatchRow, { kind: 'symbol' }> => row.kind === 'symbol');
   const keyOf = (row: Extract<WatchRow, { kind: 'symbol' }>) => row.symbol ?? row.name;
+  // On the web a chart keeps the name the row was saved with, so it shows that instrument's drawings.
+  const chartNameOf = (row: Extract<WatchRow, { kind: 'symbol' }>) => isWeb ? row.name : keyOf(row);
 
   useEffect(() => {
     if (selected) scroller.current?.querySelector(`[data-key="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -474,13 +482,13 @@ export function MarketWatch() {
   const symbolMenu = (event: React.MouseEvent, row: Extract<WatchRow, { kind: 'symbol' }>) => {
     const name = keyOf(row);
     setSelected(name);
-    const others = otherLists(name);
+    const others = otherLists(chartNameOf(row));
     const isListed = row.symbol !== null;
     const canTrade = isListed && canTradeSymbol(name);
     openContextMenu(event, [
       ...(isAnalysis ? [] : [{ label: 'New Order', shortcut: 'F9', isDisabled: !canTrade, action: () => newOrder(name) }]),
-      { label: 'Chart in New Layout', isDisabled: !isListed, action: () => openChart(name) },
-      { label: 'Show in Active Chart', isDisabled: !isListed || !hasCharts, action: () => showSymbol(name) },
+      { label: 'Chart in New Layout', isDisabled: !isListed, action: () => openChart(chartNameOf(row)) },
+      { label: 'Show in Active Chart', isDisabled: !isListed || !hasCharts, action: () => showSymbol(chartNameOf(row)) },
       ...(isAnalysis ? [] : [{ label: 'Depth of Market', shortcut: 'Alt+B', isDisabled: !canTrade, action: () => toggleDepth(name) }]),
       ...(isSyntheticSymbol(name) ? [{ label: isBuiltInSynthetic(feedSymbol(name)) ? 'Show Formula...' : 'Edit Formula...', action: () => openDialog({ kind: 'synthetics', name: feedSymbol(name) }) }] : []),
       { label: 'Specification...', isDisabled: !canTrade, action: () => openDialog({ kind: 'specification', symbol: name }) },
@@ -539,14 +547,15 @@ export function MarketWatch() {
       const next = at < 0 ? 0 : Math.max(0, Math.min(symbolRows.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
       setSelected(keyOf(symbolRows[next]));
       // Stepping through the watchlist flips the chart along with it, as in charting apps.
-      if (isAnalysis && symbolRows[next].symbol) showSymbol(symbolRows[next].symbol);
+      if (isAnalysis && symbolRows[next].symbol) showSymbol(chartNameOf(symbolRows[next]));
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && selected && at >= 0) {
       event.preventDefault();
       remove(selected);
     } else if (event.key === 'Enter' && selected && (all[selected] || !isBrokerSymbol(selected))) {
       event.preventDefault();
-      if (isAnalysis) showSymbol(selected);
-      else openChart(selected);
+      const name = at < 0 ? selected : chartNameOf(symbolRows[at]);
+      if (isAnalysis) showSymbol(name);
+      else openChart(name);
     }
   };
 
@@ -580,7 +589,7 @@ export function MarketWatch() {
               const key = keyOf(row);
               const spec = row.symbol ? all[row.symbol] : undefined;
               if (row.symbol && !isBrokerSymbol(row.symbol)) {
-                return <FeedQuoteRow key={`${row.index}:${key}`} symbol={row.symbol} isSelected={selected === key} onSelect={() => setSelected(key)} onMenu={(event) => symbolMenu(event, row)} {...drag(row)} />;
+                return <FeedQuoteRow key={`${row.index}:${key}`} symbol={row.symbol} chartName={chartNameOf(row)} isSelected={selected === key} onSelect={() => setSelected(key)} onMenu={(event) => symbolMenu(event, row)} {...drag(row)} />;
               }
               return spec ? (
                 <BrokerQuoteRow key={`${row.index}:${key}`} spec={spec} isSelected={selected === key} onSelect={() => setSelected(key)} onMenu={(event) => symbolMenu(event, row)} {...drag(row)} />

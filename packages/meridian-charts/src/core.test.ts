@@ -169,6 +169,7 @@ test('every tool builds shapes from its anchors without throwing', () => {
       style: styleFor('trend-line'),
       theme: { text: '#fff', background: '#000', up: '#0f0', down: '#f00', muted: '#888' },
       formatPrice: (price: number) => price.toFixed(2),
+      measure: (text: string) => text.length * 6,
       formatDuration: (ms: number) => `${ms}ms`,
       formatTime: (time: number) => String(time),
       timeToX: (time: number) => (time - 1_000_000) / 10_000,

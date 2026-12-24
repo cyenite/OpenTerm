@@ -3,6 +3,7 @@ import type { SymbolSpec } from '../../shared/protocol';
 import { log, session, terminal, type Direction } from './session';
 import { Store } from './store';
 import { customSynthetics, syntheticMarkets } from './synthetics/definitions';
+import { pricedSymbol } from './web-markets';
 
 // Markets and quotes of the data feeds other than the broker. Kept apart from the session's
 // symbols and ticks, which the trading panels read: a feed's quote must never make one tradable.
@@ -127,5 +128,6 @@ export function startFeedQuotes(): void {
 
 // Price decimals for a symbol: the broker's, else a data feed's, else five.
 export function symbolDigits(symbol: string): number {
-  return session.get().symbols[symbol]?.digits ?? feedSymbols.get().symbols[symbol]?.digits ?? 5;
+  const { symbols } = feedSymbols.get();
+  return session.get().symbols[symbol]?.digits ?? symbols[pricedSymbol(symbol, symbols)]?.digits ?? 5;
 }

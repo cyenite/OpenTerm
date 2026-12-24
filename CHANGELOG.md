@@ -30,8 +30,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   return to it, also after a restart. A workspace that has no list yet opens the one with the same
   name, or keeps the list on screen. The choice stays on each computer.
 
+- **Bigger highlighter sizes.** The highlighter now offers 8 to 96 px instead of the 1 to 4 px of a line,
+  and starts at 20 px, so dots on swing highs and lows are easy to see. (#132)
+- **Right-click to stop drawing.** While a drawing tool or the eraser is on, a right-click on the chart
+  puts it away. The next right-click opens the menu as usual. (#132)
+- **The brush and highlighter stay on.** They keep drawing until you pick another tool, right-click or press
+  Escape, as in TradingView. Other tools still go back to the cursor after one drawing, unless Stay in
+  Drawing Mode is on.
+
 ### Fixed
 
+- **Text on a line was crossed by the line.** A line now opens around text set to sit on it, also when the
+  text has several rows, and so does the middle line of a rectangle.
+- **Drawings from the desktop missing on the web.** On phones, a market now shows the drawings made on it in
+  any synced workspace; before, they showed only after opening that workspace. In the full layout,
+  charts and watchlist rows named the way your broker names them now show the OpenTerm Feed's prices,
+  so synced workspaces open with their candles and drawings.
+- **Selected brush and highlighter marks looked unselected.** After Ctrl+drag, each selected dot or stroke
+  now shows it, so you can see what Delete will remove. (#132)
 - **Charts of a layout losing their view.** With Date Range or Time on under Sync in layout, clicking
   another chart moved all the others. The click that makes a chart active now moves nothing: the
   others follow only when you scroll, zoom or click in the active chart. Older bars loading, a side

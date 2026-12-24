@@ -72,6 +72,7 @@ These work while a chart has the keyboard focus (click it first):
 | Action | Result |
 |---|---|
 | Right-click | Context menu for whatever is under the pointer |
+| Right-click while a drawing tool or the eraser is on | Put it away |
 | Mouse wheel on a chart | Zoom, keeping the latest bar in place; with Ctrl, around the pointer. Shift+wheel scrolls |
 | Ctrl+click a drawing | Add it to the selection, or take it out |
 | Ctrl+drag on a chart | Select every drawing with a point inside the box |

@@ -38,6 +38,7 @@ function envFor(type: string, anchors: DrawingPoint[], props: Record<string, unk
     intervalMs: MINUTE,
     isDraft: false,
     isSelected: false,
+    measure: (text, size) => text.length * size * 0.5,
   };
 }
 
@@ -301,6 +302,35 @@ test('line text follows the line, reads upright, and sits above, on or below it'
   assert.deepEqual([right.baseline, right.align], ['top', 'right']);
 });
 
+test('text on a line leaves a gap in it, and no line crosses the text', () => {
+  const linesOf = (shapes: readonly Shape[]) => shapes.flatMap((shape) => (shape.kind === 'line' ? [shape] : []));
+  const textOf = (shapes: readonly Shape[]) => shapes.find((shape): shape is Extract<Shape, { kind: 'text' }> => shape.kind === 'text' && /Level/.test(shape.text))!;
+  const anchors = [at(5, 100), at(65, 130)];
+  for (const type of ['trend-line', 'ray', 'extended-line', 'horizontal-line', 'horizontal-ray', 'vertical-line']) {
+    const props = type === 'vertical-line' ? { textAlign: 'Center', textPosition: 'Middle' } : { textPosition: 'On line' };
+    const definition = toolDefinitions.get(type)!;
+    const shapes = build(type, anchors.slice(0, definition.anchors as number), props, 'Level');
+    const lines = linesOf(shapes);
+    const text = textOf(shapes);
+    assert.equal(lines.length, 2, type);
+    const half = 'Level'.length * text.size * 0.5 / 2;
+    for (const { a, b } of lines) for (const end of [a, b]) assert.ok(Math.hypot(end.x - text.x, end.y - text.y) > half, `${type} reaches into its text`);
+  }
+  for (const textPosition of ['Above line', 'Below line']) assert.equal(linesOf(build('trend-line', anchors, { textPosition }, 'Level')).length, 1);
+  assert.equal(linesOf(build('trend-line', anchors, { textPosition: 'On line' })).length, 1, 'no text, no gap');
+  assert.equal(linesOf(build('trend-line', anchors, { textPosition: 'On line', textAlign: 'Left' }, 'Level')).length, 1, 'text at the start leaves the rest of the line');
+  assert.equal(linesOf(build('trend-line', anchors, { textPosition: 'On line' }, 'Level'.repeat(100))).length, 0, 'text longer than the line');
+  assert.equal(linesOf(build('rectangle', anchors, { showMiddleLine: true }, 'Level')).length, 2);
+  assert.equal(linesOf(build('rectangle', anchors, { showMiddleLine: true, textPosition: 'Top' }, 'Level')).length, 1);
+});
+
+test('lines of text on a slope turn with it together', () => {
+  const rows = build('trend-line', [at(5, 100), at(65, 130)], { textPosition: 'On line' }, 'One\nTwo').filter((shape): shape is Extract<Shape, { kind: 'text' }> => shape.kind === 'text');
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((row) => row.rotation < 0 && row.rotation === rows[0].rotation));
+  assert.ok(Math.abs(Math.atan2(rows[1].x - rows[0].x, rows[1].y - rows[0].y) + rows[0].rotation) < 1e-9, 'the second line sits straight below the first');
+});
+
 test('a horizontal line hides its price label on request and a rectangle places its text inside', () => {
   const priced = texts(build('horizontal-line', [at(5, 100)]));
   assert.equal(priced.length, 1);
@@ -403,10 +433,17 @@ test('a price label on a pale line takes the theme ink instead of white text on 
 });
 
 test('a click with the brush or highlighter leaves a dot that can be picked up again', () => {
-  for (const [type, radius] of [['brush', 2], ['highlighter', 6]] as const) {
+  for (const [type, radius] of [['brush', 2], ['highlighter', 10]] as const) {
     const [dot, ...others] = build(type, [at(10, 100)]);
     assert.equal(others.length, 0);
     assert.ok(dot.kind === 'ellipse' && dot.rx === radius && dot.style.fill, `${type} draws no dot`);
     assert.ok(hitShape(dot, { x: dot.cx, y: dot.cy }, 0, () => 0));
   }
+});
+
+test('the highlighter offers widths that suit it, its starting one included', () => {
+  const highlighter = toolDefinitions.get('highlighter')!;
+  assert.ok(highlighter.lineWidths!.includes(highlighter.defaults!.lineWidth!));
+  assert.ok(highlighter.lineWidths!.every((width) => width >= 8));
+  assert.equal(toolDefinitions.get('brush')!.lineWidths, undefined);
 });

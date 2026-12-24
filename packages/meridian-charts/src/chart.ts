@@ -488,6 +488,8 @@ export class MeridianChart {
   private hovered: HoverTarget | null = null;
   private tool: string | null = null;
   private cursorMode: CursorMode = 'cross';
+  // The pointer to go back to from the eraser.
+  private restingCursor: CursorMode = 'cross';
   private magnet: MagnetMode = 'off';
   private isStayMode = false;
   private isLocked = false;
@@ -624,7 +626,7 @@ export class MeridianChart {
 
     this.toolbar = new DrawingToolbar(this.root, this.main, {
       selectTool: (type) => this.applyTool(type, true),
-      selectCursor: (mode) => { this.cursorMode = mode; this.applyTool(null, true); },
+      selectCursor: (mode) => { this.setCursorMode(mode); this.applyTool(null, true); },
       setMagnet: (mode) => { this.magnet = mode; this.syncToolbar(); },
       toggleStayMode: () => { this.isStayMode = !this.isStayMode; this.syncToolbar(); },
       toggleLock: () => { this.isLocked = !this.isLocked; this.syncToolbar(); },
@@ -1429,7 +1431,7 @@ export class MeridianChart {
         this.isHidden = patch.isHidden;
         this.select(null);
       }
-      if (patch.cursor !== undefined) this.cursorMode = patch.cursor;
+      if (patch.cursor !== undefined) this.setCursorMode(patch.cursor);
       if (patch.tool !== undefined) this.applyTool(patch.tool, false);
       this.syncToolbar();
       this.updateCursor();
@@ -1929,6 +1931,34 @@ export class MeridianChart {
     if (isFromChart) this.emitTool();
   }
 
+  // Back to the cursor. A polyline under way keeps the points already placed.
+  private leaveTool(): void {
+    if (this.draft?.definition.anchors === 'multi' && this.draft.anchors.length > 2) this.commit(this.draft.type, this.draft.anchors.slice(0, -1), true);
+    this.draft = null;
+    if (this.tool) this.applyTool(null, true);
+  }
+
+  private setCursorMode(mode: CursorMode): void {
+    if (mode !== 'eraser') this.restingCursor = mode;
+    this.cursorMode = mode;
+  }
+
+  // What a right-click on the plot puts away before the next one opens the menu: the tool in hand,
+  // the eraser or a finished measurement.
+  private putAway(): boolean {
+    const isMeasured = this.drawingList.some((drawing) => drawing.props?.isTransient);
+    const isErasing = this.cursorMode === 'eraser';
+    if (!this.tool && !this.draft && !isErasing && !isMeasured) return false;
+    this.leaveTool();
+    this.removeTransient();
+    if (isErasing) {
+      this.setCursorMode(this.restingCursor);
+      this.syncToolbar();
+      this.updateCursor();
+    }
+    return true;
+  }
+
   private updateCursor(): void {
     this.canvas.style.cursor = this.tool ? 'crosshair' : this.cursorMode === 'arrow-cursor' ? 'default' : this.cursorMode === 'eraser' ? 'pointer' : this.cursorMode === 'dot' ? 'none' : 'crosshair';
   }
@@ -2189,11 +2219,15 @@ export class MeridianChart {
     this.closeTextEditor(true);
     const p = this.point(event);
     const pane = this.paneAt(p.y);
+    // A finger held down while drawing also asks for the menu.
+    const isTouch = (event as Partial<PointerEvent>).pointerType === 'touch';
     let entries: MenuEntry[];
     if (p.y >= this.height - TIME_AXIS_HEIGHT) {
       entries = [{ label: 'Reset time scale', icon: 'reset', action: () => this.resetTimeScale() }];
     } else if (p.x >= this.plotWidth) {
       entries = this.scaleMenu(pane ?? this.panes[0]);
+    } else if (!isTouch && this.putAway()) {
+      return;
     } else {
       const hit = pane === this.panes[0] && !this.tool ? this.hitDrawing(p) : null;
       if (hit) {
@@ -2498,9 +2532,7 @@ export class MeridianChart {
     } else if (event.key === 'Escape') {
       if (this.replay?.isSelecting && this.isReplayHosted) this.requestReplay('cancel');
       else this.cancelReplaySelection();
-      if (this.draft?.definition.anchors === 'multi' && this.draft.anchors.length > 2) this.commit(this.draft.type, this.draft.anchors.slice(0, -1), true);
-      this.draft = null;
-      if (this.tool) this.applyTool(null, true);
+      if (this.tool || this.draft) this.leaveTool();
       else this.select(null);
       this.removeTransient();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.selection.size) {
@@ -2854,7 +2886,8 @@ export class MeridianChart {
       this.select(drawing.id);
       this.emit('drawings');
     }
-    if (isFromUser && !this.isStayMode) this.applyTool(null, true);
+    // As in TradingView, the brush and highlighter stay in hand; every other tool is put away.
+    if (isFromUser && !this.isStayMode && definition.anchors !== 'free') this.applyTool(null, true);
     if (isFromUser && definition.hasText && definition.defaultText) this.editText(drawing.id, true);
     this.invalidate();
   }
@@ -2955,7 +2988,7 @@ export class MeridianChart {
   private showSelection(): void {
     const drawing = this.selection.size === 1 ? this.selected() : undefined;
     const definition = drawing && toolDefinitions.get(drawing.type);
-    if (drawing) this.styleBar.show(drawing, { isFillable: !!definition?.isFillable, hasText: !!definition?.hasText });
+    if (drawing) this.styleBar.show(drawing, { isFillable: !!definition?.isFillable, hasText: !!definition?.hasText, lineWidths: definition?.lineWidths });
     else this.styleBar.hide();
     this.invalidate();
   }
@@ -3379,6 +3412,7 @@ export class MeridianChart {
       intervalMs: this.interval,
       isDraft,
       isSelected: drawing.id === this.selectedId,
+      measure: this.measure,
     };
   }
 
@@ -3425,6 +3459,13 @@ export class MeridianChart {
     const definition = toolDefinitions.get(drawing.type);
     const points = definition?.handles && drawing.anchors.length === definition.anchors ? definition.handles.at(drawing.anchors) : drawing.anchors;
     return points.map((anchor) => ({ x: this.timeScale.timeToX(anchor.time), y: scale.priceToY(anchor.price) }));
+  }
+
+  // Where a drawing shows its handles. A freehand stroke has none to drag, so its ends only mark it.
+  private markPoints(drawing: SerializedDrawing): Pt[] {
+    if (toolDefinitions.get(drawing.type)?.anchors !== 'free') return this.handlePoints(drawing);
+    const points = this.anchorPoints(drawing);
+    return points.length > 1 ? [points[0], points[points.length - 1]] : points;
   }
 
   // ── Rendering ───────────────────────────────────────────────────────────
@@ -4321,7 +4362,7 @@ export class MeridianChart {
       const isHovered = hovered?.id === drawing.id && !drawing.locked && !this.isLocked;
       if (!isSelected && !isHovered) continue;
       const dragged = this.drag?.kind === 'anchor' && this.drag.id === drawing.id ? this.drag.index : null;
-      const points = this.handlePoints(drawing).map((point, index) => index === dragged ? null : point);
+      const points = this.markPoints(drawing).map((point, index) => index === dragged ? null : point);
       this.paintHandles(points, isSelected, hovered?.id === drawing.id ? hovered.handle : null);
     }
     if (this.drag?.kind === 'select-box') {

@@ -94,7 +94,7 @@ export function drawingFields(drawing: SerializedDrawing, definition: ToolDefini
   const toolFields = definition.fields ?? [];
   const fontLooks = definition.hasText ? toolFields.filter((field) => field.type === 'checkbox' && (field.key === 'bold' || field.key === 'italic')) : [];
   const fields: Field[] = [
-    { key: 'lineColor', label: 'Line', tab: 'Style', row: 'line', type: 'color', value: style.lineColor, opacity: { key: 'lineOpacity', value: percentOf(style.lineOpacity, 1) }, thickness: { key: 'lineWidth', value: style.lineWidth } },
+    { key: 'lineColor', label: 'Line', tab: 'Style', row: 'line', type: 'color', value: style.lineColor, opacity: { key: 'lineOpacity', value: percentOf(style.lineOpacity, 1) }, thickness: { key: 'lineWidth', value: style.lineWidth, options: definition.lineWidths } },
     { key: 'lineStyle', label: 'Line style', tab: 'Style', row: 'line', type: 'line-style', value: style.lineStyle },
   ];
   if (definition.isFillable) fields.push({ key: 'fillColor', label: 'Background', tab: 'Style', type: 'color', value: style.fillColor ?? style.lineColor, opacity: { key: 'fillOpacity', value: percentOf(style.fillOpacity, 0.15) } });

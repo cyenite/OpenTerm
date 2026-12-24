@@ -9,17 +9,26 @@ interface WorkspacesPanelProps {
   readonly onDone: () => void;
 }
 
-// The desktop's workspaces. Opening one shows its chart with its drawings, and other markets keep
-// showing the workspace's drawings for them until it is closed.
+// The desktop's workspaces. Every market shows the drawings of all of them; opening one shows its
+// chart, and its drawings alone until All workspaces is chosen again.
 export function WorkspacesPanel({ onDone }: WorkspacesPanelProps) {
   const open = useOpenWorkspace();
   const workspaces = useWorkspaces();
   return (
     <>
       <ul className="workspace-list">
+        <li>
+          <button className="workspace-row tap" aria-current={!open || undefined} onClick={() => { closeWorkspace(); onDone(); }}>
+            <i className="workspace-dot is-all" aria-hidden="true" />
+            <span className="grow">
+              <b>All workspaces</b>
+              <small>Every drawing on the market you open</small>
+            </span>
+            {!open && <Icon name="check" />}
+          </button>
+        </li>
         {workspaces.map((workspace) => <WorkspaceRow key={workspace.id} workspace={workspace} isOpen={workspace.id === open?.id} onDone={onDone} />)}
       </ul>
-      {open && <button className="btn workspace-close tap" onClick={() => { closeWorkspace(); onDone(); }}>Close {open.name}</button>}
       <p className="watch-missing">Workspaces come from OpenTerm on your computer. Their drawings show here and are changed there.</p>
     </>
   );

@@ -14,6 +14,8 @@ export interface LevelValue {
 export interface LinkedValue {
   key: string;
   value: number;
+  // The values to choose from, where they are not the usual ones.
+  options?: readonly number[];
 }
 
 // Fields that share a `row` are laid out on one line under the first one's label, as TradingView
@@ -104,7 +106,7 @@ function checkbox(parent: HTMLElement, isChecked: boolean, label: string): HTMLI
 
 // A swatch button that opens the colour picker; linked opacity and thickness live in the picker.
 function colorControl(parent: HTMLElement, host: HTMLElement, field: Extract<Field, { type: 'color' }>, label: string, changed: () => void, controls: Map<string, Control>): Control {
-  const pick: ColorPick = { color: field.value, ...(field.opacity ? { opacity: field.opacity.value } : {}), ...(field.thickness ? { thickness: field.thickness.value } : {}) };
+  const pick: ColorPick = { color: field.value, ...(field.opacity ? { opacity: field.opacity.value } : {}), ...(field.thickness ? { thickness: field.thickness.value, thicknesses: field.thickness.options } : {}) };
   const button = element('button', 'mc-color', parent);
   button.type = 'button';
   button.setAttribute('aria-label', label);

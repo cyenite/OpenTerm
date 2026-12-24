@@ -1,10 +1,11 @@
 import { feedSymbols } from './feed-symbols';
+import { pricedSymbol } from './web-markets';
 import { isWeb } from './platform';
 import { priceAlerts, updateAlerts } from './price-alerts';
 import { alertOwner, conditionFor, movedAlert, type AlertCondition, type AlertQuote, type PriceAlert } from './price-alerts-model';
 import { log, session } from './session';
 
-export const quoteOf = (symbol: string): AlertQuote | undefined => session.get().ticks[symbol] ?? feedSymbols.get().quotes[symbol];
+export const quoteOf = (symbol: string): AlertQuote | undefined => session.get().ticks[symbol] ?? feedSymbols.get().quotes[pricedSymbol(symbol, feedSymbols.get().symbols)];
 
 // Throws when the alert cannot be saved. The condition is worked out from the current price unless
 // the caller names one.

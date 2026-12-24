@@ -34,11 +34,18 @@ test('the phone lists the desktop\'s workspaces in its order, with the charts ea
 
 test('a market shows the workspace\'s drawings for its instrument, locked', () => {
   const [workspace] = workspacesOf(records);
-  const idsOn = (market: string) => workspaceDrawings(records, { XAUUSD: drawingMap([line('everywhere')]) }, workspace, market, available).map((drawing) => drawing.id);
+  const idsOn = (market: string) => workspaceDrawings(records, { XAUUSD: drawingMap([line('everywhere')]) }, [workspace], market, available).map((drawing) => drawing.id);
   assert.deepEqual(idsOn('XAUUSD'), ['own', 'gold', 'everywhere']);
   assert.deepEqual(idsOn('USTEC'), ['nasdaq'], 'the desktop files USTEC under NAS100');
   assert.deepEqual(idsOn('EURUSD'), []);
-  assert.ok(workspaceDrawings(records, {}, workspace, 'XAUUSD', available).every((drawing) => drawing.locked));
+  assert.ok(workspaceDrawings(records, {}, [workspace], 'XAUUSD', available).every((drawing) => drawing.locked));
+});
+
+test('with every workspace shown, a market has the drawings of each, once', () => {
+  const second: ChartTab = { ...makeTab('t-two', ['c5']), drawings: { XAUUSD: [line('gold'), line('retest')] } };
+  const both = recordsOf([swing, second], [chart('c1', 'XAUUSD', [line('own')]), chart('c5', 'GOLD.r', [line('other')])]);
+  assert.deepEqual(workspaceDrawings(both, {}, workspacesOf(both), 'XAUUSD', available).map((drawing) => drawing.id), ['own', 'other', 'gold', 'retest']);
+  assert.deepEqual(workspaceDrawings(noWorkspaces, { XAUUSD: drawingMap([line('everywhere')]) }, [], 'XAUUSD', available).map((drawing) => drawing.id), ['everywhere']);
 });
 
 test('records still arriving, or that do not read, leave out only themselves', () => {

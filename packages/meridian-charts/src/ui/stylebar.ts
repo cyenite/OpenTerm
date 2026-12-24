@@ -1,5 +1,5 @@
 import type { DrawingStyle, LineStyle, SerializedDrawing } from '../types';
-import { openColorPicker, placePopup, dismissible, paintSwatch, thicknesses } from './color-picker';
+import { openColorPicker, placePopup, dismissible, lineThicknesses, paintSwatch } from './color-picker';
 import { openTemplateList, type TemplateListActions } from './dialog';
 import { lineSample } from './dropdown';
 import { iconSvg } from './icons';
@@ -59,7 +59,7 @@ export class StyleBar {
     this.bar.style.display = 'none';
   }
 
-  show(drawing: SerializedDrawing, options: { isFillable: boolean; hasText: boolean }): void {
+  show(drawing: SerializedDrawing, options: { isFillable: boolean; hasText: boolean; lineWidths?: readonly number[] }): void {
     // A colour picked in an open picker restyles the drawing, which shows the bar again; the
     // picker stays open, as in TradingView, and has already updated its own button.
     if (this.closePopup && this.drawingId === drawing.id) return;
@@ -89,7 +89,7 @@ export class StyleBar {
     color('line-color', 'Line tool colors', style.lineColor, style.lineOpacity ?? 1, (lineColor, opacity) => this.actions.setStyle({ lineColor, ...(opacity === undefined || opacity >= 1 ? { lineOpacity: undefined } : { lineOpacity: opacity }) }));
     if (options.isFillable) color('fill-color', 'Line tool background', style.fillColor ?? style.lineColor, style.fillOpacity ?? 0.15, (fillColor, fillOpacity) => this.actions.setStyle({ fillColor, ...(fillOpacity !== undefined ? { fillOpacity } : {}) }));
     if (options.hasText) color('text-letter', 'Line tool text color', style.textColor ?? style.lineColor, undefined, (textColor) => this.actions.setStyle({ textColor }));
-    const width = this.button('Line tool width', (self) => this.toggle(self, () => this.openList(self, thicknesses.map((value) => ({ label: `${value}px`, sample: lineSample('solid', value), isOn: style.lineWidth === value, pick: () => this.actions.setStyle({ lineWidth: value }) })))));
+    const width = this.button('Line tool width', (self) => this.toggle(self, () => this.openList(self, (options.lineWidths ?? lineThicknesses).map((value) => ({ label: `${value}px`, ...(options.lineWidths ? {} : { sample: lineSample('solid', value) }), isOn: style.lineWidth === value, pick: () => this.actions.setStyle({ lineWidth: value }) })))));
     width.classList.add('mc-width-button');
     lineSample('solid', Math.min(4, style.lineWidth))(width);
     element('span', 'mc-width-label', width).textContent = `${style.lineWidth}px`;
