@@ -24,7 +24,10 @@ function setRecords(records: WorkspaceRecords): void {
   file.save(records).catch((error: Error) => console.warn(`Workspaces: ${error.message}`));
 }
 
-export const forgetWorkspaces = (): void => setRecords(noWorkspaces);
+export function forgetWorkspaces(): void {
+  closeWorkspace();
+  setRecords(noWorkspaces);
+}
 
 export const workspaceSource = (kind: ViewedKind): RendererSource => ({
   snapshot: async () => {

@@ -7,7 +7,7 @@ import { checkPreferences, drawingMap, watchlistsFromMap, workspacePreferences, 
 import { workspace as desktop } from '../../src/lib/workspace';
 import { pineRecords, syncedPineScript } from '../../src/lib/sync-source-kit';
 import {
-  applyDrawings, desktopSymbol, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, starterWatchlists, watchlistsBefore, watchlistsRecord,
+  applyDrawings, desktopSymbol, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, signedOutWatchlists, starterWatchlists, watchlistsBefore, watchlistsRecord,
 } from './sync-records';
 
 const line = (id: string, price: number): Drawing => migrateDrawing({
@@ -62,6 +62,12 @@ test('every list keeps its rows, and says which the feed does not have', () => {
 
 test('the desktop\'s lists come back unchanged, broker rows and sections included', () => {
   assert.deepEqual(watchlistsRecord(watchlistsOf(desktopWatchlists)), desktopWatchlists);
+});
+
+test('signing out leaves only the open list\'s markets for the next account', () => {
+  const state = { ...watchlistsOf({ main: { name: 'Mine', entries: [symbol('OPENTERM:GBPUSD')] }, s: { name: 'Swing', entries: [section('x', 'Private'), ...['DXY', 'EURUSD.m', 'NAS100', 'HYPERLIQUID:BTC'].map(symbol)] }, '#order': ['main', 's'] }), activeId: 's' };
+  assert.deepEqual(watchlistsRecord(signedOutWatchlists(state, available)), { s: { name: 'Watchlist', entries: [symbol('OPENTERM:EURUSD'), symbol('OPENTERM:USTEC')] }, '#order': ['s'] });
+  assert.deepEqual(signedOutWatchlists(state, []), starterWatchlists('s'), 'before the markets are known');
 });
 
 test('an update takes over the one list an older build kept, with edits it had not synced', () => {
