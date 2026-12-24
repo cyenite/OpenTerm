@@ -1,15 +1,16 @@
 import { Component } from 'react';
-import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
-import { alertConditions, type AlertCondition, type PriceAlert } from '../../lib/price-alerts-model';
-import { priceAlerts, updateAlerts } from '../../lib/price-alerts';
+import { feedSymbol, isBrokerSymbol } from '../../../shared/feeds';
+import { addAlert, removeAlert } from '../../lib/alert-commands';
+import { alertConditions, isWatchedOn, needsAccount, type AlertCondition, type PriceAlert } from '../../lib/price-alerts-model';
+import { priceAlerts } from '../../lib/price-alerts';
 import { requireSymbols, session } from '../../lib/session';
 import { definitionOf } from '../../lib/synthetics/definitions';
 import { currentWatchedSpecs } from '../../lib/watchlists';
-import { closeDialog } from '../../lib/workspace';
+import { closeDialog, openSettings } from '../../lib/workspace';
 import { Dialog } from './Dialog';
 
-// The active watchlist's symbols an alert can watch: the broker's, then the synthetics.
-const alertSymbols = () => [...currentWatchedSpecs().map((spec) => spec.name), ...session.get().watchedSymbols.filter(isSyntheticSymbol)];
+// The active watchlist: the broker's symbols, then the synthetics and the data feeds' markets.
+const alertSymbols = () => [...currentWatchedSpecs().map((spec) => spec.name), ...session.get().watchedSymbols.filter((name) => !isBrokerSymbol(name))];
 
 interface AlertsState {
   error: string;
@@ -28,22 +29,20 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
 
   private save = async (): Promise<void> => {
     try {
+      const { symbol, condition } = this.state;
       const profileId = session.get().profileId;
       const price = Number(this.state.price);
-      if (!profileId || !session.get().status?.isConnected) throw new Error('Connect to a saved trading account first.');
-      if (!session.get().symbols[this.state.symbol] && !definitionOf(this.state.symbol)) throw new Error('Select a symbol from this broker.');
+      if (!symbol) throw new Error('Choose a symbol.');
       if (!Number.isFinite(price) || price <= 0) throw new Error('Enter a positive price.');
-      await requireSymbols([this.state.symbol]);
-      if (profileId !== session.get().profileId) throw new Error('The active account changed. Add the alert again.');
-      const alert: PriceAlert = { id: crypto.randomUUID(), profileId, symbol: this.state.symbol, condition: this.state.condition, price, createdAt: Date.now(), triggeredAt: null, isEnabled: true };
-      updateAlerts([...priceAlerts.get().alerts, alert]);
+      if (needsAccount(symbol)) {
+        if (!profileId || !session.get().status?.isConnected) throw new Error('Connect to a saved trading account first.');
+        if (!session.get().symbols[symbol] && !definitionOf(symbol)) throw new Error('Select a symbol from this broker.');
+        await requireSymbols([symbol]);
+        if (profileId !== session.get().profileId) throw new Error('The active account changed. Add the alert again.');
+      }
+      addAlert(symbol, price, condition);
       this.setState({ error: '', price: '' });
     } catch (error) { this.setState({ error: (error as Error).message }); }
-  };
-
-  private remove = (id: string): void => {
-    try { updateAlerts(priceAlerts.get().alerts.filter((alert) => alert.id !== id)); }
-    catch { this.setState({ error: 'Alerts could not be saved.' }); }
   };
 
   render() {
@@ -51,7 +50,7 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
     const watched = alertSymbols();
     const visible = symbol && !watched.includes(symbol) ? [symbol, ...watched] : watched;
     return <Dialog title="Price Alerts" width={650}>
-      <p className="is-muted">Alerts fire once in the Journal while this app is running and the matching account is connected. Inactive accounts are not monitored.</p>
+      <p className="is-muted">An alert fires once, while OpenTerm is running. A broker's symbol needs its account connected. Drag an alert's line on the chart to move it.</p>
       <form className="order-form" onSubmit={(event) => { event.preventDefault(); void this.save(); }}>
         <label className="form-line"><span>Symbol</span><select value={symbol} onChange={(event) => this.setState({ symbol: event.target.value })}>{visible.map((name) => <option key={name} value={name}>{feedSymbol(name)}</option>)}</select></label>
         <label className="form-line"><span>Condition</span><select value={condition} onChange={(event) => this.setState({ condition: event.target.value as AlertCondition })}>{alertConditions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
@@ -59,8 +58,8 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
         <button type="submit">Add alert</button>
       </form>
       {error && <p role="alert" className="is-loss">{error}</p>}
-      <div className="scroll" style={{ maxHeight: 260 }}><table className="grid"><thead><tr><th>Symbol</th><th>Condition</th><th>Price</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{alerts.map((alert) => <tr key={alert.id}><td>{feedSymbol(alert.symbol)}</td><td>{alertConditions.find((item) => item.key === alert.condition)?.label}</td><td>{alert.price}</td><td>{alert.triggeredAt ? 'Triggered' : alert.profileId === session.get().profileId ? 'Armed' : 'Inactive account'}</td><td><button onClick={() => this.remove(alert.id)}>Remove</button></td></tr>)}</tbody></table>{!alerts.length && <p>No price alerts.</p>}</div>
-      <div className="dialog-actions"><button onClick={closeDialog}>Close</button></div>
+      <div className="scroll" style={{ maxHeight: 260 }}><table className="grid"><thead><tr><th>Symbol</th><th>Condition</th><th>Price</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{alerts.map((alert) => <tr key={alert.id}><td>{feedSymbol(alert.symbol)}</td><td>{alertConditions.find((item) => item.key === alert.condition)?.label}</td><td>{alert.price}</td><td>{alert.triggeredAt ? 'Triggered' : isWatchedOn(alert, session.get().profileId) ? 'Armed' : 'Inactive account'}</td><td><button onClick={() => removeAlert(alert.id)}>Remove</button></td></tr>)}</tbody></table>{!alerts.length && <p>No price alerts.</p>}</div>
+      <div className="dialog-actions"><button onClick={() => { closeDialog(); openSettings('alerts'); }}>Alert settings</button><button onClick={closeDialog}>Close</button></div>
     </Dialog>;
   }
 }

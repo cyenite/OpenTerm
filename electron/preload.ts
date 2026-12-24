@@ -49,6 +49,7 @@ const api: TerminalApi = {
   saveSettings: (settings: ConnectionSettings) => ipcRenderer.invoke('settings:save', settings),
   zoom: (step: ZoomStep) => ipcRenderer.invoke('zoom:step', step),
   windowAction: (action: WindowAction) => ipcRenderer.invoke('window:action', action),
+  notify: (title: string, body: string) => ipcRenderer.invoke('window:notify', title, body),
   platform: process.platform,
 } as TerminalApi;
 

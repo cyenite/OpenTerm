@@ -8,8 +8,8 @@ import { pineScripts, importPineScript, removePineScripts, pineStudyType } from 
 import { inspectPine, runPine } from '../pine/pine-runtime';
 import { pineSourceProblem, pineTimeframeOf } from '../pine/pine-script';
 import { pineOverrides } from '../pine/pine-inputs';
-import { priceAlerts, updateAlerts } from '../price-alerts';
-import type { PriceAlert } from '../price-alerts-model';
+import { addAlert } from '../alert-commands';
+import { needsAccount, type PriceAlert } from '../price-alerts-model';
 import { session } from '../session';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../feed-symbols';
 import { searchSymbols } from '../symbol-search';
@@ -397,14 +397,13 @@ function createAlert(args: Args) {
   const chart = args.symbol === undefined ? chartFor(args) : null;
   const symbol = typeof args.symbol === 'string' ? args.symbol : chart?.symbol ?? fail('symbol is required.');
   const { profileId, status, symbols, ticks } = session.get();
-  if (!symbols[symbol] && !definitionOf(symbol)) fail(`Alerts watch the broker's own quotes and synthetic symbols, and ${symbol} is neither a symbol of the logged-in account nor a synthetic.`);
-  if (!profileId || !status?.isConnected) fail('Alerts need a logged-in trading account; the user is not connected.');
+  if (!symbols[symbol] && !definitionOf(symbol) && !feedSymbols.get().symbols[symbol]) fail(`${symbol} is not a symbol of the logged-in account, a data feed or a synthetic.`);
+  if (needsAccount(symbol) && (!profileId || !status?.isConnected)) fail('Alerts need a logged-in trading account; the user is not connected.');
   if (args.direction !== 'above' && args.direction !== 'below') fail('direction must be "above" or "below".');
   const price = typeof args.price === 'number' && Number.isFinite(args.price) && args.price > 0 ? args.price : fail('price must be a positive number.');
   const side = args.side === 'ask' ? 'ask' : 'bid';
   const condition = `${side}${args.direction === 'above' ? 'Above' : 'Below'}` as PriceAlert['condition'];
-  const alert: PriceAlert = { id: crypto.randomUUID(), profileId, symbol, condition, price, createdAt: Date.now(), triggeredAt: null, isEnabled: true };
-  updateAlerts([...priceAlerts.get().alerts, alert]);
+  addAlert(symbol, price, condition);
   const quote = (ticks[symbol] ?? feedSymbols.get().quotes[symbol])?.[side];
   const isAlreadyThere = typeof quote === 'number' && quote > 0 && (args.direction === 'above' ? quote >= price : quote <= price);
   return {

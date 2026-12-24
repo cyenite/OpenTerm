@@ -146,7 +146,7 @@ trading plan". It works the way a full-time trader builds a playbook:
   When you ask for changes, the agent replaces the script it wrote rather than adding another; it
   never changes scripts you imported.
 - **Price alerts.** Ask the agent to watch a level and it adds an alert on the bid (or ask) to your
-  Price Alerts list, for the logged-in account's symbols and synthetic symbols. Remove it there as
+  Price Alerts list, for the logged-in account's symbols, data feed symbols and synthetic symbols. Remove it there as
   usual.
 - **Screenshots.** Agents that can see images can look at the chart as you see it, for example to
   check their drawings, or at plain candles of any timeframe and number of bars. They use pictures

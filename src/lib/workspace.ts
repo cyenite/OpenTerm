@@ -121,6 +121,7 @@ export type InspectorTab = (typeof inspectorTabs)[number]['key'];
 export const settingsSections = [
   { key: 'appearance', label: 'Appearance', isDesktopOnly: false },
   { key: 'chart', label: 'Chart', isDesktopOnly: false },
+  { key: 'alerts', label: 'Alerts', isDesktopOnly: false },
   { key: 'tradingview', label: 'TradingView', isDesktopOnly: true },
   { key: 'sync', label: 'Sync', isDesktopOnly: false },
   { key: 'connection', label: 'Connection', isDesktopOnly: true },

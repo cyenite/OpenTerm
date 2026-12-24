@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { defaultSettings, MeridianChart, type ChartSettings, type MeridianHover, type MeridianPriceLine, type SerializedDrawing } from '@meridian/charts';
 import { chartInstance, registerChart } from '../../lib/chart-instances';
 import { attachDrawingTools } from '../../lib/drawing-tools';
-import { followDateRange, startLayoutSync } from '../../lib/layout-sync';
+import { loadMarket, pressChart, startLayoutSync, wheelChart } from '../../lib/layout-sync';
 import { attachReplay, followReplay } from '../../lib/replay';
 import { replayTradingHint, useIsReplayingChart } from '../../lib/replay-session';
 import type { IndicatorConfig } from '../../lib/chart-model';
 import { priceAlerts } from '../../lib/price-alerts';
+import { isArmed, isWatchedOn } from '../../lib/price-alerts-model';
+import { AlertOverlay } from './AlertOverlay';
 import { cursor } from '../../lib/cursor';
 import { tickBars } from '../../lib/mt5-provider';
 import { chartProvider } from '../../lib/feed-provider';
@@ -20,7 +22,7 @@ import { drawingsForSymbol, setSymbolDrawings, symbolDrawings } from '../../lib/
 import { getTheme } from '@meridian/charts/themes';
 import { applySurface, chartTheme, clearSurface, themeStore } from '../../lib/theme';
 import { importedThemes } from '../../lib/custom-themes';
-import { focusChart, isSyncedDrawings, layoutDrawings, setLayoutDrawings, updateChart, workspace, type ChartConfig } from '../../lib/workspace';
+import { isSyncedDrawings, layoutDrawings, setLayoutDrawings, updateChart, workspace, type ChartConfig } from '../../lib/workspace';
 import { chartMenu, liteChartMenu } from '../../lib/chart-menu';
 import { openContextMenu } from '../../lib/context-menu';
 import { OneClickPanel } from './OneClickPanel';
@@ -294,10 +296,10 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   useEffect(() => {
     const key = `${chart.symbol},${chart.timeframe}`;
     if (!instance || market.current === key) return;
+    const isSameTimeframe = market.current.endsWith(`,${chart.timeframe}`);
     market.current = key;
     const id = chart.id;
-    void instance.setMarket(chart.symbol, toChartTimeframe(chart.timeframe), chartTitle(chart, descriptionOf(chart.symbol))).then(() => followReplay(id));
-    followDateRange(id);
+    void loadMarket(id, isSameTimeframe, () => instance.setMarket(chart.symbol, toChartTimeframe(chart.timeframe), chartTitle(chart, descriptionOf(chart.symbol)))).then(() => followReplay(id));
   }, [instance, chart.symbol, chart.timeframe]);
 
   // Another account serves other prices; reload once its connection is up. A data feed's chart
@@ -308,8 +310,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     const account = profileId ?? '';
     if (loadedFor.current !== null && loadedFor.current !== account) {
       const id = chartRef.current.id;
-      void instance.setMarket(chartRef.current.symbol, toChartTimeframe(chartRef.current.timeframe)).then(() => followReplay(id));
-      followDateRange(id);
+      void loadMarket(id, true, () => instance.setMarket(chartRef.current.symbol, toChartTimeframe(chartRef.current.timeframe))).then(() => followReplay(id));
     }
     loadedFor.current = account;
   }, [instance, isLinked, profileId]);
@@ -322,8 +323,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     plannedFor.current = { symbol: chart.symbol, key: planKey };
     if (last?.symbol !== chart.symbol || last.key === planKey) return;
     const id = chartRef.current.id;
-    void instance.setMarket(chart.symbol, toChartTimeframe(chartRef.current.timeframe)).then(() => followReplay(id));
-    followDateRange(id);
+    void loadMarket(id, true, () => instance.setMarket(chart.symbol, toChartTimeframe(chartRef.current.timeframe))).then(() => followReplay(id));
   }, [instance, chart.symbol, planKey]);
 
   useEffect(() => instance?.setTitle(chartTitle(chart, description)), [instance, chart, description]);
@@ -342,12 +342,14 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   useEffect(() => instance?.setVolume(chart.isVolumeShown), [instance, chart.isVolumeShown]);
   useEffect(() => instance?.setDigits(digits), [instance, digits]);
   useEffect(() => instance?.setClockOffset(clockOffsetMs), [instance, clockOffsetMs]);
-  const alerts = useStore(priceAlerts, (state) => state.alerts.filter((alert) => alert.symbol === chart.symbol && alert.profileId === profileId && alert.isEnabled && alert.triggeredAt === null));
+  // A replayed or backtested chart is not at the price an alert waits for.
+  const isAlertMovable = !isReplaying && !isBacktesting;
+  const alerts = useStore(priceAlerts, (state) => state.alerts.filter((alert) => alert.symbol === chart.symbol && isWatchedOn(alert, profileId) && isArmed(alert)));
   useEffect(() => {
-    const lines: MeridianPriceLine[] = alerts.map((alert) => ({ id: `alert-${alert.id}`, price: alert.price, color: theme.ui.warn, style: 'dashed', label: 'Alert' }));
+    const lines: MeridianPriceLine[] = alerts.map((alert) => ({ id: `alert-${alert.id}`, price: alert.price, color: theme.ui.warn, style: 'dashed', ...(isAlertMovable ? {} : { label: 'Alert' }) }));
     if (ask) lines.push({ id: 'ask', price: ask, color: theme.chart.askLine, style: 'dotted' });
     instance?.setPriceLines(lines);
-  }, [instance, ask, theme, alerts]);
+  }, [instance, ask, theme, alerts, isAlertMovable]);
   useEffect(() => void requireSymbols([chart.symbol]), [chart.symbol]);
   // A backtest marks its trades on the bars they opened and closed in.
   useEffect(() => {
@@ -399,7 +401,8 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       className={`chart-window${isActive ? ' is-active' : ''}`}
       data-chart-id={chart.id}
       ref={cell}
-      onMouseDown={() => focusChart(chart.id)}
+      onMouseDown={() => pressChart(chart.id)}
+      onWheelCapture={() => wheelChart(chart.id)}
     >
       <div className="chart-canvas" ref={container} data-tool={tool} />
       <ChartStatus chartId={chart.id} isActive={isActive} isBacktesting={isBacktesting} />
@@ -407,6 +410,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       {isBacktesting && <WatchLines symbol={chart.symbol} controller={instance} />}
       {isBacktesting && <WatchMarks symbol={chart.symbol} controller={instance} />}
       {(isTradeOverlayShown || isBacktesting) && <TradeOverlay chart={instance} symbol={chart.symbol} digits={digits} isReplaying={isReplaying} isBacktesting={isBacktesting} />}
+      {isAlertMovable && alerts.length > 0 && <AlertOverlay controller={instance} alerts={alerts} digits={digits} />}
       {isOneClickEnabled && canTradeSymbol(chart.symbol) && (!isReplaying || isBacktesting) && <OneClickPanel symbol={chart.symbol} digits={digits} isBacktesting={isBacktesting} />}
       {isOneClickEnabled && canTradeSymbol(chart.symbol) && isReplaying && !isBacktesting && <div className="one-click-off" role="status">{replayTradingHint}</div>}
       {isOneClickEnabled && !canTradeSymbol(chart.symbol) && <div className="one-click-off" role="status">{dataOnlyHint(chart.symbol)}</div>}

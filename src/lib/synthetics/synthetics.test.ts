@@ -87,6 +87,26 @@ test('a component tick moves the quote, the chart and an alert', async () => {
   stop();
 });
 
+test('an alert on a data feed market is quoted off screen, fires without an account and is delivered once', async () => {
+  const { updateAlerts, priceAlerts, session } = await loaded;
+  const { onAlertsFired } = await import('../price-alerts');
+  const fired: string[] = [];
+  const stop = onAlertsFired((alerts) => fired.push(...alerts.map((alert) => alert.id)));
+  session.set({ profileId: null });
+  updateAlerts([{ id: 'feed', symbol: 'OPENTERM:AUDUSD', profileId: '', condition: 'bidBelow', price: 0.65, createdAt: Date.now(), triggeredAt: null, isEnabled: true }]);
+  await wait(200);
+  assert.ok(requests.filter(({ method }) => method === 'feeds.watchQuotes').at(-1)!.params.symbols!.includes('OPENTERM:AUDUSD'));
+  emit('feedQuote', { symbol: 'OPENTERM:AUDUSD', bid: 0.66, ask: 0.6601, time: 0 });
+  assert.deepEqual(fired, []);
+  emit('feedQuote', { symbol: 'OPENTERM:AUDUSD', bid: 0.6499, ask: 0.65, time: 0 });
+  emit('feedQuote', { symbol: 'OPENTERM:AUDUSD', bid: 0.6498, ask: 0.6499, time: 0 });
+  assert.deepEqual(fired, ['feed']);
+  assert.ok(priceAlerts.get().alerts[0].triggeredAt);
+  updateAlerts([]);
+  session.set({ profileId: 'demo' });
+  stop();
+});
+
 test('prices from different sessions are not combined', async () => {
   const { chartProvider, feedSymbols } = await loaded;
   const stop = chartProvider.subscribeQuotes!('SYNTHETIC:DXY', () => undefined);

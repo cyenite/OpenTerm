@@ -33,6 +33,7 @@ async function harness(options: { canEncrypt?: boolean; file?: string; history?:
     cipher: cipher(options.canEncrypt ?? true),
     deviceName: 'test-box',
     now: () => now,
+    alertRetryMs: [1, 1],
     send: (event, data) => { events.push({ event, data }); },
     journal: () => undefined,
     openExternal: async (url) => { opened.push(url); },
@@ -183,4 +184,39 @@ test('links open only on the configured platform', async () => {
   await service.handle('journaling.open', { kind: 'upgrade' });
   assert.deepEqual(opened, ['https://tradescribe.io/calendar', 'https://tradescribe.io/trades/abc', 'https://tradescribe.io/journal/2026-10-15', 'https://tradescribe.io/billing']);
   await assert.rejects(service.handle('journaling.open', { kind: 'trade', url: 'https://evil.example/trades/abc' }), /not on the journaling platform/);
+});
+
+const alertEmail = { id: 'one', price: 1.1, quote: 1.1001, symbol: 'EURUSD', condition: 'Bid at or above', triggeredAt: now };
+const withAlertEmails = () => json(200, { data: { user: { id: 'u1', plan: 'free' }, features: [], capabilities: ['price_alert_email'] } });
+
+test('alert emails are offered only once the platform says it sends them', async () => {
+  const older = await harness();
+  await older.service.handle('journaling.redeem', { code: 'ABCD-EFGH' });
+  await until(() => older.requests.some((request) => request.route === 'GET /api/v1/me'));
+  assert.equal(older.service.view().canEmailAlerts, false);
+
+  const { routes, service } = await harness();
+  routes.set('GET /api/v1/me', withAlertEmails);
+  assert.equal(service.view().canEmailAlerts, false);
+  await service.handle('journaling.redeem', { code: 'ABCD-EFGH' });
+  await until(() => service.view().canEmailAlerts);
+  await service.handle('journaling.disconnect', {});
+  assert.equal(service.view().canEmailAlerts, false);
+});
+
+test('a retried alert email keeps its key, and a platform without the endpoint is not retried or disconnected', async () => {
+  const { routes, requests, service } = await harness();
+  await service.handle('journaling.redeem', { code: 'ABCD-EFGH' });
+  const sent = () => requests.filter((request) => request.route === 'POST /api/v1/alerts/price');
+  await assert.rejects(service.handle('journaling.emailAlert', alertEmail));
+  assert.equal(sent().length, 1);
+  assert.equal(service.view().isConnected, true);
+
+  let answers = 0;
+  routes.set('POST /api/v1/alerts/price', () => ++answers === 1 ? json(503, { error: { code: 'email_unavailable', message: 'Later' } }) : json(202, { data: { isSent: true } }));
+  await service.handle('journaling.emailAlert', alertEmail);
+  const [first, second] = sent().slice(1);
+  assert.equal(first.headers['idempotency-key'], `alert-one-${now}`);
+  assert.equal(second.headers['idempotency-key'], first.headers['idempotency-key']);
+  assert.deepEqual(second.body, { price: 1.1, quote: 1.1001, symbol: 'EURUSD', condition: 'Bid at or above', triggeredAt: new Date(now).toISOString() });
 });

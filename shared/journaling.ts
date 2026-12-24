@@ -85,6 +85,8 @@ export interface JournalingView {
   readonly isConnected: boolean;
   // False when the OS keychain is unavailable: the connection then lasts until OpenTerm closes.
   readonly isStored: boolean;
+  // The platform says it sends price alert emails; an older one does not.
+  readonly canEmailAlerts: boolean;
   readonly isReconnectNeeded: boolean;
 }
 
@@ -188,6 +190,17 @@ export interface JournalingMethods {
   'journaling.playbooks': [Record<string, never>, Playbook[]];
   'journaling.saveNote': [{ date: string; note: string; etag: string | null }, JournalDay];
   'journaling.open': [OpenTarget, boolean];
+  'journaling.emailAlert': [PriceAlertEmail, null];
+}
+
+// The address is the connected account's own, so none is sent.
+export interface PriceAlertEmail {
+  readonly id: string;
+  readonly price: number;
+  readonly quote: number | null;
+  readonly symbol: string;
+  readonly condition: string;
+  readonly triggeredAt: number;
 }
 
 export type JournalingMethod = keyof JournalingMethods;

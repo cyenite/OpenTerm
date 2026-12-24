@@ -16,6 +16,8 @@ export interface ApiRequest {
   readonly path: string;
   readonly body?: unknown;
   readonly etag?: string | null;
+  // The platform answers a repeated key with its first reply instead of doing the work again.
+  readonly idempotencyKey?: string;
   readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly query?: Readonly<Record<string, string | number | undefined>>;
   // Connect endpoints are public: they carry no key and are not signed.
@@ -74,6 +76,7 @@ export class JournalingClient {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (body) headers['content-type'] = 'application/json';
     if (request.etag) headers['if-match'] = request.etag;
+    if (request.idempotencyKey) headers['idempotency-key'] = request.idempotencyKey;
     if (!request.isPublic) {
       const credentials = this.credentials();
       if (!credentials) throw new JournalingApiError(401, 'missing_credentials', 'Journaling is not connected.');

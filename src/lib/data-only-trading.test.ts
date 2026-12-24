@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: { termi
 
 const modules = Promise.all([import('./chart-tabs'), import('./chart-menu'), import('./commands'), import('./session'), import('./workspace')]);
 
-test('a data feed chart refuses tickets, depth, alerts and chart-menu trading; a broker chart beside it still trades', async () => {
+test('a data feed chart refuses tickets, depth and chart-menu trading, but takes alerts; a broker chart beside it still trades', async () => {
   const [{ makeTab }, { chartMenu }, { newOrder, toggleDepth }, { session }, { focusChart, makeChart, openDialog, workspace }] = await modules;
   const charts = [makeChart('HYPERLIQUID:BTC', 'M15'), makeChart('EURUSD', 'M15')];
   const [feed, broker] = charts.map((chart) => chart.id);
@@ -26,7 +26,8 @@ test('a data feed chart refuses tickets, depth, alerts and chart-menu trading; a
 
   const labels = (chartId: string) => chartMenu(chartId, 100).map((item) => [item.label, !!item.isDisabled] as const);
   assert.ok(labels(feed).some(([label, isDisabled]) => label === 'Hyperliquid charts are data only, so trading is off' && isDisabled));
-  assert.equal(labels(feed).some(([label]) => label === 'Trading' || String(label).startsWith('Add Alert')), false);
+  assert.equal(labels(feed).some(([label]) => label === 'Trading'), false);
+  assert.ok(labels(feed).some(([label]) => String(label).startsWith('Add Alert')));
   assert.ok(labels(broker).some(([label, isDisabled]) => label === 'Trading' && !isDisabled));
   assert.ok(labels(broker).some(([label]) => String(label).startsWith('Add Alert')));
 

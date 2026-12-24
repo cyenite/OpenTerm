@@ -5,7 +5,7 @@ import { hoverTrade, leaveTrade, togglePinnedTrade } from '../../lib/trade-focus
 
 // The draggable price lines the live trade overlay and the backtest overlay draw over a chart.
 
-export type LineRole = 'entry' | 'position' | 'stop' | 'target' | 'pending';
+export type LineRole = 'entry' | 'position' | 'stop' | 'target' | 'pending' | 'alert';
 
 export interface OverlayLine {
   id: string;

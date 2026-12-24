@@ -57,7 +57,7 @@ under their own category with a **Data only** tag.
   the market's name in its **+ click to add** row.
 - A new install opens on a Hyperliquid BTC chart and a watchlist with Hyperliquid BTC, ETH, SOL and
   HYPE, so prices are live before you log in.
-- Price alerts and backtests do not take Hyperliquid markets yet.
+- Backtests do not take Hyperliquid markets yet.
 
 [More about Hyperliquid charts](trading.md#hyperliquid-charts).
 

@@ -1,6 +1,5 @@
 import { Component } from 'react';
-import { alertConditions } from '../lib/price-alerts-model';
-import { priceAlerts } from '../lib/price-alerts';
+import { alertText, priceAlerts } from '../lib/price-alerts';
 import { openDialog } from '../lib/workspace';
 import { Glyph } from './ui/Glyph';
 
@@ -14,7 +13,7 @@ export class PriceAlertNotice extends Component<Record<string, never>, { message
       const alerts = priceAlerts.get().alerts.filter((alert) => alert.triggeredAt !== null && alert.triggeredAt >= this.lastTime);
       if (!alerts.length) return;
       this.lastTime = Math.max(...alerts.map((alert) => alert.triggeredAt!)) + 1;
-      this.setState({ message: alerts.map((alert) => `${alert.symbol}: ${alertConditions.find((item) => item.key === alert.condition)?.label} ${alert.price}`).join(' · ') });
+      this.setState({ message: alerts.map(alertText).join(' · ') });
     });
   }
 

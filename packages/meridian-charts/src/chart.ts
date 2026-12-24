@@ -546,6 +546,7 @@ export class MeridianChart {
   private requestedView: ViewRequest | null = null;
   private priceFocus: MeridianPriceFocus | null = null;
   private emittedRange: MeridianTimeRange | null = null;
+  private emittedSpacing = 0;
   private contextHandlers = new Set<(info: MeridianContextInfo, event: MouseEvent) => boolean>();
   private readonly listeners = {
     hover: new Set<(hover: MeridianHover) => void>(),
@@ -1520,7 +1521,7 @@ export class MeridianChart {
     }
     const change = mergeLiveBar(this.barList, bar, this.livePrice, this.interval);
     if (!change) return;
-    if (change === 'appended') this.timeScale.append(bar.time);
+    if (change === 'appended') this.withoutRangeChange(() => this.timeScale.append(bar.time));
     this.updateDisplayBars();
     this.recomputeStudies();
     this.invalidate();
@@ -1559,6 +1560,7 @@ export class MeridianChart {
         if (generation !== this.generation) return;
         const older = page.filter((bar) => bar.time < oldest).sort((left, right) => left.time - right.time);
         if (!older.length) { this.isHistoryExhausted = true; return; }
+        const range = this.visibleRange();
         this.barList = [...older, ...this.barList];
         this.prependedBars += older.length;
         for (const study of this.studies) {
@@ -1566,7 +1568,7 @@ export class MeridianChart {
           study.output = shiftOutput(study.output, older.length);
           study.outputBars += older.length;
         }
-        this.timeScale.setTimes(this.barList.map((bar) => bar.time), this.interval, older.length);
+        this.withoutRangeChange(() => this.timeScale.setTimes(this.barList.map((bar) => bar.time), this.interval, older.length), range);
         this.updateDisplayBars();
         this.recomputeStudies();
         this.invalidate();
@@ -1882,12 +1884,25 @@ export class MeridianChart {
     for (const listener of this.listeners.timeClick) listener(time);
   }
 
+  // New bars at either end shift the visible dates a little though nobody moved the view, so charts
+  // linked to this one are not told. A move not yet passed on still is.
+  private withoutRangeChange(addBars: () => void, before = this.visibleRange()): void {
+    const isEmitted = !!before && before.from === this.emittedRange?.from && before.to === this.emittedRange.to;
+    addBars();
+    if (isEmitted) this.emittedRange = this.visibleRange();
+  }
+
   private emitVisibleRange(): void {
     if (!this.listeners.visibleRange.size) return;
     const range = this.visibleRange();
     const last = this.emittedRange;
+    const { spacing } = this.timeScale;
     if (!range || (last && range.from === last.from && range.to === last.to)) return;
+    // The plot got wider or narrower, as with a longer price label or a side panel: nobody moved the view.
+    const isOnlyResized = last?.to === range.to && spacing === this.emittedSpacing;
     this.emittedRange = range;
+    this.emittedSpacing = spacing;
+    if (isOnlyResized) return;
     for (const listener of this.listeners.visibleRange) listener({ ...range });
   }
 

@@ -304,8 +304,8 @@ apply to the current tab:
 | Symbol | Changing the symbol of one chart changes the others |
 | Interval | Changing the timeframe of one chart changes the others |
 | Crosshair | The other charts show the crosshair at the same time, and at the same price on the same symbol. On by default |
-| Time | Clicking a chart scrolls the others to that moment |
-| Date Range | The other charts show the same dates as the active chart while it scrolls and zooms |
+| Time | Clicking the active chart scrolls the others to that moment. The click that makes a chart active moves nothing |
+| Date Range | The other charts show the same dates as the chart you scroll or zoom. Clicking another chart moves nothing |
 
 With symbol or interval sync on, a link button appears in the bottom right corner of each chart. Put
 charts in a coloured **sync group** there to sync only within the group; charts outside any group sync
@@ -472,9 +472,23 @@ price; it never sends an order directly.
 ## Price alerts
 
 **Tools → Price Alerts…** sets alerts on the bid or ask price, and **Add Alert** in the chart's context
-menu sets one at the price under the pointer. Active alerts show as dashed lines labelled **Alert** on
-the symbol's charts. An alert fires once, in the Journal and as a notice in the window, while OpenTerm
-is running and connected to that account. Synthetic symbols can have alerts too, on their one price.
+menu sets one at the price under the pointer. Active alerts show as dashed lines on the symbol's charts.
+Drag a line, or its **Alert** label, to move the alert to another price; the cross on the label removes
+it. An alert moved past the current price waits for the price to come from the other side.
+
+An alert fires once, while OpenTerm is running. A broker's symbol, or a synthetic one, needs the account
+it was set on to be connected. OpenTerm Feed and Hyperliquid symbols need no account.
+
+**Settings → Alerts** chooses how this computer tells you:
+
+- **Desktop notification:** shown by the system, also when OpenTerm is minimised. It stays until you
+  dismiss it, and clicking it brings OpenTerm forward.
+- **Sound:** a short chime.
+- **Email:** sent by Tradescribe to the address of your Tradescribe account. The switch shows only when
+  [Journaling](connections.md) is connected and Tradescribe supports it.
+
+**Send a test alert** tries everything that is on. If no notification appears, check that the system
+allows notifications for OpenTerm and that Do Not Disturb is off.
 
 ## History
 
