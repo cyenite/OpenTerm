@@ -59,6 +59,15 @@ export function shownWatchlist(list: Watchlist, available: readonly string[]): S
 
 export const starterWatchlists = (id: string): WatchlistsState => ({ activeId: id, lists: [{ id, name: 'Watchlist', entries: starterNames.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }] });
 
+// What stays on the phone after signing out: the open list's markets, without its name, the other
+// lists or rows the phone cannot show. The next account signed in here would be sent them.
+export function signedOutWatchlists(state: WatchlistsState, available: readonly string[]): WatchlistsState {
+  const open = state.lists.find((list) => list.id === state.activeId) ?? state.lists[0];
+  const { names } = shownWatchlist(open, available);
+  const shown = available.length ? names.filter((name) => available.includes(name)) : names;
+  return shown.length ? { activeId: open.id, lists: [{ id: open.id, name: 'Watchlist', entries: shown.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }] } : starterWatchlists(open.id);
+}
+
 export const watchlistsRecord = (state: WatchlistsState): Json => orderedMap(state.lists, ({ name, entries }) => ({ name, entries }));
 
 // Builds before 2.5.1 kept one list of names, the forex market's first, beside the record it came

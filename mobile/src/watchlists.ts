@@ -4,7 +4,7 @@ import { Store, useStore } from '../../src/lib/store';
 import { activeWatchlist, addSymbols, hasSymbol, removeSymbols, restoreWatchlists, type Watchlist, type WatchlistsState } from '../../src/lib/watchlist-model';
 import { feed } from './feed';
 import type { Market } from './markets';
-import { desktopSymbol, marketFor, shownWatchlist, starterWatchlists, watchlistsBefore, type ShownWatchlist } from './sync-records';
+import { desktopSymbol, marketFor, shownWatchlist, signedOutWatchlists, starterWatchlists, watchlistsBefore, type ShownWatchlist } from './sync-records';
 
 // The forex market's watchlists as the desktop keeps them, broker symbols and sections included.
 // Which list is open stays with the phone.
@@ -58,6 +58,8 @@ export function useWatchlist(): OpenWatchlist {
   const available = useMarketNames();
   return useMemo(() => ({ list, ...shownWatchlist(list, available) }), [list, available]);
 }
+
+export const forgetSyncedWatchlists = (): void => watchlists.set((state) => signedOutWatchlists(state, marketNames(feed.state.get().markets)));
 
 export const openWatchlist = (id: string): void => watchlists.set({ activeId: id });
 

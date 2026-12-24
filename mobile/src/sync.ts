@@ -15,7 +15,7 @@ import { isNativeApp } from './native';
 import { nativeFetch } from './native-fetch';
 import { prefs } from './prefs';
 import { applyDrawings, drawingRecords, phoneLookOf, preferenceRecords, watchlistsRecord, type PhoneLook } from './sync-records';
-import { savedWatchlists, watchlists } from './watchlists';
+import { forgetSyncedWatchlists, savedWatchlists, watchlists } from './watchlists';
 import { viewedKinds } from './workspace-view';
 import { forgetWorkspaces, workspaceSource } from './workspaces';
 
@@ -61,9 +61,10 @@ export const synced = new Store<SyncedState>(load());
 synced.subscribe(() => localStorage.setItem(KEY, JSON.stringify(synced.get())));
 
 // Signing out forgets what came from the account and the phone cannot show, so it never reaches
-// another account signed in here later. What the phone shows stays, as on the desktop.
+// another account signed in here later. The open list's markets and the drawings on the feed's stay.
 export function forgetSyncedRecords(): void {
   synced.set({ watchlists: {}, preferences: {}, drawings: {}, seenLook: null });
+  forgetSyncedWatchlists();
   forgetWorkspaces();
 }
 
