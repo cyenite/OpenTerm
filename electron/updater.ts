@@ -4,6 +4,9 @@ import { JsonStore } from './json-store';
 
 export const checkIntervalMs = 4 * 60 * 60 * 1000;
 
+// Restart to update looks for a newer version first; without an answer by then it installs the one it has.
+export const restartCheckMs = 10_000;
+
 // The part of electron-updater's BaseUpdater this service drives, so tests can supply a fake.
 export type Updater = Pick<BaseUpdater, 'on' | 'install' | 'autoDownload' | 'downloadUpdate' | 'quitAndInstall' | 'checkForUpdates' | 'autoInstallOnAppQuit'>;
 
@@ -31,9 +34,12 @@ function parseSettings(value: unknown): UpdateSettings {
 export class UpdateService {
   private timer: ReturnType<typeof setInterval> | undefined;
   private movedAppImage: string | null = null;
+  private isInstalling = false;
   private isManualCheck = false;
   private isRestartPending = false;
   private journaledQuarter = 0;
+  private readyVersion: string | null = null;
+  private activeDownload: Promise<void> | null = null;
   private state: UpdateState;
   private readonly store: JsonStore<UpdateSettings>;
 
@@ -51,7 +57,7 @@ export class UpdateService {
     }
     const { updater } = this.options;
     updater.autoInstallOnAppQuit = this.options.canInstall;
-    updater.on('checking-for-update', () => this.set({ phase: 'checking', error: null }));
+    updater.on('checking-for-update', () => this.onChecking());
     updater.on('update-available', (info) => this.onAvailable(info));
     updater.on('update-not-available', () => this.onCurrent());
     updater.on('download-progress', (progress) => this.onProgress(progress.percent));
@@ -84,32 +90,35 @@ export class UpdateService {
     return run() as Promise<UpdateMethods[M][1]>;
   }
 
+  // Goes on after a download too: a release that came out since replaces the one waiting to install.
   async check(isManual: boolean): Promise<UpdateState> {
-    if (['checking', 'downloading', 'downloaded'].includes(this.state.phase)) return this.state;
+    if (this.isInstalling || ['checking', 'downloading', 'restarting'].includes(this.state.phase)) return this.state;
     this.isManualCheck = isManual;
     if (isManual) this.options.journal('Checking for updates.');
-    try {
-      const result = await this.options.updater.checkForUpdates();
-      if (!result) {
-        this.set({ phase: 'unsupported', error: null });
-        if (isManual) this.options.journal(`This build cannot update itself. Download new versions from ${releaseUrl(null)}.`);
-      }
-    } catch { /* reported through the updater's error event */ }
+    await this.lookForUpdate();
     return this.state;
   }
 
   async download(): Promise<UpdateState> {
     if (this.state.phase !== 'available' || !this.options.canInstall) return this.state;
     this.set({ phase: 'downloading', percent: 0 });
-    this.options.updater.downloadUpdate().catch(() => undefined);
+    this.follow(this.options.updater.downloadUpdate());
     return this.state;
   }
 
   async install(): Promise<UpdateState> {
-    const { phase, version } = this.state;
-    if (phase !== 'downloaded' || !version || !this.options.canInstall) return this.state;
-    if (!(await this.options.confirmRestart(version))) return this.state;
-    this.set({ phase: 'restarting' });
+    if (this.isInstalling || this.state.phase !== 'downloaded' || !this.options.canInstall) return this.state;
+    this.isInstalling = true;
+    try {
+      await this.fetchNewest();
+      const version = this.readyVersion;
+      if (this.state.phase !== 'downloaded' || !version || !(await this.options.confirmRestart(version))) return this.state;
+      // A check that answered late may have replaced this one with a download that then failed.
+      if (!this.readyVersion) return this.state;
+      this.set({ phase: 'restarting' });
+    } finally {
+      this.isInstalling = false;
+    }
     if (!this.options.isInstalledAtExit) {
       this.options.updater.quitAndInstall();
       return this.state;
@@ -144,7 +153,52 @@ export class UpdateService {
     this.set({ isAutomatic });
   }
 
+  private async lookForUpdate(): Promise<void> {
+    try {
+      const result = await this.options.updater.checkForUpdates();
+      if (result?.downloadPromise) this.follow(result.downloadPromise);
+      if (result) return;
+      this.set({ phase: 'unsupported', error: null });
+      if (this.isManualCheck) this.options.journal(`This build cannot update itself. Download new versions from ${releaseUrl(null)}.`);
+    } catch { /* reported through the updater's error event */ }
+  }
+
+  // One restart should end on the newest version, so a newer one is downloaded before asking to restart.
+  private async fetchNewest(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    this.isManualCheck = false;
+    this.set({ phase: 'checking', error: null });
+    await Promise.race([this.lookForUpdate(), new Promise<void>((resolve) => { timer = setTimeout(resolve, restartCheckMs); })]);
+    clearTimeout(timer);
+    if (this.state.phase === 'checking') this.showReady();
+    if (this.state.phase === 'available') await this.download();
+    await this.activeDownload;
+  }
+
+  // electron-updater deletes the version it held when the next one fails to download.
+  private follow(download: Promise<unknown>): void {
+    const active = download.then(() => undefined, () => {
+      this.readyVersion = null;
+      if (this.state.phase === 'downloaded') this.set({ phase: 'available' });
+    }).finally(() => { if (this.activeDownload === active) this.activeDownload = null; });
+    this.activeDownload = active;
+  }
+
+  private showReady(error: string | null = null): void {
+    this.set({ phase: 'downloaded', version: this.readyVersion, percent: 100, releaseUrl: releaseUrl(this.readyVersion), error });
+  }
+
+  private onChecking(): void {
+    if (!this.readyVersion || this.isManualCheck) this.set({ phase: 'checking', error: null });
+  }
+
   private onAvailable(info: UpdateInfo): void {
+    if (this.state.phase === 'restarting') return;
+    if (info.version === this.readyVersion) {
+      this.showReady();
+      if (this.isManualCheck) this.options.journal(`OpenTerm ${info.version} is the newest version and is ready to install.`);
+      return;
+    }
     const isDownloading = this.options.updater.autoDownload;
     this.journaledQuarter = 0;
     this.set({ phase: isDownloading ? 'downloading' : 'available', version: info.version, percent: 0, releaseUrl: releaseUrl(info.version), error: null });
@@ -154,11 +208,14 @@ export class UpdateService {
   }
 
   private onCurrent(): void {
+    if (this.state.phase === 'restarting') return;
+    if (this.readyVersion) return this.showReady();
     this.set({ phase: 'current', error: null });
     if (this.isManualCheck) this.options.journal('OpenTerm is up to date.');
   }
 
   private onProgress(percent: number): void {
+    if (this.state.phase === 'restarting') return;
     this.set({ phase: 'downloading', percent });
     const quarter = Math.floor(percent / 25);
     if (quarter <= this.journaledQuarter || quarter >= 4) return;
@@ -167,7 +224,11 @@ export class UpdateService {
   }
 
   private onDownloaded(info: UpdateInfo): void {
-    this.set({ phase: 'downloaded', version: info.version, percent: 100, releaseUrl: releaseUrl(info.version), error: null });
+    const isKnown = info.version === this.readyVersion;
+    this.readyVersion = info.version;
+    if (this.state.phase === 'restarting') return;
+    this.showReady();
+    if (isKnown) return;
     const password = this.options.isPasswordAsked ? ' Installing asks for your administrator password.' : '';
     this.options.journal(`OpenTerm ${info.version} is downloaded. Choose Restart to update, or it installs when you quit.${password}`);
   }
@@ -175,7 +236,9 @@ export class UpdateService {
   private onError(error: Error): void {
     const wasDownloading = this.state.phase === 'downloading';
     const message = error.message.split('\n')[0];
-    this.set({ phase: wasDownloading && this.state.version ? 'available' : 'error', error: message, percent: 0 });
+    const isCheckOnly = !wasDownloading && this.state.phase !== 'restarting';
+    if (this.readyVersion && isCheckOnly) this.showReady(this.isManualCheck ? message : null);
+    else this.set({ phase: wasDownloading && this.state.version ? 'available' : 'error', error: message, percent: 0 });
     this.options.journal(`${wasDownloading ? 'Update download' : 'Update check'} failed: ${message}`);
   }
 

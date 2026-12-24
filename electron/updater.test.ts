@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mock, test } from 'node:test';
 import { releasesUrl, type UpdateState } from '../shared/updates';
-import { checkIntervalMs, UpdateService, type Updater } from './updater';
+import { checkIntervalMs, restartCheckMs, UpdateService, type Updater } from './updater';
 
 class FakeUpdater extends EventEmitter {
   autoDownload = true;
@@ -15,24 +15,34 @@ class FakeUpdater extends EventEmitter {
   downloads = 0;
   exitInstalls: { isSilent: boolean; isForceRunAfter: boolean }[] = [];
   movedTo: string | null = null;
+  held: string | null = null;
   // What the next check finds: a newer version, nothing, or null when the build cannot update itself.
   next: string | null | undefined = undefined;
+  isOffline = false;
+  isSilent = false;
+  isDownloadFailing = false;
 
   async checkForUpdates() {
     this.checks += 1;
     if (this.next === null) return null;
     this.emit('checking-for-update');
-    if (this.next) {
-      this.emit('update-available', { version: this.next });
-      if (this.autoDownload) this.finishDownload();
-    } else this.emit('update-not-available', { version: '0.5.0' });
-    return { isUpdateAvailable: !!this.next } as never;
+    if (this.isSilent) return new Promise<never>(() => undefined);
+    if (this.isOffline) {
+      const error = new Error('net::ERR_INTERNET_DISCONNECTED');
+      this.emit('error', error);
+      throw error;
+    }
+    if (!this.next) {
+      this.emit('update-not-available', { version: '0.5.0' });
+      return { isUpdateAvailable: false } as never;
+    }
+    this.emit('update-available', { version: this.next });
+    return { isUpdateAvailable: true, downloadPromise: this.autoDownload ? this.finishDownload() : null } as never;
   }
 
   async downloadUpdate() {
     this.downloads += 1;
-    this.finishDownload();
-    return [];
+    return this.finishDownload();
   }
 
   quitAndInstall() {
@@ -45,9 +55,21 @@ class FakeUpdater extends EventEmitter {
     return true;
   }
 
-  private finishDownload() {
-    for (const percent of [10, 30, 60, 100]) this.emit('download-progress', { percent });
+  // Like electron-updater, a version it already holds is reported again without another download.
+  private async finishDownload(): Promise<string[]> {
+    if (this.held !== this.next) {
+      this.held = null;
+      this.emit('download-progress', { percent: 10 });
+      if (this.isDownloadFailing) {
+        const error = new Error('net::ERR_CONNECTION_RESET');
+        this.emit('error', error);
+        throw error;
+      }
+      for (const percent of [30, 60, 100]) this.emit('download-progress', { percent });
+      this.held = this.next ?? null;
+    }
     this.emit('update-downloaded', { version: this.next });
+    return [];
   }
 }
 
@@ -158,6 +180,131 @@ test('refuses to install before an update is downloaded', async () => {
   await service.handle('updates.install', {});
   assert.equal(updater.installs, 0);
   assert.deepEqual(confirmations, []);
+  service.shutdown();
+});
+
+test('a release that comes out after a download replaces the one waiting to install', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  try {
+    const { service, updater, journal, states } = await harness({ next: '0.6.0' });
+    await service.init();
+    await settle();
+    updater.next = '0.7.0';
+    mock.timers.tick(checkIntervalMs);
+    await settle();
+    assert.equal(updater.checks, 2);
+    assert.equal(updater.held, '0.7.0');
+    assert.equal(service.current().phase, 'downloaded');
+    assert.equal(service.current().version, '0.7.0');
+    assert.ok(states.some((state) => state.phase === 'downloading' && state.version === '0.7.0'));
+    assert.ok(journal.some((line) => line.startsWith('OpenTerm 0.7.0 is downloaded')));
+    service.shutdown();
+  } finally { mock.timers.reset(); }
+});
+
+test('a timed check that finds nothing newer, or no network, leaves the update ready and says nothing twice', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  try {
+    const { service, updater, journal, states } = await harness({ next: '0.6.0' });
+    await service.init();
+    await settle();
+    states.length = 0;
+    mock.timers.tick(checkIntervalMs);
+    await settle();
+    updater.isOffline = true;
+    mock.timers.tick(checkIntervalMs);
+    await settle();
+    assert.equal(updater.checks, 3);
+    assert.ok(states.every((state) => state.phase === 'downloaded' && state.version === '0.6.0' && state.error === null));
+    assert.equal(journal.filter((line) => line.includes('0.6.0 is downloaded')).length, 1);
+    service.shutdown();
+  } finally { mock.timers.reset(); }
+});
+
+test('checking by hand with an update ready says it is still the newest, or why the check failed', async () => {
+  const { service, updater, journal } = await harness({ next: '0.6.0' });
+  await service.init();
+  await settle();
+  await service.handle('updates.check', {});
+  assert.equal(service.current().phase, 'downloaded');
+  assert.equal(journal.at(-1), 'OpenTerm 0.6.0 is the newest version and is ready to install.');
+  updater.isOffline = true;
+  await service.handle('updates.check', {});
+  assert.equal(service.current().phase, 'downloaded');
+  assert.equal(service.current().error, 'net::ERR_INTERNET_DISCONNECTED');
+  service.shutdown();
+});
+
+test('Restart to update fetches a newer release first, so one restart is enough', async () => {
+  const { service, updater, confirmations } = await harness({ next: '0.6.0', isConfirmed: true });
+  await service.init();
+  await settle();
+  updater.next = '0.8.0';
+  await service.handle('updates.install', {});
+  assert.deepEqual(confirmations, ['0.8.0']);
+  assert.equal(updater.held, '0.8.0');
+  assert.equal(updater.installs, 1);
+  service.shutdown();
+});
+
+test('Restart to update also fetches the newer release when downloads are not automatic', async () => {
+  const { service, updater, confirmations } = await harness({ next: '0.6.0', isConfirmed: true });
+  await service.init();
+  await service.handle('updates.setAutomatic', { isAutomatic: false });
+  await settle();
+  updater.next = '0.7.0';
+  await service.handle('updates.install', {});
+  assert.equal(updater.downloads, 1);
+  assert.deepEqual(confirmations, ['0.7.0']);
+  assert.equal(updater.installs, 1);
+  service.shutdown();
+});
+
+test('Restart to update installs what it has when the check fails or never answers', async () => {
+  const offline = await harness({ next: '0.6.0', isConfirmed: true });
+  await offline.service.init();
+  await settle();
+  offline.updater.isOffline = true;
+  await offline.service.handle('updates.install', {});
+  assert.deepEqual(offline.confirmations, ['0.6.0']);
+  assert.equal(offline.updater.installs, 1);
+  offline.service.shutdown();
+
+  const silent = await harness({ next: '0.6.0', isConfirmed: true });
+  await silent.service.init();
+  await settle();
+  silent.updater.isSilent = true;
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const installed = silent.service.handle('updates.install', {});
+    await settle();
+    assert.equal(silent.service.current().phase, 'checking');
+    mock.timers.tick(restartCheckMs);
+    await installed;
+    assert.deepEqual(silent.confirmations, ['0.6.0']);
+    assert.equal(silent.updater.installs, 1);
+  } finally { mock.timers.reset(); }
+  silent.service.shutdown();
+});
+
+test('when the newer release fails to download nothing is installed and it can be tried again', async () => {
+  const { service, updater, confirmations } = await harness({ next: '0.6.0', isConfirmed: true });
+  await service.init();
+  await settle();
+  updater.next = '0.7.0';
+  updater.isDownloadFailing = true;
+  await service.handle('updates.install', {});
+  assert.deepEqual(confirmations, []);
+  assert.equal(updater.installs, 0);
+  assert.equal(service.current().phase, 'available');
+  assert.equal(service.current().version, '0.7.0');
+  assert.equal(service.current().error, 'net::ERR_CONNECTION_RESET');
+  updater.isDownloadFailing = false;
+  await service.handle('updates.download', {});
+  await settle();
+  await service.handle('updates.install', {});
+  assert.deepEqual(confirmations, ['0.7.0']);
+  assert.equal(updater.installs, 1);
   service.shutdown();
 });
 
