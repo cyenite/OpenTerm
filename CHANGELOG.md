@@ -8,6 +8,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-24
+
+### Added
+
+- **Alerts you notice.** A price alert that is reached now shows a system notification that stays until
+  you dismiss it, also when OpenTerm is minimised, and plays a chime. Settings has an Alerts section
+  to turn each one on or off and to send a test.
+- **Drag an alert to move it.** Every alert's line on a chart has a handle: drag it to another price, or
+  remove it with its cross. Moved past the current price, the alert waits for the price from the other
+  side.
+- **Alerts on OpenTerm Feed and Hyperliquid symbols**, with or without a trading account.
+- **Price alerts by email** for people with a Tradescribe connection, sent to the address of their
+  Tradescribe account. The switch appears in Settings once Tradescribe supports it.
+
+### Fixed
+
+- **Adding to the watchlist hid what you typed.** The search results scrolled the whole side panel away.
+  The list now stays where it is, with the search field always in view at its foot.
+- **Alerts that never fired.** An alert compared the broker's server clock with this computer's, so with
+  a broker whose clock runs behind UTC a new alert could stay silent for hours.
+
 ## [2.5.1] - 2026-12-24
 
 ### Added
@@ -1024,7 +1045,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/cyenite/OpenTerm/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/cyenite/OpenTerm/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...v2.4.0
