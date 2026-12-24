@@ -28,7 +28,7 @@ export async function layoutSetTool(args: Args) {
   setTabLayout(tab.id, layout);
   if (!tabById(tab.id).syncs.includes('symbol')) toggleLayoutSync(tab.id, 'symbol');
   if (tabById(tab.id).syncs.includes('interval')) toggleLayoutSync(tab.id, 'interval');
-  for (const sync of ['crosshair', 'time'] as const) if (!tabById(tab.id).syncs.includes(sync)) toggleLayoutSync(tab.id, sync);
+  if (!tabById(tab.id).syncs.includes('crosshair')) toggleLayoutSync(tab.id, 'crosshair');
   const wanted = [focus, ...context];
   const free = [...tabById(tab.id).chartIds];
   const kept = wanted.map((timeframe) => {

@@ -304,8 +304,8 @@ apply to the current tab:
 | Symbol | Changing the symbol of one chart changes the others |
 | Interval | Changing the timeframe of one chart changes the others |
 | Crosshair | The other charts show the crosshair at the same time, and at the same price on the same symbol. On by default |
-| Time | Clicking a chart scrolls the others to that moment |
-| Date Range | The other charts show the same dates as the active chart while it scrolls and zooms |
+| Time | Clicking the active chart scrolls the others to that moment. The click that makes a chart active moves nothing |
+| Date Range | The other charts show the same dates as the chart you scroll or zoom. Clicking another chart moves nothing |
 
 With symbol or interval sync on, a link button appears in the bottom right corner of each chart. Put
 charts in a coloured **sync group** there to sync only within the group; charts outside any group sync

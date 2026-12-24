@@ -111,8 +111,8 @@ export const layoutSyncs = [
   { key: 'symbol', label: 'Symbol', description: 'Changing the symbol of one chart changes every chart in its sync group.' },
   { key: 'interval', label: 'Interval', description: 'Changing the timeframe of one chart changes every chart in its sync group.' },
   { key: 'crosshair', label: 'Crosshair', description: 'The other charts show the crosshair at the same time, and at the same price on the same symbol.' },
-  { key: 'time', label: 'Time', description: 'Clicking a chart scrolls the other charts to that moment.' },
-  { key: 'dateRange', label: 'Date Range', description: 'The other charts show the same dates as the active chart while it scrolls and zooms.' },
+  { key: 'time', label: 'Time', description: 'Clicking the active chart scrolls the other charts to that moment.' },
+  { key: 'dateRange', label: 'Date Range', description: 'The other charts show the same dates as the chart you scroll or zoom.' },
 ] as const;
 
 export type LayoutSync = (typeof layoutSyncs)[number]['key'];

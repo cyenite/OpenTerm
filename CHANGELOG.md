@@ -21,18 +21,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Alerts on OpenTerm Feed and Hyperliquid symbols**, with or without a trading account.
 - **Price alerts by email** for people with a Tradescribe connection, sent to the address of their
   Tradescribe account. The switch appears in Settings once Tradescribe supports it.
-
-### Fixed
-
-- **Adding to the watchlist hid what you typed.** The search results scrolled the whole side panel away.
-  The list now stays where it is, with the search field always in view at its foot.
-- **Alerts that never fired.** An alert compared the broker's server clock with this computer's, so with
-  a broker whose clock runs behind UTC a new alert could stay silent for hours.
-
-## [2.5.1] - 2026-12-24
-
-### Added
-
 - **Your watchlists and workspaces on the phone.** OpenTerm Charts on a phone showed one watchlist and
   no workspaces. Signed in to your OpenTerm account, it now shows every forex watchlist, rows with your
   broker's symbol names included, and your forex workspaces with their drawings. Tap the symbol to
@@ -41,10 +29,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Charts of a layout losing their view.** With Date Range or Time on under Sync in layout, clicking
+  another chart moved all the others. The click that makes a chart active now moves nothing: the
+  others follow only when you scroll, zoom or click in the active chart. Older bars loading, a side
+  panel opening or a new symbol in the active chart no longer move them either. Layouts the AI agent
+  arranges no longer turn Time on.
 - **Updates stopping at an intermediate version.** Once an update was downloaded, the app stopped
   looking for newer ones until it restarted. It now keeps checking, and Restart to update looks once
   more and fetches the newest version first. The fix is in the updater itself, so it applies to
   updates made from this version on.
+- **Adding to the watchlist hid what you typed.** The search results scrolled the whole side panel away.
+  The list now stays where it is, with the search field always in view at its foot.
+- **Alerts that never fired.** An alert compared the broker's server clock with this computer's, so with
+  a broker whose clock runs behind UTC a new alert could stay silent for hours.
 
 ## [2.5.0] - 2026-12-24
 
@@ -1046,8 +1043,7 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
 [Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.6.0...HEAD
-[2.6.0]: https://github.com/cyenite/OpenTerm/compare/v2.5.1...v2.6.0
-[2.5.1]: https://github.com/cyenite/OpenTerm/compare/v2.5.0...v2.5.1
+[2.6.0]: https://github.com/cyenite/OpenTerm/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/cyenite/OpenTerm/compare/v2.2.0...v2.3.0

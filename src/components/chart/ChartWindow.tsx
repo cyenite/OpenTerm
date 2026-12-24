@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { defaultSettings, MeridianChart, type ChartSettings, type MeridianHover, type MeridianPriceLine, type SerializedDrawing } from '@meridian/charts';
 import { chartInstance, registerChart } from '../../lib/chart-instances';
 import { attachDrawingTools } from '../../lib/drawing-tools';
-import { followDateRange, startLayoutSync } from '../../lib/layout-sync';
+import { loadMarket, pressChart, startLayoutSync, wheelChart } from '../../lib/layout-sync';
 import { attachReplay, followReplay } from '../../lib/replay';
 import { replayTradingHint, useIsReplayingChart } from '../../lib/replay-session';
 import type { IndicatorConfig } from '../../lib/chart-model';
@@ -22,7 +22,7 @@ import { drawingsForSymbol, setSymbolDrawings, symbolDrawings } from '../../lib/
 import { getTheme } from '@meridian/charts/themes';
 import { applySurface, chartTheme, clearSurface, themeStore } from '../../lib/theme';
 import { importedThemes } from '../../lib/custom-themes';
-import { focusChart, isSyncedDrawings, layoutDrawings, setLayoutDrawings, updateChart, workspace, type ChartConfig } from '../../lib/workspace';
+import { isSyncedDrawings, layoutDrawings, setLayoutDrawings, updateChart, workspace, type ChartConfig } from '../../lib/workspace';
 import { chartMenu, liteChartMenu } from '../../lib/chart-menu';
 import { openContextMenu } from '../../lib/context-menu';
 import { OneClickPanel } from './OneClickPanel';
@@ -296,10 +296,10 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   useEffect(() => {
     const key = `${chart.symbol},${chart.timeframe}`;
     if (!instance || market.current === key) return;
+    const isSameTimeframe = market.current.endsWith(`,${chart.timeframe}`);
     market.current = key;
     const id = chart.id;
-    void instance.setMarket(chart.symbol, toChartTimeframe(chart.timeframe), chartTitle(chart, descriptionOf(chart.symbol))).then(() => followReplay(id));
-    followDateRange(id);
+    void loadMarket(id, isSameTimeframe, () => instance.setMarket(chart.symbol, toChartTimeframe(chart.timeframe), chartTitle(chart, descriptionOf(chart.symbol)))).then(() => followReplay(id));
   }, [instance, chart.symbol, chart.timeframe]);
 
   // Another account serves other prices; reload once its connection is up. A data feed's chart
@@ -310,8 +310,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     const account = profileId ?? '';
     if (loadedFor.current !== null && loadedFor.current !== account) {
       const id = chartRef.current.id;
-      void instance.setMarket(chartRef.current.symbol, toChartTimeframe(chartRef.current.timeframe)).then(() => followReplay(id));
-      followDateRange(id);
+      void loadMarket(id, true, () => instance.setMarket(chartRef.current.symbol, toChartTimeframe(chartRef.current.timeframe))).then(() => followReplay(id));
     }
     loadedFor.current = account;
   }, [instance, isLinked, profileId]);
@@ -324,8 +323,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     plannedFor.current = { symbol: chart.symbol, key: planKey };
     if (last?.symbol !== chart.symbol || last.key === planKey) return;
     const id = chartRef.current.id;
-    void instance.setMarket(chart.symbol, toChartTimeframe(chartRef.current.timeframe)).then(() => followReplay(id));
-    followDateRange(id);
+    void loadMarket(id, true, () => instance.setMarket(chart.symbol, toChartTimeframe(chartRef.current.timeframe))).then(() => followReplay(id));
   }, [instance, chart.symbol, planKey]);
 
   useEffect(() => instance?.setTitle(chartTitle(chart, description)), [instance, chart, description]);
@@ -403,7 +401,8 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       className={`chart-window${isActive ? ' is-active' : ''}`}
       data-chart-id={chart.id}
       ref={cell}
-      onMouseDown={() => focusChart(chart.id)}
+      onMouseDown={() => pressChart(chart.id)}
+      onWheelCapture={() => wheelChart(chart.id)}
     >
       <div className="chart-canvas" ref={container} data-tool={tool} />
       <ChartStatus chartId={chart.id} isActive={isActive} isBacktesting={isBacktesting} />

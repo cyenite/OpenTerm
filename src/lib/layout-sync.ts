@@ -1,8 +1,8 @@
-import type { MeridianChart, MeridianHover } from '@meridian/charts';
+import type { MeridianChart, MeridianHover, MeridianTimeRange } from '@meridian/charts';
 import { chartInstance } from './chart-instances';
 import { isReplaySelecting } from './replay';
 import { hasSync, tabActiveChartId, visibleChartIds, type ChartTab } from './chart-tabs';
-import { activeTab, tabOfChart, workspace, type WorkspaceState } from './workspace';
+import { activeTab, focusChart, tabOfChart, workspace, type WorkspaceState } from './workspace';
 
 // Keeps the charts of a layout tab in step: the crosshair, a clicked time and the active chart's
 // date range, each as the tab's sync settings allow. Symbol and interval sync change the saved
@@ -12,6 +12,31 @@ import { activeTab, tabOfChart, workspace, type WorkspaceState } from './workspa
 const crosshairTargets = new Set<string>();
 // While a divider is dragged every chart resizes; the date range is applied once on release.
 let isResizing = false;
+
+const WHEEL_LEAD_MS = 1000;
+let wheel: { chartId: string; at: number } | null = null;
+// The press that made a chart active, and the dates it showed then.
+let focusPress: { chartId: string; range: MeridianTimeRange | null } | null = null;
+
+// A press on a chart makes it active. That alone must not move the other charts.
+export function pressChart(chartId: string): void {
+  const tab = tabOfChart(workspace.get(), chartId);
+  const isActive = !!tab && tabActiveChartId(tab) === chartId;
+  focusPress = isActive ? null : { chartId, range: chartInstance(chartId)?.visibleRange() ?? null };
+  focusChart(chartId);
+}
+
+// The wheel moves the chart under the pointer without making it active, and it leads meanwhile.
+export function wheelChart(chartId: string): void {
+  wheel = { chartId, at: Date.now() };
+}
+
+function leadsRange(tab: ChartTab, chartId: string): boolean {
+  const isWheeling = wheel && Date.now() - wheel.at < WHEEL_LEAD_MS && visibleChartIds(tab).includes(wheel.chartId);
+  return chartId === (isWheeling ? wheel!.chartId : tabActiveChartId(tab));
+}
+
+const isSameRange = (left: MeridianTimeRange | null, right: MeridianTimeRange | null) => left?.from === right?.from && left?.to === right?.to;
 
 function others(state: WorkspaceState, chartId: string): { tab: ChartTab; ids: string[] } | null {
   const tab = tabOfChart(state, chartId);
@@ -42,15 +67,18 @@ function showCrosshair(chartId: string, hover: MeridianHover): void {
 
 // Date range sync already holds every chart on the same dates, so it takes precedence.
 function syncTime(chartId: string, time: number): void {
+  const press = focusPress;
+  focusPress = null;
+  if (press?.chartId === chartId && isSameRange(press.range, chartInstance(chartId)?.visibleRange() ?? null)) return;
   const layout = others(workspace.get(), chartId);
   if (!layout || !hasSync(layout.tab, 'time') || hasSync(layout.tab, 'dateRange')) return;
   layout.ids.forEach((id) => chartInstance(id)?.scrollToTime(time));
 }
 
-// Only the active chart leads, so followers moving into place never echo back.
-function syncRange(chartId: string, range: { from: number; to: number }): void {
+// Only one chart leads, so followers moving into place never echo back.
+function syncRange(chartId: string, range: MeridianTimeRange): void {
   const layout = others(workspace.get(), chartId);
-  if (!layout || isResizing || !hasSync(layout.tab, 'dateRange') || tabActiveChartId(layout.tab) !== chartId) return;
+  if (!layout || isResizing || !hasSync(layout.tab, 'dateRange') || !leadsRange(layout.tab, chartId)) return;
   layout.ids.forEach((id) => chartInstance(id)?.setVisibleRange(range));
 }
 
@@ -60,12 +88,27 @@ function followActiveRange(tab: ChartTab): void {
   if (range) syncRange(activeId, range);
 }
 
-// Loading another market cancels a requested range, so a follower asks again after `setMarket`.
-export function followDateRange(chartId: string): void {
+// The dates each chart showed before it loaded another market, for as long as that has no bars.
+const keptRanges = new Map<string, MeridianTimeRange>();
+
+function followDateRange(chartId: string): void {
   const tab = tabOfChart(workspace.get(), chartId);
   if (!tab || !hasSync(tab, 'dateRange') || isResizing) return;
-  const range = chartInstance(tabActiveChartId(tab))?.visibleRange();
-  if (range && tabActiveChartId(tab) !== chartId) chartInstance(chartId)?.setVisibleRange(range);
+  const activeId = tabActiveChartId(tab);
+  const range = chartInstance(activeId)?.visibleRange() ?? keptRanges.get(activeId);
+  if (range) chartInstance(chartId)?.setVisibleRange(range);
+}
+
+// Loads another market into a chart. That cancels its requested range and shows its latest bars, so
+// with date range sync it is asked for the shared dates again, the leading chart included: it would
+// take the others to the latest bars with it. Another timeframe starts on its latest bars.
+export function loadMarket(chartId: string, isSameTimeframe: boolean, load: () => Promise<void>): Promise<void> {
+  const range = isSameTimeframe ? chartInstance(chartId)?.visibleRange() ?? keptRanges.get(chartId) : undefined;
+  if (range) keptRanges.set(chartId, range);
+  else keptRanges.delete(chartId);
+  const loading = load();
+  followDateRange(chartId);
+  return loading;
 }
 
 export function setLayoutResizing(isOn: boolean): void {
@@ -83,16 +126,21 @@ export function startLayoutSync(chartId: string, engine: MeridianChart): () => v
     engine.onVisibleRangeChange((range) => syncRange(chartId, range)),
   ];
   // A chart joining a tab that syncs its date range starts on the active chart's dates.
-  void engine.ready().then(() => followDateRange(chartId));
+  void engine.ready().then(() => {
+    const tab = tabOfChart(workspace.get(), chartId);
+    if (tab && tabActiveChartId(tab) !== chartId) followDateRange(chartId);
+  });
   return () => {
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     crosshairTargets.delete(chartId);
+    keptRanges.delete(chartId);
   };
 }
 
 // Turning crosshair sync off clears the mirrored crosshairs. Date range sync re-applies whenever
-// it is turned on, the active chart changes, or the layout shows other charts.
-const signature = (tab: ChartTab) => `${tab.syncs.join()}|${tabActiveChartId(tab)}|${visibleChartIds(tab).join()}`;
+// it is turned on or the layout shows other charts, but not when another chart becomes active:
+// charts that could not show the same dates would all jump on a click.
+const signature = (tab: ChartTab) => `${tab.syncs.join()}|${[...visibleChartIds(tab)].sort().join()}`;
 let signatures = new Map<string, string>();
 workspace.subscribe(() => {
   const state = workspace.get();
