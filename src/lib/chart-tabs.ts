@@ -32,6 +32,8 @@ export interface ChartTab {
   layout: LayoutKey;
   // Only accounts of this market show the tab; the other market's names would not load there.
   market: Market;
+  // The watchlist shown with this workspace. Which list is open stays with each computer, so it does not sync.
+  watchlistId?: string;
   activeChartId: string;
   syncs: LayoutSync[];
   chartIds: string[];

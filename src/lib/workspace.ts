@@ -653,6 +653,10 @@ export function setTabSizes(tabId: string, sizes: SplitSizes): void {
   updateTab(tabId, (tab) => ({ sizes: { ...tab.sizes, [tab.layout]: sizes } }));
 }
 
+export function setTabWatchlist(tabId: string, watchlistId: string): void {
+  updateTab(tabId, { watchlistId });
+}
+
 export function resetTabSizes(tabId: string): void {
   updateTab(tabId, (tab) => ({ sizes: Object.fromEntries(Object.entries(tab.sizes).filter(([key]) => key !== tab.layout)) }));
 }
