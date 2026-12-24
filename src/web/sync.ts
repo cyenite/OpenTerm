@@ -36,6 +36,8 @@ export interface WebSyncOptions {
   readonly fetch?: (url: string, init?: RequestInit) => Promise<Response>;
   // The kinds this app keeps; the engine carries the others along untouched.
   readonly kinds?: readonly RendererSyncKind[];
+  // Those of `kinds` this app only shows, so it never sends a change to them.
+  readonly viewedKinds?: readonly RendererSyncKind[];
   // Keeps this app's sync records and tab lock apart from another app on the same site: the phone
   // layout at /m/ is a different device from the full web app beside it.
   readonly space?: string;
@@ -96,7 +98,7 @@ export class WebSync implements SyncApi {
   private readonly sources: RendererSources;
   private readonly listeners = new Set<(view: SyncView) => void>();
 
-  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, space }: WebSyncOptions) {
+  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, viewedKinds = [], space }: WebSyncOptions) {
     this.lock = space ? `${LOCK}-${space}` : LOCK;
     this.google = google ?? pageGoogleRoute();
     this.sources = new RendererSources({ send: (id, request) => this.ask(id, request) });
@@ -105,7 +107,9 @@ export class WebSync implements SyncApi {
       send: (view) => this.publish(view),
       journal: (message) => console.info(`Sync: ${message}`),
       openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
-      sources: () => this.sources.sources().filter((source) => !kinds || kinds.includes(source.kind as RendererSyncKind)),
+      sources: () => this.sources.sources()
+        .filter((source) => !kinds || kinds.includes(source.kind as RendererSyncKind))
+        .map((source) => viewedKinds.includes(source.kind as RendererSyncKind) ? { ...source, isReadOnly: true } : source),
       ...(accountUrl ? { account: accountEndpointOf(accountUrl) } : {}),
     });
     this.ready = this.start();

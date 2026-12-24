@@ -67,7 +67,7 @@ export function UpdatesSection() {
           )}
           {state?.error && <p role="alert" className="st-ban is-bad">{state.error}</p>}
           <UpdateActions state={state} />
-          <p className="st-hint" style={{ marginTop: 12 }}>Checks run at startup and every four hours while automatic updates are on. Checks you start are written to the application log under Updates. On the .deb build, installing asks for your administrator password.</p>
+          <p className="st-hint" style={{ marginTop: 12 }}>Checks run at startup and every four hours while automatic updates are on. Restart to update looks once more, so you always restart into the newest version. Checks you start are written to the application log under Updates. On the .deb build, installing asks for your administrator password.</p>
         </div>
         <div className="settings-column"><UpdateOptionsField /></div>
       </div>

@@ -47,7 +47,8 @@ automatic checks and downloads off.
 
 - **Windows and the AppImage:** the update downloads in the background. Choose **Restart to update**
   in the status bar to install it now, or it installs when you quit. OpenTerm never restarts by
-  itself, because the trade copier, signal API and equity guards stop while it is closed.
+  itself, because the trade copier, signal API and equity guards stop while it is closed. If a newer
+  version comes out before you restart, OpenTerm downloads that one instead.
 - **Debian and Ubuntu (`.deb`):** the same, but installing asks for your administrator password.
 - **macOS:** builds are not signed yet, and macOS only installs signed updates. The status bar shows
   when a new version is out; click it to open the release page and install it by hand.

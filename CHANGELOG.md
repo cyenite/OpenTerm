@@ -8,6 +8,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Your watchlists and workspaces on the phone.** OpenTerm Charts on a phone showed one watchlist and
+  no workspaces. Signed in to your OpenTerm account, it now shows every forex watchlist, rows with your
+  broker's symbol names included, and your forex workspaces with their drawings. Tap the symbol to
+  find both. Workspace drawings are view only on the phone, and symbols the OpenTerm Feed does not
+  have, such as DXY, are named under the list instead of shown.
+
+### Fixed
+
+- **Updates stopping at an intermediate version.** Once an update was downloaded, the app stopped
+  looking for newer ones until it restarted. It now keeps checking, and Restart to update looks once
+  more and fetches the newest version first. The fix is in the updater itself, so it applies to
+  updates made from this version on.
+
 ## [2.5.0] - 2026-12-24
 
 ### Added

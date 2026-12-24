@@ -41,6 +41,9 @@ export class SyncSourceUnavailableError extends Error {}
 
 export interface SyncSource {
   readonly kind: SyncKind;
+  // The device shows this kind and never edits it, so a copy it lost or could not read is filled in
+  // again instead of being taken for a deletion.
+  readonly isReadOnly?: boolean;
   snapshot(): Promise<Readonly<Record<string, Json>>>;
   // Throws (or rejects) when a value would be unsafe to apply under that id; it never changes the value.
   validate(value: Json, id: string): void | Promise<void>;
@@ -160,6 +163,7 @@ export class SyncEngine {
       const pending: Record<string, SyncedRecord> = { ...state.pending };
       let count = 0;
       for (const [kind, source] of this.sources) {
+        if (source.isReadOnly) continue;
         const { shape } = syncKindInfo(kind);
         const snapshot = await source.snapshot();
         const keys = new Set([...Object.keys(state.bases), ...Object.keys(state.pending)].filter((key) => splitRecordKey(key).kind === kind));
@@ -355,7 +359,7 @@ export class SyncEngine {
     for (const [kind, source] of this.sources) {
       const { shape } = syncKindInfo(kind);
       const snapshot = snapshots.get(kind)!;
-      const isDiscarded = !!options.isLocalDiscarded && (!options.discardedKinds || options.discardedKinds.includes(kind));
+      const isDiscarded = !!source.isReadOnly || (!!options.isLocalDiscarded && (!options.discardedKinds || options.discardedKinds.includes(kind)));
       const keys = new Set([...Object.keys(state.bases), ...Object.keys(view.records), ...Object.keys(state.pending)].filter((key) => splitRecordKey(key).kind === kind));
       for (const id of Object.keys(snapshot)) keys.add(recordKey(kind, id));
       const counts = { local: 0, remote: 0, items: 0, total: 0, remoteAlive: 0 };
@@ -367,7 +371,7 @@ export class SyncEngine {
         if (view.invalid.has(key) || (entry && !this.isReadable(key, entry))) { skipped.add(key); continue; }
         const base = state.bases[key];
         const current = snapshot[id];
-        if (current !== undefined && !await this.isValidPlain(source, current, id)) { skipped.add(key); continue; }
+        if (current !== undefined && !source.isReadOnly && !await this.isValidPlain(source, current, id)) { skipped.add(key); continue; }
         const local = isDiscarded ? base : stampRecord(shape, state.pending[key] ?? base, current, tick);
         const remote = view.records[key];
         const isFirstMeeting = !!options.isRemotePreferred && !base && !!local && !!remote && !local.deletedHlc && !remote.deletedHlc;

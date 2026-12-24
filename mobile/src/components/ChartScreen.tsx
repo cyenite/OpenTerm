@@ -1,5 +1,5 @@
 import type { MeridianChart, MeridianTheme } from '@meridian/charts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { alertsState } from '../alerts';
 import { onBack } from '../back';
@@ -7,7 +7,12 @@ import { calendar, countdown, nextEventFor } from '../calendar';
 import { useNow } from '../use-now';
 import { onPushOpened } from '../push';
 import { shareChart } from '../share-chart';
+import { synced, type SyncedState } from '../sync';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
+import { useMarketNames, useWatchlist } from '../watchlists';
+import { workspaceDrawings, type WorkspaceRecords } from '../workspace-view';
+import { useOpenWorkspace, workspaces } from '../workspaces';
+import { showDrawings } from '../chart-drawings';
 import { chartLayouts, timeframeLabel } from '../chart-options';
 import { drawings, saveDrawings } from '../drawings';
 import { feed } from '../feed';
@@ -45,6 +50,8 @@ const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
 const selectEvents = (state: { events: readonly NewsEvent[] }) => state.events;
 const selectPrices = (state: { alerts: { prices: readonly PriceAlert[] } }) => state.alerts.prices;
 const selectRevision = (state: { revision: number }) => state.revision;
+const selectRecords = (state: { records: WorkspaceRecords }) => state.records;
+const selectDrawings = (state: SyncedState) => state.drawings;
 
 // The home screen: the chart edge to edge between a flat top bar and the controls under it.
 export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) {
@@ -55,9 +62,10 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
   const [isReplaying, setIsReplaying] = useState(false);
   const [chart, setChart] = useState<MeridianChart | null>(null);
   const [crosshair, setCrosshair] = useState<Crosshair | null>(null);
-  const { symbol, layout, chartLook, timeframe, priceStyle, indicators, watchlist, pinnedFrames } = useStore(prefs, selectChart);
+  const { symbol, layout, chartLook, timeframe, priceStyle, indicators, pinnedFrames } = useStore(prefs, selectChart);
   const price = useMarketPrice(symbol);
   const cellCount = chartLayouts.find((option) => option.key === layout)!.count;
+  const { names: watchlist } = useWatchlist();
   const others = watchlist.filter((name) => name !== symbol).slice(0, cellCount - 1);
   const markets = useStore(feed.state, selectMarkets);
   const market = markets.find((candidate) => candidate.name === symbol);
@@ -68,12 +76,16 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
   const prices = useStore(alertsState, selectPrices);
   const activeAlerts = prices.filter((alert) => alert.triggeredAt === null && alert.isEnabled);
   const drawingsRevision = useStore(drawings, selectRevision);
+  const workspace = useOpenWorkspace();
+  const workspaceRecords = useStore(workspaces, selectRecords);
+  const brokerDrawings = useStore(synced, selectDrawings);
+  const available = useMarketNames();
+  const viewedDrawings = useMemo(() => workspace ? workspaceDrawings(workspaceRecords, brokerDrawings, workspace, symbol, available) : [], [workspace, workspaceRecords, brokerDrawings, symbol, available]);
 
   useEffect(() => {
     if (!chart) return;
-    chart.setDrawings(drawings.get().bySymbol[symbol] ?? []);
-    return chart.onDrawingsChange(() => saveDrawings(symbol, chart.drawings()));
-  }, [chart, symbol, drawingsRevision]);
+    return showDrawings(chart, drawings.get().bySymbol[symbol] ?? [], viewedDrawings, (own) => saveDrawings(symbol, own));
+  }, [chart, symbol, drawingsRevision, viewedDrawings]);
 
   const lineKey = activeAlerts.filter((alert) => alert.symbol === symbol).map((alert) => `${alert.id}:${alert.price}`).join(' ');
 
@@ -145,7 +157,7 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
 
   return (
     <main className="chart-screen">
-      <TopBar symbol={symbol} description={market?.description ?? ''} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
+      <TopBar symbol={symbol} description={[workspace?.name, market?.description].filter(Boolean).join(' · ')} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
       <FeedNotice />
       {sheet !== 'alerts' && <FiredBanner onOpen={() => setSheet('alerts')} />}
       {next && !isReplaying && (

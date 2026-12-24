@@ -3,7 +3,6 @@ import { candlePalettes, skins, type CandlePalette, type SkinKey } from '../../s
 import { Store } from '../../src/lib/store';
 import type { Timeframe } from '../../shared/protocol';
 import { chartLayouts, chartToggles, defaultChartLook, feedTimeframes, priceStyles, scaleModes, stripTimeframes, type ChartLayout, type ChartLook } from './chart-options';
-import { starterNames } from './markets';
 
 export interface SavedIndicator {
   readonly type: string;
@@ -20,10 +19,11 @@ export interface Prefs {
   readonly chartLook: ChartLook;
   readonly timeframe: Timeframe;
   readonly priceStyle: PriceStyle;
-  readonly watchlist: readonly string[];
   readonly pinnedFrames: readonly Timeframe[];
   readonly indicators: readonly SavedIndicator[];
   readonly hasSeenWelcome: boolean;
+  // The desktop workspace whose drawings the chart shows.
+  readonly workspaceId: string | null;
 }
 
 const KEY = 'openterm-charts.prefs';
@@ -36,10 +36,10 @@ export const defaultPrefs: Prefs = {
   chartLook: defaultChartLook,
   timeframe: 'M15',
   priceStyle: 'candles',
-  watchlist: starterNames,
   pinnedFrames: stripTimeframes,
   indicators: [{ type: 'ema', inputs: { length: 21 } }, { type: 'ema', inputs: { length: 50 } }],
   hasSeenWelcome: false,
+  workspaceId: null,
 };
 
 // Anything missing or of the wrong kind in what was saved takes its default.
@@ -61,10 +61,10 @@ function restore(value: unknown): Prefs {
     },
     timeframe: feedTimeframes.some((period) => period.key === raw.timeframe) ? raw.timeframe as Timeframe : defaultPrefs.timeframe,
     priceStyle: priceStyles.some((style) => style.key === raw.priceStyle) ? raw.priceStyle as PriceStyle : defaultPrefs.priceStyle,
-    watchlist: isStrings(raw.watchlist) ? raw.watchlist : defaultPrefs.watchlist,
     pinnedFrames: pinned ? feedTimeframes.filter((period) => pinned.includes(period.key)).map((period) => period.key) : defaultPrefs.pinnedFrames,
     indicators: isIndicators(raw.indicators) ? raw.indicators : defaultPrefs.indicators,
     hasSeenWelcome: raw.hasSeenWelcome === true,
+    workspaceId: typeof raw.workspaceId === 'string' ? raw.workspaceId : null,
   };
 }
 

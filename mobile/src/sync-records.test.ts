@@ -6,7 +6,9 @@ import { migrateDrawing, type Drawing } from '../../src/lib/chart-model';
 import { checkPreferences, drawingMap, watchlistsFromMap, workspacePreferences, type Records } from '../../src/lib/sync-model';
 import { workspace as desktop } from '../../src/lib/workspace';
 import { pineRecords, syncedPineScript } from '../../src/lib/sync-source-kit';
-import { applyDrawings, desktopSymbol, drawingRecords, phoneLookOf, phoneSymbol, phoneWatchlist, preferenceRecords, watchlistRecord } from './sync-records';
+import {
+  applyDrawings, desktopSymbol, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, signedOutWatchlists, starterWatchlists, watchlistsBefore, watchlistsRecord,
+} from './sync-records';
 
 const line = (id: string, price: number): Drawing => migrateDrawing({
   id, type: 'horizontal-line', paneId: 'price', anchors: [{ time: 1_700_000_000_000, price }], style: { lineColor: '#2962ff', lineWidth: 1, lineStyle: 'solid' }, locked: false, visible: true, zIndex: 0, createdAt: 1,
@@ -38,30 +40,56 @@ test('phone names are the OpenTerm Feed names; other feeds keep their prefix and
   assert.equal(phoneSymbol('SYNTHETIC:DXY'), null, 'the phone cannot work out a synthetic yet, so it keeps the row and does not show it');
 });
 
-test('the phone shows the first forex list and gives a desktop record back unchanged', () => {
-  const names = phoneWatchlist(desktopWatchlists);
-  assert.deepEqual(names, ['EURUSD', 'GBPUSD', 'XAUUSD', 'HYPERLIQUID:BTC']);
-  assert.equal(watchlistRecord(desktopWatchlists, names, 'phone-list'), desktopWatchlists);
+const available = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'US500', 'USTEC', 'XTIUSD'];
+
+const watchlistsOf = (record: Json) => watchlistsFromMap('fx', record, '');
+
+test('a broker symbol shows as the feed market of its instrument, whatever the broker calls it', () => {
+  assert.equal(marketFor('EURUSD.m', available), 'EURUSD');
+  assert.equal(marketFor('GOLD', available), 'XAUUSD');
+  assert.equal(marketFor('NAS100', available), 'USTEC');
+  assert.equal(marketFor('USOIL', available), 'XTIUSD');
+  assert.equal(marketFor('OPENTERM:EURUSD', []), 'EURUSD', 'the feed\'s own names need no list');
+  assert.equal(marketFor('EURUSD', []), null);
+  for (const name of ['DXY', 'SYNTHETIC:DXY', 'HYPERLIQUID:BTC', 'BTCUSDT']) assert.equal(marketFor(name, available), null, name);
 });
 
-test('a phone edit keeps sections, broker rows and the other lists', () => {
-  const edited = watchlistRecord(desktopWatchlists, ['XAUUSD', 'EURUSD', 'HYPERLIQUID:BTC', 'USDJPY'], 'phone-list') as Record<string, Json>;
-  // GBPUSD goes; the phone's rows fill their own slots in the phone's order; USDJPY comes last.
+test('every list keeps its rows, and says which the feed does not have', () => {
+  const swing = watchlistsOf({ s: { name: 'Swing', entries: ['DXY', 'EURUSD', 'OPENTERM:EURUSD', 'XAUUSD', 'USTEC', 'XTIUSD'].map(symbol) }, '#order': ['s'] }).lists[0];
+  assert.deepEqual(shownWatchlist(swing, available), { names: ['EURUSD', 'XAUUSD', 'USTEC', 'XTIUSD'], missing: ['DXY'] });
+  assert.deepEqual(shownWatchlist(swing, []), { names: ['EURUSD'], missing: [] }, 'nothing is called missing before the markets are known');
+});
+
+test('the desktop\'s lists come back unchanged, broker rows and sections included', () => {
+  assert.deepEqual(watchlistsRecord(watchlistsOf(desktopWatchlists)), desktopWatchlists);
+});
+
+test('signing out leaves only the open list\'s markets for the next account', () => {
+  const state = { ...watchlistsOf({ main: { name: 'Mine', entries: [symbol('OPENTERM:GBPUSD')] }, s: { name: 'Swing', entries: [section('x', 'Private'), ...['DXY', 'EURUSD.m', 'NAS100', 'HYPERLIQUID:BTC'].map(symbol)] }, '#order': ['main', 's'] }), activeId: 's' };
+  assert.deepEqual(watchlistsRecord(signedOutWatchlists(state, available)), { s: { name: 'Watchlist', entries: [symbol('OPENTERM:EURUSD'), symbol('OPENTERM:USTEC')] }, '#order': ['s'] });
+  assert.deepEqual(signedOutWatchlists(state, []), starterWatchlists('s'), 'before the markets are known');
+});
+
+test('an update takes over the one list an older build kept, with edits it had not synced', () => {
+  const names = ['EURUSD', 'GBPUSD', 'XAUUSD', 'HYPERLIQUID:BTC'];
+  const synced = { listId: 'phone-list', watchlists: { fx: desktopWatchlists } };
+  const same = watchlistsBefore(names, synced, 'new');
+  assert.equal(same.activeId, 'main');
+  assert.deepEqual(watchlistsRecord(same), desktopWatchlists);
+
+  const edited = watchlistsRecord(watchlistsBefore(['EURUSD', 'XAUUSD', 'HYPERLIQUID:BTC', 'USDJPY'], synced, 'new')) as Record<string, Json>;
   assert.deepEqual((edited.main as { entries: Json[] }).entries, [
-    section('s-fx', 'Forex'), symbol('OPENTERM:XAUUSD'), symbol('EURUSD.m'),
-    section('s-metals', 'Metals'), symbol('OPENTERM:EURUSD'), symbol('OPENTERM:EURUSD'), symbol('HYPERLIQUID:BTC'), symbol('OPENTERM:USDJPY'),
+    section('s-fx', 'Forex'), symbol('OPENTERM:EURUSD'), symbol('EURUSD.m'),
+    section('s-metals', 'Metals'), symbol('OPENTERM:XAUUSD'), symbol('HYPERLIQUID:BTC'), symbol('OPENTERM:EURUSD'), symbol('OPENTERM:USDJPY'),
   ]);
-  assert.equal((edited.main as { name: string }).name, 'Majors');
-  assert.equal(edited.second, (desktopWatchlists as Record<string, Json>).second);
-  assert.deepEqual(edited['#order'], ['main', 'second']);
-  assert.doesNotThrow(() => watchlistsFromMap('fx', edited, ''));
-  assert.deepEqual(phoneWatchlist(edited), ['XAUUSD', 'EURUSD', 'HYPERLIQUID:BTC', 'USDJPY']);
+  assert.deepEqual(edited.second, (desktopWatchlists as Record<string, Json>).second);
 });
 
-test('with no forex lists yet the phone starts one the desktop can read', () => {
-  const created = watchlistRecord(undefined, ['EURUSD', 'XAUUSD'], 'phone-list');
-  assert.deepEqual(created, { 'phone-list': { name: 'Watchlist', entries: [symbol('OPENTERM:EURUSD'), symbol('OPENTERM:XAUUSD')] }, '#order': ['phone-list'] });
-  assert.doesNotThrow(() => watchlistsFromMap('fx', created, ''));
+test('an older build that never synced keeps its list, under the id it had', () => {
+  const kept = watchlistsRecord(watchlistsBefore(['EURUSD', 'XAUUSD'], { listId: 'phone-list', watchlists: {} }, 'new'));
+  assert.deepEqual(kept, { 'phone-list': { name: 'Watchlist', entries: [symbol('OPENTERM:EURUSD'), symbol('OPENTERM:XAUUSD')] }, '#order': ['phone-list'] });
+  assert.equal(watchlistsBefore(['EURUSD'], null, 'new').activeId, 'new');
+  assert.doesNotThrow(() => watchlistsOf(watchlistsRecord(starterWatchlists('s'))));
 });
 
 const desktopDrawings: Records = {

@@ -1,9 +1,12 @@
 import type { SerializedDrawing } from '@meridian/charts';
 import { systemThemeId } from '@meridian/charts/themes';
 import { feedOf, feedSymbol, qualifiedSymbol } from '../../shared/feeds';
-import { isSameJson, type Json, type SyncSourceChange } from '../../shared/sync';
+import { matchSymbol } from '../../shared/symbol-match';
+import type { Json, SyncSourceChange } from '../../shared/sync';
 import { candlePalettes, skinOf, skins, type CandlePalette } from '../../src/lib/look';
-import { drawingMap, isObject, ORDER, orderedItems, restoreDrawingMap, type Records } from '../../src/lib/sync-model';
+import { drawingMap, isObject, orderedMap, restoreDrawingMap, watchlistsFromMap, type Records } from '../../src/lib/sync-model';
+import { addSymbols, removeSymbols, type Watchlist, type WatchlistsState } from '../../src/lib/watchlist-model';
+import { starterNames } from './markets';
 import type { ThemeChoice } from './prefs';
 
 // The phone's stores read as the desktop's sync records and back. The phone keeps less than the
@@ -18,7 +21,8 @@ export interface PhoneLook {
 }
 
 // The phone lists the OpenTerm Feed's markets by their own names, where the desktop adds the feed's
-// prefix. Broker symbols have no market here, and synthetics are not worked out here yet.
+// prefix. The phone's own drawings go under those names only: a broker's symbol and a synthetic
+// have a key of their own on the desktop.
 export const desktopSymbol = (name: string) => feedOf(name) === 'broker' ? qualifiedSymbol('openterm', name) : name;
 
 export function phoneSymbol(name: string): string | null {
@@ -26,49 +30,66 @@ export function phoneSymbol(name: string): string | null {
   return feed === 'broker' || feed === 'synthetic' ? null : feed === 'openterm' ? feedSymbol(name) : name;
 }
 
-const phoneSymbolOf = (entry: Json) => isObject(entry) && entry.kind === 'symbol' && typeof entry.name === 'string' ? phoneSymbol(entry.name) : null;
-
-const unique = (names: readonly string[]) => [...new Set(names)];
-
-function firstList(record: Json | undefined): [string, JsonObject] | null {
-  if (!isObject(record)) return null;
-  const [first] = orderedItems(record);
-  return first && isObject(first[1]) ? [first[0], first[1]] : null;
+// The market the phone shows for a symbol named by the desktop. A broker's symbol follows its
+// instrument to the feed's market (XAUUSD.m, GOLD), as it does between two brokers on the desktop.
+// `available` is matched against repeatedly, so a new array means a new list of markets.
+export function marketFor(name: string, available: readonly string[]): string | null {
+  const feed = feedOf(name);
+  if (feed === 'openterm') return feedSymbol(name);
+  return feed === 'broker' && available.length ? matchSymbol(name, available) : null;
 }
 
-const entriesOf = (list: JsonObject): readonly Json[] => Array.isArray(list.entries) ? list.entries : [];
-
-// The phone's watchlist is the forex market's first list, as far as the phone can show it.
-export function phoneWatchlist(record: Json | undefined): string[] {
-  const list = firstList(record);
-  return list ? unique(entriesOf(list[1]).map(phoneSymbolOf).filter((name): name is string => name !== null)) : [];
+export interface ShownWatchlist {
+  readonly names: readonly string[];
+  // Rows of the list the feed has no market for, as the desktop names them.
+  readonly missing: readonly string[];
 }
 
-// Rows the phone removed go and rows it added come last. Sections and broker symbols, which the
-// phone does not show, stay where they were; a reorder on the phone moves only its own rows.
-function entriesWithNames(entries: readonly Json[], names: readonly string[]): Json[] {
-  const wanted = new Set(names);
-  const kept = entries.filter((entry) => { const name = phoneSymbolOf(entry); return name === null || wanted.has(name); });
-  const shown = unique(kept.map(phoneSymbolOf).filter((name): name is string => name !== null));
-  const added = names.filter((name) => !shown.includes(name)).map((name): Json => ({ kind: 'symbol', name: desktopSymbol(name) }));
-  const order = names.filter((name) => shown.includes(name));
-  if (order.every((name, index) => shown[index] === name)) return [...kept, ...added];
-  const ordered = order.flatMap((name) => kept.filter((entry) => phoneSymbolOf(entry) === name));
-  let next = 0;
-  return [...kept.map((entry) => phoneSymbolOf(entry) === null ? entry : ordered[next++]), ...added];
-}
-
-// The forex market's record with the phone's list in its first list. `newId` names that list when
-// the market has none yet.
-export function watchlistRecord(base: Json | undefined, names: readonly string[], newId: string): Json {
-  const list = firstList(base);
-  if (!list || !isObject(base)) {
-    const order = isObject(base) && Array.isArray(base[ORDER]) ? base[ORDER] : [];
-    return { ...(isObject(base) ? base : {}), [newId]: { name: 'Watchlist', entries: names.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }, [ORDER]: [newId, ...order] };
+export function shownWatchlist(list: Watchlist, available: readonly string[]): ShownWatchlist {
+  const names = new Set<string>();
+  const missing: string[] = [];
+  for (const entry of list.entries) {
+    if (entry.kind !== 'symbol') continue;
+    const name = marketFor(entry.name, available);
+    if (name !== null) names.add(name);
+    if (available.length && (name === null || !available.includes(name))) missing.push(feedSymbol(entry.name));
   }
-  const [id, current] = list;
-  const entries = entriesWithNames(entriesOf(current), names);
-  return isSameJson(entries, entriesOf(current)) ? base : { ...base, [id]: { ...current, entries } };
+  return { missing, names: [...names] };
+}
+
+export const starterWatchlists = (id: string): WatchlistsState => ({ activeId: id, lists: [{ id, name: 'Watchlist', entries: starterNames.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }] });
+
+// What stays on the phone after signing out: the open list's markets, without its name, the other
+// lists or rows the phone cannot show. The next account signed in here would be sent them.
+export function signedOutWatchlists(state: WatchlistsState, available: readonly string[]): WatchlistsState {
+  const open = state.lists.find((list) => list.id === state.activeId) ?? state.lists[0];
+  const { names } = shownWatchlist(open, available);
+  const shown = available.length ? names.filter((name) => available.includes(name)) : names;
+  return shown.length ? { activeId: open.id, lists: [{ id: open.id, name: 'Watchlist', entries: shown.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }] } : starterWatchlists(open.id);
+}
+
+export const watchlistsRecord = (state: WatchlistsState): Json => orderedMap(state.lists, ({ name, entries }) => ({ name, entries }));
+
+// Builds before 2.5.1 kept one list of names, the forex market's first, beside the record it came
+// from. An edit made there that had not synced yet is made on the record's list.
+export function watchlistsBefore(names: readonly string[], synced: Json, newId: string): WatchlistsState {
+  const { watchlists, listId } = isObject(synced) ? synced : {} as JsonObject;
+  const id = typeof listId === 'string' && listId ? listId : newId;
+  const entries = names.map((name) => ({ kind: 'symbol' as const, name: desktopSymbol(name) }));
+  const fresh: WatchlistsState = { activeId: id, lists: [{ id, name: 'Watchlist', entries }] };
+  const record = isObject(watchlists) ? watchlists.fx : undefined;
+  if (record === undefined) return fresh;
+  try {
+    const state = watchlistsFromMap('fx', record, '');
+    const [first, ...others] = state.lists;
+    const shown = [...new Set(first.entries.flatMap((entry) => entry.kind === 'symbol' ? phoneSymbol(entry.name) ?? [] : []))];
+    const isSame = (name: string) => name;
+    const kept = removeSymbols(first, shown.filter((name) => !names.includes(name)).map(desktopSymbol), isSame);
+    const next = addSymbols(kept, names.filter((name) => !shown.includes(name)).map(desktopSymbol), isSame);
+    return { activeId: first.id, lists: [next, ...others] };
+  } catch {
+    return fresh;
+  }
 }
 
 export interface DrawingRecords {

@@ -5,6 +5,7 @@ import { alertSymbols, alertsState } from '../alerts';
 import { feed } from '../feed';
 import { prefs, type Prefs } from '../prefs';
 import { themeStore } from '../theme';
+import { useWatchlist } from '../watchlists';
 import { ChartScreen } from './ChartScreen';
 import { MarketsSheet } from './MarketsSheet';
 import { SettingsSheet } from './SettingsSheet';
@@ -18,10 +19,11 @@ const selectTheme = (state: { theme: MeridianTheme }) => state.theme;
 // The chart is the only screen; the watchlist and settings rise over it as sheets.
 export function App() {
   const [panel, setPanel] = useState<Panel>(null);
-  const { symbol, watchlist, hasSeenWelcome } = useStore(prefs, selectPrefs);
+  const { symbol, hasSeenWelcome } = useStore(prefs, selectPrefs);
+  const { names } = useWatchlist();
   const theme = useStore(themeStore, selectTheme);
   const alerted = useStore(alertsState, (state) => alertSymbols(state.alerts).join(' '));
-  const watchKey = [...new Set([...watchlist, symbol, ...alerted.split(' ')])].filter(Boolean).sort().join(' ');
+  const watchKey = [...new Set([...names, symbol, ...alerted.split(' ')])].filter(Boolean).sort().join(' ');
 
   // One tick subscription covers the watchlist, the market on the chart and those with alerts.
   useEffect(() => feed.watch(watchKey.split(' ').filter(Boolean)), [watchKey]);
