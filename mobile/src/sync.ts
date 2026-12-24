@@ -14,22 +14,23 @@ import { drawings, replaceDrawings } from './drawings';
 import { isNativeApp } from './native';
 import { nativeFetch } from './native-fetch';
 import { prefs } from './prefs';
-import { applyDrawings, drawingRecords, phoneLookOf, phoneWatchlist, preferenceRecords, watchlistRecord, type PhoneLook } from './sync-records';
+import { applyDrawings, drawingRecords, phoneLookOf, preferenceRecords, watchlistsRecord, type PhoneLook } from './sync-records';
+import { savedWatchlists, watchlists } from './watchlists';
+import { viewedKinds } from './workspace-view';
+import { forgetWorkspaces, workspaceSource } from './workspaces';
 
 // Sync with an OpenTerm account: watchlists, drawings, favourite indicators with the community
-// scripts they name, and the theme and candle colours. The desktop's sync service runs in the app
-// as it does in the web build.
+// scripts they name, the theme and candle colours, and the desktop's workspaces to look at. The
+// desktop's sync service runs in the app as it does in the web build.
 
-interface SyncedState {
-  // Records as they last came from sync, for the parts the phone does not keep itself: every
-  // watchlist and preference record, and drawings on broker charts.
+export interface SyncedState {
+  // Records as they last came from sync, for the parts the phone does not keep itself: other
+  // markets' watchlists, every preference record, and drawings on broker charts.
   readonly watchlists: Records;
   readonly preferences: Records;
   readonly drawings: Records;
   // The theme and candle colours as the last workspace record left them.
   readonly seenLook: PhoneLook | null;
-  // The phone's list when the forex market had none to take.
-  readonly listId: string;
 }
 
 const KEY = 'openterm-charts.synced';
@@ -39,7 +40,7 @@ const FOREX = 'fx';
 const records = (value: unknown): Records => isObject(value as Records) ? value as Records : {};
 
 function load(): SyncedState {
-  const fresh: SyncedState = { watchlists: {}, preferences: {}, drawings: {}, seenLook: null, listId: crypto.randomUUID() };
+  const fresh: SyncedState = { watchlists: {}, preferences: {}, drawings: {}, seenLook: null };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Record<keyof SyncedState, unknown>> | null;
     if (!raw || typeof raw !== 'object') return fresh;
@@ -49,14 +50,13 @@ function load(): SyncedState {
       preferences: records(raw.preferences),
       drawings: records(raw.drawings),
       seenLook: look && typeof look === 'object' && typeof look.skin === 'string' && typeof look.up === 'string' ? { skin: look.skin, up: look.up } : null,
-      listId: typeof raw.listId === 'string' && raw.listId ? raw.listId : fresh.listId,
     };
   } catch {
     return fresh;
   }
 }
 
-const synced = new Store<SyncedState>(load());
+export const synced = new Store<SyncedState>(load());
 
 synced.subscribe(() => localStorage.setItem(KEY, JSON.stringify(synced.get())));
 
@@ -64,6 +64,7 @@ synced.subscribe(() => localStorage.setItem(KEY, JSON.stringify(synced.get())));
 // another account signed in here later. What the phone shows stays, as on the desktop.
 export function forgetSyncedRecords(): void {
   synced.set({ watchlists: {}, preferences: {}, drawings: {}, seenLook: null });
+  forgetWorkspaces();
 }
 
 // Builds again only when an input changed, so the client sees the same object and skips the copy
@@ -81,6 +82,7 @@ function memo<A extends readonly unknown[], R>(inputs: () => A, build: (args: A)
 const pineSnapshot = memo(() => [community.get().scripts] as const, ([scripts]) => pineRecords(scripts, loadSource));
 
 const sources: Partial<Record<RendererSyncKind, RendererSource>> = {
+  ...Object.fromEntries(viewedKinds.map((kind) => [kind, workspaceSource(kind)])),
   pineScript: {
     snapshot: async () => {
       await communityReady;
@@ -106,11 +108,12 @@ const sources: Partial<Record<RendererSyncKind, RendererSource>> = {
   },
   // A market's lists are never removed as a whole, as on the desktop.
   watchlists: {
-    snapshot: memo(() => [synced.get().watchlists, prefs.get().watchlist, synced.get().listId] as const, ([base, names, listId]) => ({ ...base, [FOREX]: watchlistRecord(base[FOREX], names, listId) })),
+    snapshot: memo(() => [synced.get().watchlists, savedWatchlists()] as const, ([others, own]) => ({ ...others, ...(own ? { [FOREX]: watchlistsRecord(own) } : {}) })),
     validate: (value, id) => void watchlistsFromMap(id, value, ''),
     apply: (change) => {
-      synced.set((state) => ({ watchlists: { ...state.watchlists, ...change.upserts } }));
-      if (FOREX in change.upserts) prefs.set({ watchlist: phoneWatchlist(change.upserts[FOREX]) });
+      const { [FOREX]: forex, ...others } = change.upserts;
+      synced.set((state) => ({ watchlists: { ...state.watchlists, ...others } }));
+      if (forex !== undefined) watchlists.set(watchlistsFromMap(FOREX, forex, watchlists.get().activeId));
     },
   },
   indicatorFavorites: setSource(() => indicatorFavorites.get().types, (types) => indicatorFavorites.set({ types }), (type) => type.length > 0),
@@ -156,9 +159,10 @@ const api = new WebSync({
   ...(isNativeApp ? { deviceName: `OpenTerm Charts on ${platformNames[Capacitor.getPlatform()] ?? 'a phone'}`, fetch: nativeFetch } : { space: 'phone' }),
   google: isNativeApp ? appGoogleRoute : pageGoogleRoute(),
   kinds,
+  viewedKinds,
 });
 
-const client = createSyncClient(api, sources, [prefs, drawings, indicatorFavorites, community]);
+const client = createSyncClient(api, sources, [prefs, drawings, watchlists, indicatorFavorites, community]);
 
 export const syncState = client.store;
 

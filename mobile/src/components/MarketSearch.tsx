@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { feed } from '../feed';
 import { marketGroups, type Market, type MarketGroup } from '../markets';
-import { prefs } from '../prefs';
+import { toggleWatched, useWatchlist } from '../watchlists';
 import { Icon } from './Icon';
 
 interface MarketSearchProps {
@@ -12,11 +12,6 @@ interface MarketSearchProps {
 
 const MAX_RESULTS = 80;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
-const selectWatchlist = (state: { watchlist: readonly string[] }) => state.watchlist;
-
-function toggleWatched(name: string): void {
-  prefs.set((state) => ({ watchlist: state.watchlist.includes(name) ? state.watchlist.filter((item) => item !== name) : [...state.watchlist, name] }));
-}
 
 // Names that start with the query come first, then names and descriptions that contain it.
 function rank(market: Market, query: string): number {
@@ -27,11 +22,11 @@ function rank(market: Market, query: string): number {
 }
 
 // Every market the feed has, filtered by the search field and a section; the star adds a market
-// to the watchlist or takes it off.
+// to the open watchlist or takes it off.
 export function MarketSearch({ query, onOpen }: MarketSearchProps) {
   const [group, setGroup] = useState<MarketGroup | 'all'>('all');
   const markets = useStore(feed.state, selectMarkets);
-  const watchlist = useStore(prefs, selectWatchlist);
+  const { list, names } = useWatchlist();
   const needle = query.trim().toLowerCase();
   const results = markets
     .filter((market) => group === 'all' || market.group === group)
@@ -50,14 +45,14 @@ export function MarketSearch({ query, onOpen }: MarketSearchProps) {
       </nav>
       <ul className="search-results">
         {results.map(({ market }) => {
-          const isWatched = watchlist.includes(market.name);
+          const isWatched = names.includes(market.name);
           return (
             <li key={market.name} className="search-row">
               <button className="search-open tap" onClick={() => onOpen(market.name)}>
                 <b>{market.name}</b>
                 <small>{market.description}</small>
               </button>
-              <button className={isWatched ? 'icon-button tap is-on' : 'icon-button tap'} aria-pressed={isWatched} aria-label={isWatched ? `Remove ${market.name} from the watchlist` : `Add ${market.name} to the watchlist`} onClick={() => toggleWatched(market.name)}>
+              <button className={isWatched ? 'icon-button tap is-on' : 'icon-button tap'} aria-pressed={isWatched} aria-label={isWatched ? `Remove ${market.name} from ${list.name}` : `Add ${market.name} to ${list.name}`} onClick={() => toggleWatched(market.name)}>
                 <Icon name="star" isFilled={isWatched} />
               </button>
             </li>

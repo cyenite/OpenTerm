@@ -4,7 +4,7 @@ import { newsImpacts, type NewsEvent, type NewsImpact } from '../../../shared/ne
 import { alertsState, setCalendarRule } from '../alerts';
 import { calendar, calendarCurrencies, calendarFilter, calendarRanges, currenciesOf, eventsInRange, impactLabel, refreshCalendar, type CalendarFilter } from '../calendar';
 import { feedUrl } from '../config';
-import { prefs } from '../prefs';
+import { useWatchlist } from '../watchlists';
 import { useNow } from '../use-now';
 import { Segmented, SwitchRow } from './Controls';
 import { Sheet } from './Sheet';
@@ -18,7 +18,6 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 const leadTimes = [5, 15, 30, 60] as const;
 
 const dayKey = (time: number) => new Date(time).toDateString();
-const selectWatchlist = (state: { watchlist: readonly string[] }) => state.watchlist;
 
 function clock(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -33,8 +32,8 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
   const filter = useStore(calendarFilter, (state) => state);
   const { events, error, isLoading } = useStore(calendar, (state) => state);
   const { alerts, hasPush } = useStore(alertsState, (state) => state);
-  const watchlist = useStore(prefs, selectWatchlist);
-  const myCurrencies = useMemo(() => [...new Set(watchlist.flatMap(currenciesOf))], [watchlist]);
+  const { names } = useWatchlist();
+  const myCurrencies = useMemo(() => [...new Set(names.flatMap(currenciesOf))], [names]);
   const shown = eventsInRange(events, filter, now);
   const next = shown.find((event) => event.time > now) ?? null;
   const rule = alerts.calendar;

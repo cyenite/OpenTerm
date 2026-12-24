@@ -226,7 +226,7 @@ function SyncedCard({ view }: SyncedCardProps) {
         </div>
       ) : view.attention && <AttentionChoices attention={view.attention} />}
       {isQuiet && view.error && <p className="notice is-quiet" role="note">{view.error} Your edits are kept and sent when it can.</p>}
-      <p className="account-lead">Watchlists, drawings, favourite indicators and their community scripts, the theme and the candle colours stay the same here, on the web and in OpenTerm on your computers.</p>
+      <p className="account-lead">Watchlists, drawings, favourite indicators and their community scripts, the theme and the candle colours stay the same here, on the web and in OpenTerm on your computers. Workspaces from your computers open here from the markets sheet.</p>
       {isLeaving ? (
         <ConfirmRow question="Sign out on this phone? Sync stops here. Your charts on this phone and the data in your account stay." goLabel="Sign out" isBusy={isBusy} onGo={() => void signOut()} onKeep={() => setIsLeaving(false)} />
       ) : (

@@ -417,7 +417,7 @@ and not in the stores yet. All of them are analysis only: nothing in them places
 | Bar replay | Yes | Yes | Yes |
 | Price alerts | In the app | In the open tab, while it stays open | Kept on the server and sent as a push notification by the Android app; in a browser, while the page is open |
 | Economic calendar | This week's releases by impact and currency, also marked on the chart by the AI agent | The same calendar | Yes, with an optional reminder before events |
-| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | OpenTerm account: watchlists, drawings, favourite indicators and look |
+| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | OpenTerm account: watchlists, drawings, favourite indicators and look, and the desktop's workspaces to view |
 | TradingView drawing sync | Yes | No | No |
 | Trading, risk-sized orders and Backtest mode | Yes | No | No |
 | Trade Copier, Signal API, prop firm guards, automation and journaling | Yes | No | No |

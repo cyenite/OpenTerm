@@ -283,6 +283,47 @@ test('kinds a computer does not sync are carried along untouched', async () => {
   assert.deepEqual(a.source('layout').data, { L1: { name: 'renamed' } });
 });
 
+test('a kind a device only shows is filled in again when its copy is lost or changed, and never pushed', async () => {
+  const { a, b, tick } = setup();
+  b.source('layout').isReadOnly = true;
+  b.source('chartDrawings').isReadOnly = true;
+  a.source('layout').data = { L1: { name: 'one' }, L2: { name: 'two' } };
+  a.source('chartDrawings').data = { c1: { d1: 'line', d2: 'box' } };
+  await a.engine.sync();
+  await b.engine.sync();
+  assert.deepEqual(b.source('layout').data, a.source('layout').data);
+
+  b.source('layout').data = {};
+  b.source('chartDrawings').data = { c1: { d1: 'moved' }, c9: { d9: 'stray' } };
+  tick();
+  assert.equal(await b.engine.recordLocalChanges(), 0);
+  const outcome = await b.engine.sync();
+  assert.equal(outcome.status === 'synced' && outcome.pushed, 0);
+  assert.deepEqual(b.source('layout').data, { L1: { name: 'one' }, L2: { name: 'two' } });
+  assert.deepEqual(b.source('chartDrawings').data, { c1: { d1: 'line', d2: 'box' } });
+
+  a.source('layout').data = { L2: { name: 'renamed' } };
+  tick();
+  await a.engine.sync();
+  await b.engine.sync();
+  assert.deepEqual(b.source('layout').data, { L2: { name: 'renamed' } });
+});
+
+test('a build that starts showing a kind gets its records at once, though nothing changed since its last sync', async () => {
+  const { a, b, remote, rootKey, clock } = setup();
+  a.source('layout').data = { L1: { name: 'one' } };
+  await a.engine.sync();
+  const { layout, ...older } = b.sources;
+  await device('b', remote, rootKey, [], clock, b.store, older).engine.sync();
+  assert.deepEqual(layout.data, {});
+  const head = remote.current;
+
+  layout.isReadOnly = true;
+  await device('b', remote, rootKey, [], clock, b.store, { ...older, layout }).engine.sync();
+  assert.equal(remote.current, head);
+  assert.deepEqual(layout.data, { L1: { name: 'one' } });
+});
+
 test('an authentic but invalid record is skipped without blocking the rest', async () => {
   const { a, b } = setup();
   a.source('layout').data = { L1: { name: 'fine' }, L2: { name: 42 } };

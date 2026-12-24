@@ -60,6 +60,7 @@ export class MemoryStore implements SyncStateStore {
 
 export class MemorySource implements SyncSource {
   data: Record<string, Json> = {};
+  isReadOnly = false;
   onApply?: (change: SourceChange) => void;
   isValid: (value: Json) => boolean = () => true;
   readonly applied: SourceChange[] = [];
