@@ -26,6 +26,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   broker's symbol names included, and your forex workspaces with their drawings. Tap the symbol to
   find both. Workspace drawings are view only on the phone, and symbols the OpenTerm Feed does not
   have, such as DXY, are named under the list instead of shown.
+- **Each workspace keeps its own watchlist.** The list you pick in a workspace comes back whenever you
+  return to it, also after a restart. A workspace that has no list yet opens the one with the same
+  name, or keeps the list on screen. The choice stays on each computer.
 
 ### Fixed
 

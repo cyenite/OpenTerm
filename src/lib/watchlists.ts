@@ -34,6 +34,8 @@ let market: Market = 'fx';
 
 export const watchlists = new Store<WatchlistsState>(load(market));
 
+export const watchlistMarket = (): Market => market;
+
 // A market's lists as saved, for sync: the market in use from the store, another from storage, and
 // null for a market whose lists were never saved here (its default list has a new id each load).
 export function savedWatchlists(of: Market): WatchlistsState | null {

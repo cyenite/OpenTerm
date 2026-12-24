@@ -203,6 +203,13 @@ Chart Settings, so the theme shows in full.
   another symbol.
 - **Charts → Save Chart Image…** (or the camera on the chart bar) exports a PNG of the chart.
 
+### Watchlists and workspaces
+
+Each workspace remembers its watchlist. Pick a list from the menu at the top of the watchlist panel and
+it comes back whenever you return to that workspace. A workspace that has no list yet opens the one
+with the same name, such as an **Indices** list for an **Indices** workspace, or keeps the list on
+screen. The choice is saved on this computer and does not sync.
+
 ### Analysis mode
 
 **View → Analysis Mode** (Ctrl+Shift+A), or the analysis button on the toolbar, turns the window into

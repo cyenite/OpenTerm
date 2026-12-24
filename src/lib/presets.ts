@@ -92,7 +92,8 @@ function restoreTab(value: unknown, claimed: Set<string>, charts: readonly Chart
   const market = markets.find((candidate) => candidate.key === value.market)?.key ?? marketOfCharts(charts.filter((chart) => chartIds.includes(chart.id)));
   const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim().slice(0, 64) : undefined;
   const color = workspaceColors.find((candidate) => candidate.key === value.color)?.key;
-  const tab = { ...makeTab(value.id, chartIds, layout, syncs, market), sizes, drawings, activeChartId: typeof value.activeChartId === 'string' ? value.activeChartId : '', ...(name ? { name } : {}), ...(color ? { color } : {}) };
+  const watchlistId = typeof value.watchlistId === 'string' && value.watchlistId ? value.watchlistId : undefined;
+  const tab = { ...makeTab(value.id, chartIds, layout, syncs, market), sizes, drawings, activeChartId: typeof value.activeChartId === 'string' ? value.activeChartId : '', ...(name ? { name } : {}), ...(color ? { color } : {}), ...(watchlistId ? { watchlistId } : {}) };
   return { ...tab, activeChartId: tabActiveChartId(tab) };
 }
 
