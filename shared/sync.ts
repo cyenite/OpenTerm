@@ -23,6 +23,7 @@ export const syncKinds = [
   { key: 'webhookSecrets', label: 'Webhook settings', shape: 'fields', schema: 1, isSecret: true, side: 'main' },
   { key: 'theme', label: 'Themes', shape: 'value', schema: 1, isSecret: false, side: 'renderer' },
   { key: 'pineScript', label: 'Pine scripts', shape: 'text', schema: 1, isSecret: false, side: 'renderer' },
+  { key: 'synthetic', label: 'Synthetic symbols', shape: 'value', schema: 1, isSecret: false, side: 'renderer' },
   { key: 'chart', label: 'Charts', shape: 'fields', schema: 1, isSecret: false, side: 'renderer' },
   { key: 'chartDrawings', label: 'Chart drawings', shape: 'map', schema: 1, isSecret: false, side: 'renderer' },
   { key: 'layout', label: 'Layouts', shape: 'fields', schema: 1, isSecret: false, side: 'renderer' },

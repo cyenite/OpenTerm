@@ -31,7 +31,8 @@ test('quotes outside the bar in progress wait for the source', () => {
   const current = bar(open, 1.101);
   assert.equal(foldPrice(current, { time: open + MINUTE, price: 1.2 }, MINUTE), null, 'the next bar opens from the source');
   assert.equal(foldPrice(current, { time: open - 1, price: 1.2 }, MINUTE), null, 'a stale snapshot quote is ignored');
-  assert.equal(foldPrice(current, { time: open + 5, price: 0 }, MINUTE), null);
+  assert.equal(foldPrice(current, { time: open + 5, price: NaN }, MINUTE), null);
+  assert.equal(foldPrice(current, { time: open + 5, price: -0.4 }, MINUTE)?.close, -0.4, 'a spread can be below zero');
   assert.equal(foldPrice(current, null, MINUTE), null);
   assert.equal(foldPrice(current, { time: open + 5, price: 1.101 }, MINUTE), null, 'an unchanged price is not a change');
 });

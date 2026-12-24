@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { canTradeSymbol, dataOnlyHint, feedSymbol, isBrokerSymbol, type FeedSymbol } from '../../shared/feeds';
+import { canTradeSymbol, dataOnlyHint, feedSymbol, isBrokerSymbol, isSyntheticSymbol, type FeedSymbol } from '../../shared/feeds';
 import type { AccountSignIn, SymbolSpec } from '../../shared/protocol';
 import { newOrder, showSymbol, toggleDepth } from '../lib/commands';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../lib/feed-symbols';
@@ -25,6 +25,9 @@ import { listChoices } from '../lib/list-options';
 import { watchStats } from '../lib/watch-stats';
 import { Glyph } from './ui/Glyph';
 import { SymbolName } from './SymbolName';
+import { isBuiltInSynthetic } from '../../shared/synthetics';
+import { definitionOf } from '../lib/synthetics/definitions';
+import { planOf, syntheticSources } from '../lib/synthetics/plans';
 
 const tabs = ['Symbols', 'Details'] as const;
 const entryType = 'text/x-openterm-watch-entry';
@@ -75,14 +78,16 @@ interface QuoteRowProps extends RowProps {
   direction: Direction;
   description: string;
   restingSpread: number | null;
+  // One value rather than a bid and an ask, so there is no spread to show.
+  isOnePrice?: boolean;
   onOpen: () => void;
 }
 
-function QuoteRow({ quote: tick, point, title, digits, symbol, direction, description, restingSpread, isSelected, dropSide, onOpen, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: QuoteRowProps) {
+function QuoteRow({ quote: tick, point, title, digits, symbol, direction, description, restingSpread, isOnePrice, isSelected, dropSide, onOpen, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: QuoteRowProps) {
   const stat = useStore(watchStats, (state) => state.bySymbol[symbol]);
   const shown = useStore(listChoices, (state) => state.watch);
-  const spread = tick ? Math.round((tick.ask - tick.bid) / point) : restingSpread;
-  const change = tick && stat?.open ? (tick.bid - stat.open) / stat.open * 100 : null;
+  const spread = isOnePrice ? null : tick ? Math.round((tick.ask - tick.bid) / point) : restingSpread;
+  const change = tick && stat?.open ? (tick.bid - stat.open) / Math.abs(stat.open) * 100 : null;
   const isUp = (change ?? 0) >= 0;
   const high = stat && tick ? Math.max(stat.high, tick.bid) : 0;
   const low = stat && tick ? Math.min(stat.low, tick.bid) : 0;
@@ -120,7 +125,7 @@ function QuoteRow({ quote: tick, point, title, digits, symbol, direction, descri
         {hasSub && (
           <span className="quote-sub">
             {shown.change && <span className={change === null ? '' : isUp ? 'is-profit' : 'is-loss'}>{change === null ? '-' : `${isUp ? '+' : ''}${change.toFixed(2)}%`}</span>}
-            {shown.ask && <span>{tick ? formatPrice(tick.ask, digits) : '-'}</span>}
+            {shown.ask && <span>{tick && !isOnePrice ? formatPrice(tick.ask, digits) : '-'}</span>}
             {shown.spread && <span>{spread ?? '-'}</span>}
             {shown.time && <span>{tick ? formatClock(tick.time) : '-'}</span>}
           </span>
@@ -162,18 +167,21 @@ function FeedQuoteRow({ symbol, ...row }: FeedRowProps) {
   const quote = useStore(feedSymbols, (state) => state.quotes[symbol]);
   const market = useStore(feedSymbols, (state) => state.symbols[symbol]);
   const direction = useStore(feedSymbols, (state) => state.directions[symbol] ?? 'flat');
-  const isListLoaded = useStore(feedSymbols, (state) => Object.keys(state.symbols).length > 0);
+  const isListLoaded = useStore(feedSymbols, (state) => state.isLoaded);
+  const plan = useStore(syntheticSources, (state) => planOf(symbol, state.sources));
+  const problem = plan?.state === 'failed' ? plan.message : null;
   const digits = market?.digits ?? 5;
   return (
     <QuoteRow
       {...row}
       quote={quote}
       point={10 ** -digits}
-      title={`${dataOnlyHint(symbol)}. Double-click to show it in the active chart.`}
+      isOnePrice={plan !== null}
+      title={problem ?? `${dataOnlyHint(symbol)}. Double-click to show it in the active chart.`}
       digits={digits}
       symbol={symbol}
       direction={direction}
-      description={market?.description ?? (isListLoaded ? 'No longer listed' : '')}
+      description={problem ?? market?.description ?? (isListLoaded ? 'No longer listed' : '')}
       restingSpread={null}
       onOpen={() => showSymbol(symbol)}
     />
@@ -309,11 +317,15 @@ function SymbolDetails({ spec, market }: DetailsProps) {
   if (!spec && !market) {
     return <p className="empty">Select a symbol</p>;
   }
+  const definition = market ? definitionOf(market.name) : null;
+  const plan = market ? planOf(market.name) : null;
   const rows: [string, string | number][] = !spec ? [
     ['Description', market!.description],
     ['Path', market!.path],
     ['Digits', market!.digits],
     ['Trade', 'Data only'],
+    ...(definition ? [['Formula', definition.formula]] as [string, string][] : []),
+    ...(plan ? [['Prices from', plan.state === 'ready' ? plan.symbols.join(', ') : plan.state === 'failed' ? plan.message : 'Waiting for symbols']] as [string, string][] : []),
   ] : [
     ['Description', spec.description],
     ['Path', spec.path],
@@ -428,7 +440,7 @@ export function MarketWatch() {
   const symbolCount = useMemo(() => Object.keys(all).length, [all]);
   const rows = rowsOf(list, all);
   const specs = watchedSpecs(list, all);
-  const feedNames = watchedFeedSymbols(list);
+  const feedNames = watchedFeedSymbols(list, all);
   const searchable = chartSymbols(all, markets);
   const watched = useMemo(() => new Set([...specs.map((spec) => spec.name), ...feedNames]), [specs, feedNames]);
   const isOffline = symbolCount === 0;
@@ -469,12 +481,14 @@ export function MarketWatch() {
       { label: 'Chart in New Layout', isDisabled: !isListed, action: () => openChart(name) },
       { label: 'Show in Active Chart', isDisabled: !isListed || !hasCharts, action: () => showSymbol(name) },
       ...(isAnalysis ? [] : [{ label: 'Depth of Market', shortcut: 'Alt+B', isDisabled: !canTrade, action: () => toggleDepth(name) }]),
+      ...(isSyntheticSymbol(name) ? [{ label: isBuiltInSynthetic(feedSymbol(name)) ? 'Show Formula...' : 'Edit Formula...', action: () => openDialog({ kind: 'synthetics', name: feedSymbol(name) }) }] : []),
       { label: 'Specification...', isDisabled: !canTrade, action: () => openDialog({ kind: 'specification', symbol: name }) },
       { label: '', isSeparator: true },
       { label: 'Add to Watchlist', isDisabled: !others.length, items: others },
       { label: 'Add Section Above...', action: () => setEditing({ kind: 'section', at: row.index }) },
       { label: 'Remove', shortcut: 'Del', action: () => remove(name) },
       { label: 'Symbols...', shortcut: 'Ctrl+U', action: () => openDialog({ kind: 'symbols' }) },
+      { label: 'Synthetic Symbols...', action: () => openDialog({ kind: 'synthetics' }) },
     ]);
   };
 
@@ -551,6 +565,7 @@ export function MarketWatch() {
             { label: 'Add Section...', action: () => setEditing({ kind: 'section' }) },
             { label: 'Sort by Name', isDisabled: list.entries.length < 2, action: sortActiveWatchlist },
             { label: 'Symbols...', shortcut: 'Ctrl+U', action: () => openDialog({ kind: 'symbols' }) },
+            { label: 'Synthetic Symbols...', action: () => openDialog({ kind: 'synthetics' }) },
             { label: 'Remove All Unused', isDisabled: !specs.length, action: removeUnused },
           ])}
         >

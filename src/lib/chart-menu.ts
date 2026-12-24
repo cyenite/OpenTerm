@@ -23,7 +23,7 @@ import {
   type ChartConfig,
 } from './workspace';
 import { isReplayingChart, replay, replayTradingHint } from './replay-session';
-import { canTradeSymbol, dataOnlyHint } from '../../shared/feeds';
+import { canAlertSymbol, canTradeSymbol, dataOnlyHint } from '../../shared/feeds';
 import { feedSymbols } from './feed-symbols';
 import { activeBacktest, backtest, closeBacktestPositions, isBacktestingChart, reportBacktest } from './backtest/runtime';
 
@@ -90,7 +90,7 @@ export function liteChartMenu(chartId: string): MenuItem[] {
 
 function addAlert(symbol: string, price: number, digits: number): void {
   const profileId = session.get().profileId;
-  const bid = session.get().ticks[symbol]?.bid;
+  const bid = session.get().ticks[symbol]?.bid ?? feedSymbols.get().quotes[symbol]?.bid;
   if (!profileId) return;
   const level = Number(price.toFixed(digits));
   const condition = bid !== undefined && level < bid ? 'bidBelow' : 'bidAbove';
@@ -123,8 +123,8 @@ export function chartMenu(chartId: string, price?: number): MenuItem[] {
     ...(level === undefined ? [] : [{ label: `Copy Price ${level}`, action: () => void navigator.clipboard.writeText(level).catch(() => undefined) }]),
     ...(instance?.canPaste() ? [{ label: 'Paste', shortcut: 'Ctrl+V', action: () => instance.paste() }] : []),
   ];
-  // Alerts are checked against the broker's quotes, which a data feed's market does not have.
-  const alert: MenuItem[] = price !== undefined && session.get().profileId && canTradeSymbol(chart.symbol) ? [{ label: `Add Alert at ${level}`, action: () => addAlert(chart.symbol, price, digits) }] : [];
+  // Alerts are checked against the broker's quotes and the synthetics' values, not a data feed's.
+  const alert: MenuItem[] = price !== undefined && session.get().profileId && canAlertSymbol(chart.symbol) ? [{ label: `Add Alert at ${level}`, action: () => addAlert(chart.symbol, price, digits) }] : [];
   // A replaying chart keeps the submenu's place, disabled, so the reason is where trading was; in a
   // running backtest it trades the backtest instead, in either mode.
   const trading: MenuItem[] = isBacktestingChart(chartId)

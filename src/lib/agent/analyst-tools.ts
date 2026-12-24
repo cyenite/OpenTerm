@@ -1,4 +1,4 @@
-import { isBrokerSymbol } from '../../../shared/feeds';
+import { isOnBrokerClock } from '../synthetics/plans';
 import { isAffected, isNewsImpact, meetsImpact, newsImpacts, symbolCurrencies, type NewsImpact } from '../../../shared/news';
 import { automation } from '../automation';
 import { activeBacktest, backtest } from '../backtest/runtime';
@@ -84,7 +84,7 @@ export async function newsCalendarTool(args: Args, chart: ChartConfig, drawOn: D
   const spec = session.get().symbols[chart.symbol];
   const currencies = given.length ? given : symbolCurrencies(chart.symbol, spec ? { currencyBase: spec.currencyBase, currencyProfit: spec.currencyProfit } : undefined);
   const minimum: NewsImpact = isNewsImpact(args.impact) ? args.impact : 'medium';
-  const clock = isBrokerSymbol(chart.symbol) ? await cachedBrokerClock() : null;
+  const clock = isOnBrokerClock(chart.symbol) ? await cachedBrokerClock() : null;
   const toChart = (utc: number) => (clock ? utcToChart(clock, utc) : utc);
   const events = view.events.filter((event) => meetsImpact(event.impact, minimum) && isAffected(event, currencies));
   if (args.mark === true && events.length) {

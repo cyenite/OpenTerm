@@ -235,6 +235,42 @@ Hyperliquid keeps the latest 5,000 candles of each timeframe, so history ends th
 not offer (such as M2 or H6) are built from smaller candles and reach back less far. Seconds
 timeframes are not available.
 
+### Synthetic symbols
+
+A synthetic symbol is worked out from other symbols' prices. OpenTerm comes with:
+
+- **Currency indexes:** DXY (US dollar, with the ICE weighting), EURX (euro, with the weights of the
+  former ICE index), and GBPX, JPYX, CHFX, CADX, AUDX and NZDX, which weigh the seven other major
+  currencies equally and stood at 100 on 2 January 2025.
+- **Ratios and spreads:** XAUXAG, XAUOIL, BRENTWTI, NQES, SPXXAU, ETHBTC and BTCXAU.
+
+Find them in any symbol search, under **Synthetics**. If your broker lists its own DXY, that one is
+used when you type DXY in a watchlist.
+
+To make your own, choose **Tools → Synthetic Symbols…**, then **New symbol**. Give it a name and a
+formula:
+
+| Formula | What it is |
+| --- | --- |
+| `XAUUSD / EURUSD` | Gold in euros |
+| `UKOIL - USOIL` | A spread |
+| `0.5 * EURUSD + 0.5 * GBPUSD` | A weighted basket |
+
+Formulas take `+ - * / ^`, brackets, and `abs`, `sqrt`, `ln`, `log10`, `exp`, `min` and `max`. Put a
+name with spaces or dashes in quotes. A formula can use other synthetic symbols. The dialog says what
+is wrong with a formula and shows its last hourly close when it works.
+
+Good to know:
+
+- They are for analysis only and cannot be traded. Indicators, drawings and price alerts work.
+- Prices come from your broker if it offers every symbol in the formula, otherwise from the OpenTerm
+  Feed. If neither has them all, the chart and the watchlist name what is missing.
+- Opens and closes are exact. Highs and lows of past bars are close estimates, because the symbols do
+  not reach theirs at the same moment.
+- A symbol with no price for up to an hour is held at its last one. After that its market counts as
+  closed and no bar is drawn.
+- There are no seconds charts, and no weekly or monthly ones when prices come from the OpenTerm Feed.
+
 ## Chart layouts
 
 Each layout in the layout bar below the charts holds 1 to 16 charts, with their drawings, indicators
@@ -436,7 +472,7 @@ price; it never sends an order directly.
 **Tools → Price Alerts…** sets alerts on the bid or ask price, and **Add Alert** in the chart's context
 menu sets one at the price under the pointer. Active alerts show as dashed lines labelled **Alert** on
 the symbol's charts. An alert fires once, in the Journal and as a notice in the window, while OpenTerm
-is running and connected to that account.
+is running and connected to that account. Synthetic symbols can have alerts too, on their one price.
 
 ## History
 

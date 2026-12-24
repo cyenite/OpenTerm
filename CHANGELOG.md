@@ -10,6 +10,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Synthetic symbols.** The app now computes a US Dollar Index (DXY, ICE weighting), a euro index,
+  equal-weight indexes for the other major currencies, and common ratios and spreads such as gold /
+  silver and Brent minus WTI, from the symbols your broker or the OpenTerm Feed offers. Find them in
+  symbol search and use them in charts, watchlists and price alerts. They cannot be traded.
+- **Your own formulas.** Tools > Synthetic Symbols turns a formula over existing symbols, such as
+  `XAUUSD / EURUSD`, into a symbol with history and live prices. Custom symbols sync like watchlists.
 - **Hide buttons on the side panels.** The side panel and the trading panel each have a button that
   hides them, for more room for the charts. Panels and View at the top right brings them back, and
   Ctrl+T still toggles the trading panel. (#126)

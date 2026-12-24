@@ -18,12 +18,12 @@ export interface PhoneLook {
 }
 
 // The phone lists the OpenTerm Feed's markets by their own names, where the desktop adds the feed's
-// prefix. Broker symbols have no market here.
+// prefix. Broker symbols have no market here, and synthetics are not worked out here yet.
 export const desktopSymbol = (name: string) => feedOf(name) === 'broker' ? qualifiedSymbol('openterm', name) : name;
 
 export function phoneSymbol(name: string): string | null {
   const feed = feedOf(name);
-  return feed === 'broker' ? null : feed === 'openterm' ? feedSymbol(name) : name;
+  return feed === 'broker' || feed === 'synthetic' ? null : feed === 'openterm' ? feedSymbol(name) : name;
 }
 
 const phoneSymbolOf = (entry: Json) => isObject(entry) && entry.kind === 'symbol' && typeof entry.name === 'string' ? phoneSymbol(entry.name) : null;

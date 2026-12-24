@@ -1,5 +1,5 @@
 import type { Bar as ChartBar, DataProvider } from '@meridian/charts';
-import type { Bar, Timeframe } from '../../shared/protocol';
+import type { Bar, Tick, Timeframe } from '../../shared/protocol';
 import { fromChartTimeframe, isSecondsTimeframe, timeframeSeconds, type ChartTimeframe } from './mt5-timeframes';
 import { archivedBars } from './archive-history';
 import { log, session, terminal } from './session';
@@ -26,7 +26,7 @@ const isLinked = () => {
 
 // History waits for the trade server instead of failing, so a chart opened before login fills
 // in once the connection is up.
-function whenLinked(): Promise<void> {
+export function whenLinked(): Promise<void> {
   if (isLinked()) return Promise.resolve();
   return new Promise((resolve) => {
     const off = session.subscribe(() => {
@@ -57,6 +57,10 @@ async function brokerBars(symbol: string, timeframe: Timeframe, limit: number, b
   }
   return pages.flat();
 }
+
+// MetaTrader charts follow the bid; exchange klines follow trades, so the last price leads when
+// the link has one.
+export const quotePrice = (tick: Pick<Tick, 'bid' | 'last'>) => tick.last > 0 ? tick.last : tick.bid;
 
 export const mt5Provider: DataProvider = {
   async getBars(ticker, chartTimeframe, range) {
@@ -103,11 +107,11 @@ export const mt5Provider: DataProvider = {
     };
   },
 
-  // MetaTrader charts follow the bid; exchange klines follow trades, so the last price leads when
-  // the link has one.
   subscribeQuotes(ticker, onPrice) {
     return terminal.on('tick', (tick) => {
-      if (tick.symbol === ticker) onPrice(tick.last > 0 ? tick.last : tick.bid, tick.time);
+      if (tick.symbol !== ticker) return;
+      const price = quotePrice(tick);
+      if (price > 0) onPrice(price, tick.time);
     });
   },
 

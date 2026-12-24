@@ -11,7 +11,7 @@ import { cursor } from '../../lib/cursor';
 import { tickBars } from '../../lib/mt5-provider';
 import { chartProvider } from '../../lib/feed-provider';
 import { feedSymbols, loadFeedSymbols, symbolDigits } from '../../lib/feed-symbols';
-import { canTradeSymbol, dataOnlyHint, feedSymbol, isBrokerSymbol } from '../../../shared/feeds';
+import { canTradeSymbol, dataOnlyHint, feedOf, feeds, feedSymbol, isBrokerSymbol, isSyntheticSymbol } from '../../../shared/feeds';
 import { isSecondsTimeframe, timeframeSeconds, toChartTimeframe } from '../../lib/mt5-timeframes';
 import { log, requireSymbols, session, signingIn } from '../../lib/session';
 import { useStore } from '../../lib/store';
@@ -31,7 +31,9 @@ import { TradeOverlay } from './TradeOverlay';
 import { SigningIn } from '../ui/SigningIn';
 import { pineScriptsReady } from '../../lib/pine/pine-scripts';
 import { activeBacktest, backtest, useIsBacktestingChart } from '../../lib/backtest/runtime';
+import { isOnBrokerClock, planOf, syntheticSources } from '../../lib/synthetics/plans';
 import { ChartStatus } from './ChartStatus';
+import { SyntheticStatus } from './SyntheticStatus';
 import { netOf } from '../../lib/backtest/stats';
 
 interface ChartWindowProps {
@@ -94,14 +96,19 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   const signIn = useStore(session, signingIn);
   const profileId = useStore(session, (state) => state.profileId);
   const isBroker = isBrokerSymbol(chart.symbol);
+  const isSynthetic = isSyntheticSymbol(chart.symbol);
+  const planState = useStore(syntheticSources, (state) => planOf(chart.symbol, state.sources));
+  const planKey = planState?.state === 'ready' ? planState.key : planState?.state === 'failed' ? '' : null;
+  const hasBrokerClock = useStore(syntheticSources, () => isOnBrokerClock(chart.symbol));
   const spec = useStore(session, (state) => state.symbols[chart.symbol]);
   const listing = useStore(feedSymbols, (state) => state.symbols[chart.symbol]);
   const brokerAsk = useStore(session, (state) => state.ticks[chart.symbol]?.ask ?? 0);
   const feedAsk = useStore(feedSymbols, (state) => state.quotes[chart.symbol]?.ask ?? 0);
-  const ask = isBroker ? brokerAsk : feedAsk;
+  // A synthetic has one value, not a bid and an ask.
+  const ask = isBroker ? brokerAsk : isSynthetic ? 0 : feedAsk;
   const digits = spec?.digits ?? listing?.digits ?? 5;
   const description = spec?.description ?? listing?.description;
-  const clockOffsetMs = useStore(session, (state) => (isBroker ? (state.account?.utcOffsetSeconds ?? 0) * 1000 : 0));
+  const clockOffsetMs = useStore(session, (state) => (hasBrokerClock ? (state.account?.utcOffsetSeconds ?? 0) * 1000 : 0));
   const activeRef = useRef(isActive);
   activeRef.current = isActive;
   const liteRef = useRef(isLite);
@@ -307,6 +314,18 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     loadedFor.current = account;
   }, [instance, isLinked, profileId]);
 
+  // A synthetic is worked out again when its formula changes or its prices come from another source.
+  const plannedFor = useRef<{ symbol: string; key: string } | null>(null);
+  useEffect(() => {
+    if (!instance || planKey === null) return;
+    const last = plannedFor.current;
+    plannedFor.current = { symbol: chart.symbol, key: planKey };
+    if (last?.symbol !== chart.symbol || last.key === planKey) return;
+    const id = chartRef.current.id;
+    void instance.setMarket(chart.symbol, toChartTimeframe(chartRef.current.timeframe)).then(() => followReplay(id));
+    followDateRange(id);
+  }, [instance, chart.symbol, planKey]);
+
   useEffect(() => instance?.setTitle(chartTitle(chart, description)), [instance, chart, description]);
   useEffect(() => { if (!isBroker) void loadFeedSymbols(); }, [isBroker]);
   useEffect(() => instance?.setTheme(theme), [instance, theme]);
@@ -393,7 +412,8 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       {isOneClickEnabled && !canTradeSymbol(chart.symbol) && <div className="one-click-off" role="status">{dataOnlyHint(chart.symbol)}</div>}
       {isBroker && signIn && <div className="chart-status"><SigningIn signIn={signIn} /></div>}
       {isBroker && !signIn && !isLinked && <div className="chart-status">Waiting for connection</div>}
-      {!isBroker && isSecondsTimeframe(chart.timeframe) && <div className="chart-status">Hyperliquid charts start at one minute.</div>}
+      {!isBroker && isSecondsTimeframe(chart.timeframe) && <div className="chart-status">{feeds.find((feed) => feed.key === feedOf(chart.symbol))!.label} charts start at one minute.</div>}
+      {isSynthetic && !isSecondsTimeframe(chart.timeframe) && <SyntheticStatus symbol={chart.symbol} timeframe={chart.timeframe} />}
       {isBroker && !signIn && isLinked && isCollectingTicks && <div className="chart-status">Building {chart.timeframe} bars from live quotes. Seconds charts start when OpenTerm receives the symbol's first quotes.</div>}
     </div>
   );

@@ -1,4 +1,4 @@
-import { isBrokerSymbol } from '../../../shared/feeds';
+import { isOnBrokerClock } from '../synthetics/plans';
 import { archiveRows } from '../archive-history';
 import { knownScope, MeasureError, prepare, simulate, type DayWindow, type MeasureRequest } from '../conditions/measure';
 import type { Tape, TradingDay } from '../conditions/model';
@@ -60,7 +60,7 @@ export function tapeOf(symbol: string, timeframe: WatchFrame): Promise<Built> {
     const seconds = watchFrames.find((frame) => frame.key === timeframe)!.seconds;
     const rows = await archiveRows(symbol, seconds);
     if (!rows?.length) throw new MeasureError(`The bar history holds no ${symbol} bars; download them with history first.`);
-    const clock = isBrokerSymbol(symbol) ? await cachedBrokerClock() : null;
+    const clock = isOnBrokerClock(symbol) ? await cachedBrokerClock() : null;
     const tape = buildTape(rows, seconds, (time) => (clock ? chartToUtc(clock, time * 1000) / 1000 : time));
     return { tape, known: knownScope(tape) };
   })();
