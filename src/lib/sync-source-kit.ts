@@ -1,4 +1,5 @@
 import type { Json, SyncSourceChange } from '../../shared/sync';
+import { restoreSynthetic, type SyntheticDefinition } from '../../shared/synthetics';
 import { restorePineScript, type PineScript } from './pine/pine-record';
 import { pineSourceProblem } from './pine/pine-script';
 import { isObject, SINGLETON, toJson, type Records } from './sync-model';
@@ -55,6 +56,12 @@ export function checkPineScript(value: Json, id: string): void {
   const origin = script?.origin;
   const isFetchable = origin?.kind === 'tradingview' && typeof origin.scriptId === 'string' && Number.isInteger(origin.version) && source === undefined;
   if (!script || !(isFetchable || (typeof source === 'string' && !pineSourceProblem(source)))) fail(`Pine script ${id} is not readable.`);
+}
+
+export const syntheticRecords = (definitions: readonly SyntheticDefinition[]): Records => Object.fromEntries(definitions.map(({ name, ...definition }) => [name, toJson(definition)]));
+
+export function syncedSynthetic(name: string, value: Json): SyntheticDefinition {
+  return (isObject(value) ? restoreSynthetic({ ...value, name }) : null) ?? fail(`Synthetic symbol ${name} is not readable.`);
 }
 
 const conflictPattern = /~conflict~[^~]*~(\d+)$/;

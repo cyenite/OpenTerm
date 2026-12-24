@@ -7,7 +7,7 @@ import { checkPreferences, drawingMap, watchlistsFromMap, workspacePreferences, 
 import { workspace as desktop } from '../../src/lib/workspace';
 import { pineRecords, syncedPineScript } from '../../src/lib/sync-source-kit';
 import {
-  applyDrawings, desktopSymbol, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, signedOutWatchlists, starterWatchlists, watchlistsBefore, watchlistsRecord,
+  adoptDrawings, applyDrawings, desktopSymbol, drawingMarket, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, signedOutDrawings, signedOutSymbol, signedOutWatchlists, starterWatchlists, watchlistsBefore, watchlistsRecord,
 } from './sync-records';
 
 const line = (id: string, price: number): Drawing => migrateDrawing({
@@ -37,7 +37,7 @@ test('phone names are the OpenTerm Feed names; other feeds keep their prefix and
   assert.equal(phoneSymbol('OPENTERM:EURUSD'), 'EURUSD');
   assert.equal(phoneSymbol('HYPERLIQUID:BTC'), 'HYPERLIQUID:BTC');
   assert.equal(phoneSymbol('EURUSD.m'), null);
-  assert.equal(phoneSymbol('SYNTHETIC:DXY'), null, 'the phone cannot work out a synthetic yet, so it keeps the row and does not show it');
+  assert.equal(phoneSymbol('SYNTHETIC:DXY'), null, 'a list kept by a build before 2.5.1 had no synthetics, so one missing from it was not removed there');
 });
 
 const available = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'US500', 'USTEC', 'XTIUSD'];
@@ -51,13 +51,20 @@ test('a broker symbol shows as the feed market of its instrument, whatever the b
   assert.equal(marketFor('USOIL', available), 'XTIUSD');
   assert.equal(marketFor('OPENTERM:EURUSD', []), 'EURUSD', 'the feed\'s own names need no list');
   assert.equal(marketFor('EURUSD', []), null);
-  for (const name of ['DXY', 'SYNTHETIC:DXY', 'HYPERLIQUID:BTC', 'BTCUSDT']) assert.equal(marketFor(name, available), null, name);
+  for (const name of ['HYPERLIQUID:BTC', 'BTCUSDT']) assert.equal(marketFor(name, available), null, name);
+});
+
+test('DXY is the computed index under every name for it, unless the feed lists its own', () => {
+  for (const name of ['DXY', 'USDX', 'DXY.c', 'SYNTHETIC:DXY']) assert.equal(marketFor(name, available), 'SYNTHETIC:DXY', name);
+  assert.equal(marketFor('DXY', [...available, 'DXY']), 'DXY');
+  assert.equal(marketFor('SYNTHETIC:MINE', []), 'SYNTHETIC:MINE', 'a synthetic\'s own name needs no list');
+  assert.equal(marketFor('DXY', []), null, 'the feed may still list its own');
 });
 
 test('every list keeps its rows, and says which the feed does not have', () => {
-  const swing = watchlistsOf({ s: { name: 'Swing', entries: ['DXY', 'EURUSD', 'OPENTERM:EURUSD', 'XAUUSD', 'USTEC', 'XTIUSD'].map(symbol) }, '#order': ['s'] }).lists[0];
-  assert.deepEqual(shownWatchlist(swing, available), { names: ['EURUSD', 'XAUUSD', 'USTEC', 'XTIUSD'], missing: ['DXY'] });
-  assert.deepEqual(shownWatchlist(swing, []), { names: ['EURUSD'], missing: [] }, 'nothing is called missing before the markets are known');
+  const swing = watchlistsOf({ s: { name: 'Swing', entries: ['DXY', 'EURUSD', 'OPENTERM:EURUSD', 'XAUUSD', 'USTEC', 'XTIUSD', 'BTCUSDT', 'SYNTHETIC:GONE'].map(symbol) }, '#order': ['s'] }).lists[0];
+  assert.deepEqual(shownWatchlist(swing, [...available, 'SYNTHETIC:DXY']), { names: ['SYNTHETIC:DXY', 'EURUSD', 'XAUUSD', 'USTEC', 'XTIUSD', 'SYNTHETIC:GONE'], missing: ['BTCUSDT', 'GONE'] });
+  assert.deepEqual(shownWatchlist(swing, []), { names: ['EURUSD', 'SYNTHETIC:GONE'], missing: [] }, 'nothing is called missing before the markets are known');
 });
 
 test('the desktop\'s lists come back unchanged, broker rows and sections included', () => {
@@ -65,8 +72,8 @@ test('the desktop\'s lists come back unchanged, broker rows and sections include
 });
 
 test('signing out leaves only the open list\'s markets for the next account', () => {
-  const state = { ...watchlistsOf({ main: { name: 'Mine', entries: [symbol('OPENTERM:GBPUSD')] }, s: { name: 'Swing', entries: [section('x', 'Private'), ...['DXY', 'EURUSD.m', 'NAS100', 'HYPERLIQUID:BTC'].map(symbol)] }, '#order': ['main', 's'] }), activeId: 's' };
-  assert.deepEqual(watchlistsRecord(signedOutWatchlists(state, available)), { s: { name: 'Watchlist', entries: [symbol('OPENTERM:EURUSD'), symbol('OPENTERM:USTEC')] }, '#order': ['s'] });
+  const state = { ...watchlistsOf({ main: { name: 'Mine', entries: [symbol('OPENTERM:GBPUSD')] }, s: { name: 'Swing', entries: [section('x', 'Private'), ...['DXY', 'EURUSD.m', 'NAS100', 'HYPERLIQUID:BTC', 'SYNTHETIC:MINE'].map(symbol)] }, '#order': ['main', 's'] }), activeId: 's' };
+  assert.deepEqual(watchlistsRecord(signedOutWatchlists(state, [...available, 'SYNTHETIC:DXY', 'SYNTHETIC:MINE'])), { s: { name: 'Watchlist', entries: [symbol('SYNTHETIC:DXY'), symbol('OPENTERM:EURUSD'), symbol('OPENTERM:USTEC')] }, '#order': ['s'] });
   assert.deepEqual(signedOutWatchlists(state, []), starterWatchlists('s'), 'before the markets are known');
 });
 
@@ -104,6 +111,32 @@ test('drawings round-trip: the phone keeps broker charts\' drawings aside and se
   assert.deepEqual(applied.bySymbol.EURUSD.map((drawing) => drawing.id), ['d1', 'd2']);
   assert.deepEqual(Object.keys(applied.others), ['EURUSD']);
   assert.deepEqual(drawingRecords(applied), desktopDrawings);
+});
+
+test('drawings on a synthetic go by the desktop\'s key: the instrument for DXY, the name for the user\'s own', () => {
+  for (const [key, market] of [['USDX', 'SYNTHETIC:DXY'], ['XAUXAG', 'SYNTHETIC:XAUXAG'], ['SYNTHETIC:MINE', 'SYNTHETIC:MINE'], ['OPENTERM:EURUSD', 'EURUSD'], ['EURUSD', null], ['XAUUSD', null]] as const) assert.equal(drawingMarket(key), market, key);
+  const records: Records = { USDX: drawingMap([line('d5', 104)]), 'SYNTHETIC:MINE': drawingMap([line('d6', 2)]), EURUSD: drawingMap([line('d4', 1.15)]) };
+  const applied = applyDrawings({ bySymbol: {}, others: {} }, { upserts: records, deletes: [] });
+  assert.deepEqual(Object.keys(applied.bySymbol).sort(), ['SYNTHETIC:DXY', 'SYNTHETIC:MINE']);
+  assert.deepEqual(drawingRecords(applied), records);
+  assert.deepEqual(Object.keys(applyDrawings(applied, { upserts: {}, deletes: ['USDX'] }).bySymbol), ['SYNTHETIC:MINE']);
+});
+
+test('an update takes over a synthetic\'s drawings an older build kept aside, so a new one joins them', () => {
+  const older = { bySymbol: { EURUSD: [line('d1', 1.1)] }, others: { USDX: drawingMap([line('d5', 104)]), EURUSD: drawingMap([line('d4', 1.15)]) } };
+  const adopted = adoptDrawings(older)!;
+  assert.deepEqual(adopted.bySymbol['SYNTHETIC:DXY'].map((drawing) => drawing.id), ['d5']);
+  assert.deepEqual(Object.keys(adopted.others), ['EURUSD']);
+  assert.deepEqual(drawingRecords(adopted), drawingRecords(older));
+  assert.equal(adoptDrawings(adopted), null);
+  const damaged = { USDX: { x: 'unreadable' } as Json, XAUXAG: drawingMap([line('d7', 80)]) };
+  assert.deepEqual(Object.keys(adoptDrawings({ bySymbol: {}, others: damaged })!.others), ['USDX'], 'a record that does not read stops nothing else');
+});
+
+test('signing out forgets the user\'s own synthetics and keeps the built-in ones', () => {
+  const drawings = { EURUSD: [line('d1', 1.1)], 'SYNTHETIC:DXY': [line('d5', 104)], 'SYNTHETIC:MINE': [line('d6', 2)] };
+  assert.deepEqual(Object.keys(signedOutDrawings(drawings)), ['EURUSD', 'SYNTHETIC:DXY']);
+  assert.deepEqual(['SYNTHETIC:MINE', 'SYNTHETIC:DXY', 'EURUSD'].map((name) => signedOutSymbol(name, 'XAUUSD')), ['XAUUSD', 'SYNTHETIC:DXY', 'EURUSD']);
 });
 
 test('a deletion removes the phone\'s drawings or the kept ones by id', () => {

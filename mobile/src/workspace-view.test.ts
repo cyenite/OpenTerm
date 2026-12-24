@@ -41,6 +41,15 @@ test('a market shows the workspace\'s drawings for its instrument, locked', () =
   assert.ok(workspaceDrawings(records, {}, [workspace], 'XAUUSD', available).every((drawing) => drawing.locked));
 });
 
+test('DXY shows the drawings the desktop made on it, whichever name its chart has', () => {
+  const dollar: ChartTab = { ...makeTab('t-dollar', ['c6', 'c7', 'c8'], '3h'), drawings: { USDX: [line('shared')], 'SYNTHETIC:MINE': [line('mine')] } };
+  const on = recordsOf([dollar], [chart('c6', 'SYNTHETIC:DXY', [line('computed')]), chart('c7', 'DXY', [line('broker')]), chart('c8', 'SYNTHETIC:MINE', [line('formula')])]);
+  const idsOn = (market: string) => workspaceDrawings(on, {}, workspacesOf(on), market, available).map((drawing) => drawing.id);
+  assert.deepEqual(idsOn('SYNTHETIC:DXY'), ['computed', 'broker', 'shared']);
+  assert.deepEqual(idsOn('SYNTHETIC:MINE'), ['formula', 'mine']);
+  assert.deepEqual(idsOn('EURUSD'), []);
+});
+
 test('with every workspace shown, a market has the drawings of each, once', () => {
   const second: ChartTab = { ...makeTab('t-two', ['c5']), drawings: { XAUUSD: [line('gold'), line('retest')] } };
   const both = recordsOf([swing, second], [chart('c1', 'XAUUSD', [line('own')]), chart('c5', 'GOLD.r', [line('other')])]);

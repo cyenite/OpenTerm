@@ -3,7 +3,7 @@ import type { Bar } from '../../shared/protocol';
 import { session, terminal } from './session';
 import { Store } from './store';
 import { planOf, syntheticSources } from './synthetics/plans';
-import { syntheticHours } from './synthetics/provider';
+import { syntheticCharts } from './synthetics/provider';
 
 // What a watchlist row shows beyond the live quote, all of it from hourly bars: where today opened,
 // today's range, and the last day of closes for the sparkline. Broker symbols use the broker's bars;
@@ -45,7 +45,7 @@ const planKey = (symbol: string) => {
 };
 
 function hoursOf(symbol: string): Promise<Bar[]> {
-  if (isSyntheticSymbol(symbol)) return syntheticHours(symbol, hours);
+  if (isSyntheticSymbol(symbol)) return syntheticCharts.rowBars(symbol, 'H1', hours);
   return terminal.request(isBrokerSymbol(symbol) ? 'rates.get' : 'feeds.bars', { symbol, timeframe: 'H1', count: hours });
 }
 

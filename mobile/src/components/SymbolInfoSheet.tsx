@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { feedSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import type { NewsEvent } from '../../../shared/news';
 import { calendar, currenciesOf, impactLabel } from '../calendar';
@@ -20,6 +21,7 @@ const EVENTS_SHOWN = 4;
 export function SymbolInfoSheet({ symbol, onClose }: SymbolInfoSheetProps) {
   const now = useNow(60_000);
   const market = feed.market(symbol);
+  const synthetic = market?.synthetic;
   const price = useMarketPrice(symbol);
   const quote = useStore(feed.quotes, useCallback((state: { quotes: Readonly<Record<string, Quote>> }) => state.quotes[symbol], [symbol]));
   const events = useStore(calendar, selectEvents);
@@ -35,12 +37,12 @@ export function SymbolInfoSheet({ symbol, onClose }: SymbolInfoSheetProps) {
   const group = marketGroups.find((entry) => entry.key === market?.group)?.label;
 
   return (
-    <Sheet title={symbol} isTall onClose={onClose}>
+    <Sheet title={feedSymbol(symbol)} isTall onClose={onClose}>
       <p className="info-description">{market?.description ?? ''}{group ? `, ${group.toLowerCase()}` : ''}</p>
       <div className="quote-board">
-        <div><span>Bid</span><b className="num">{quote ? formatPrice(quote.bid, digits) : '-'}</b></div>
-        <div><span>Ask</span><b className="num">{quote ? formatPrice(quote.ask, digits) : '-'}</b></div>
-        <div><span>Spread</span><b className="num">{spread === null ? '-' : `${spread} pts`}</b></div>
+        <div><span>{synthetic ? 'Price' : 'Bid'}</span><b className="num">{quote ? formatPrice(quote.bid, digits) : '-'}</b></div>
+        {!synthetic && <div><span>Ask</span><b className="num">{quote ? formatPrice(quote.ask, digits) : '-'}</b></div>}
+        {!synthetic && <div><span>Spread</span><b className="num">{spread === null ? '-' : `${spread} pts`}</b></div>}
       </div>
       <div className="group-card info-card">
         <InfoRow label="Today" value={`${formatSigned(price.change, digits)}  ${formatPercent(price.percent)}`} tone={price.change >= 0 ? 'up' : 'down'} />
@@ -50,6 +52,13 @@ export function SymbolInfoSheet({ symbol, onClose }: SymbolInfoSheetProps) {
         </div>
         <InfoRow label="Price precision" value={`${digits} decimals, 1 point = ${formatPrice(point, digits)}`} />
       </div>
+      {synthetic && (
+        <section className="sheet-section">
+          <h3>Formula</h3>
+          <p className="info-formula num">{synthetic.formula}</p>
+          <p className="sheet-hint">Worked out from the OpenTerm Feed's prices. Highs and lows of past bars are close estimates.</p>
+        </section>
+      )}
       {currencies.length > 0 && (
         <section className="sheet-section">
           <h3>Coming up for {currencies.join(' and ')}</h3>

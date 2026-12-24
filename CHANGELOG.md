@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Synthetic symbols on the phone.** OpenTerm Charts on a phone now shows DXY, the euro index and the
+  other built-in synthetic symbols with live quotes, candles and the drawings you made on them on the
+  desktop. Find them in the market search. Signed in to your OpenTerm account, your own formula symbols
+  are there too; you write and change their formulas on the desktop. A formula that uses a symbol the
+  OpenTerm Feed does not have says which one. Price alerts on synthetic symbols stay on the desktop.
+
 ## [2.6.0] - 2026-12-24
 
 ### Added

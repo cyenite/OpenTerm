@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../src/lib/store';
 import { feed, type DayHistory } from './feed';
+import { planKeyOf, type Market } from './markets';
 
 export interface MarketPrice {
   readonly price: number;
@@ -36,14 +37,16 @@ export const formatPercent = (value: number) => Number.isFinite(value) ? `${sign
 export function useMarketPrice(name: string): MarketPrice {
   const [history, setHistory] = useState<DayHistory | null>(null);
   const quote = useStore(feed.quotes, useCallback((state: { quotes: Readonly<Record<string, { bid: number; time: number }>> }) => state.quotes[name], [name]));
-  const market = useStore(feed.state, useCallback((state: { markets: readonly { name: string; digits: number }[] }) => state.markets.find((candidate) => candidate.name === name), [name]));
+  const market = useStore(feed.state, useCallback((state: { markets: readonly Market[] }) => state.markets.find((candidate) => candidate.name === name), [name]));
+
+  const planKey = planKeyOf(market);
 
   useEffect(() => {
     let isCurrent = true;
     setHistory(null);
     feed.dayHistory(name).then((loaded) => isCurrent && setHistory(loaded)).catch(() => undefined);
     return () => { isCurrent = false; };
-  }, [name]);
+  }, [name, planKey]);
 
   const previous = history?.previousClose ?? Number.NaN;
   const price = quote?.bid ?? previous;

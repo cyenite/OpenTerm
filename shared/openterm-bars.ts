@@ -3,6 +3,8 @@ import { feedPeriods } from './feed-chunks';
 import { aggregateBars, planKlines, type KlinePlan } from './klines';
 import type { Bar, Timeframe } from './protocol';
 
+export type BarSource = Pick<FeedClient, 'bars' | 'latest'>;
+
 const MAX_SOURCES = 20_000;
 const intervals: Partial<Record<Timeframe, string>> = Object.fromEntries(feedPeriods.map((period) => [period.key, period.key]));
 
@@ -17,7 +19,7 @@ export function openTermPlan(timeframe: Timeframe): KlinePlan {
 // The `count` newest closed bars of a timeframe opening before `to` (epoch seconds), read from
 // the feed and aggregated where it publishes no such period. An aggregated bucket that straddles
 // `to` would be partial, so it is left out.
-export async function feedBars(client: FeedClient, name: string, timeframe: Timeframe, count: number, to?: number): Promise<Bar[]> {
+export async function feedBars(client: BarSource, name: string, timeframe: Timeframe, count: number, to?: number): Promise<Bar[]> {
   const plan = openTermPlan(timeframe);
   const ratio = Math.round(plan.seconds / plan.sourceSeconds);
   const before = to === undefined ? undefined : plan.isAggregated ? Math.floor(to / plan.seconds) * plan.seconds : to;
@@ -51,7 +53,7 @@ export class FormingBar {
   }
 
   // Day bars open at the broker's own hour, which the latest closed bar shows.
-  async seed(client: FeedClient, name: string, now: number): Promise<Bar | undefined> {
+  async seed(client: BarSource, name: string, now: number): Promise<Bar | undefined> {
     const [last] = await feedBars(client, name, this.timeframe, 1);
     if (last) this.offset = last.time % this.seconds;
     for (const minute of await client.bars(name, 'M1', this.bucketOf(now), now)) if (!this.minutes.has(minute.time)) this.minutes.set(minute.time, minute);

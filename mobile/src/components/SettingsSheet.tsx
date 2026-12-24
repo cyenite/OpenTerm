@@ -2,7 +2,7 @@ import { getTheme } from '@meridian/charts';
 import { candlePalettes, skins } from '../../../src/lib/look';
 import { useState } from 'react';
 import { useStore } from '../../../src/lib/store';
-import { feed, type FeedStatus } from '../feed';
+import { feed, type FeedStatus, type MarketState } from '../feed';
 import { prefs, type Prefs } from '../prefs';
 import { isNativeApp } from '../native';
 import { openFullSite } from '../../../src/lib/phone-layout';
@@ -11,7 +11,7 @@ import { DragSheet, type Detent } from './DragSheet';
 import { Icon } from './Icon';
 
 const selectPrefs = (state: Prefs) => state;
-const selectFeed = (state: { status: FeedStatus; markets: readonly unknown[] }) => state;
+const selectFeed = (state: MarketState) => state;
 
 const feedStatusLabels: Record<FeedStatus, string> = {
   unset: 'Not set up in this build',
@@ -80,7 +80,7 @@ export function SettingsSheet({ onClose }: SettingsSheetProps) {
             <div className="list card">
               <div className="list-row">
                 <Icon name="globe" />
-                <span className="grow">OpenTerm Feed<small>{feedStatusLabels[status]}{status === 'ready' ? `, ${markets.length} markets` : ''}</small></span>
+                <span className="grow">OpenTerm Feed<small>{feedStatusLabels[status]}{status === 'ready' ? `, ${markets.filter((market) => !market.synthetic).length} markets` : ''}</small></span>
                 <span className={status === 'ready' ? 'status-dot is-on' : 'status-dot'} />
               </div>
             </div>

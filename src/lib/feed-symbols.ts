@@ -2,7 +2,8 @@ import { isBrokerSymbol, isSyntheticSymbol, type FeedQuote, type FeedSymbol } fr
 import type { SymbolSpec } from '../../shared/protocol';
 import { log, session, terminal, type Direction } from './session';
 import { Store } from './store';
-import { customSynthetics, syntheticMarkets } from './synthetics/definitions';
+import { customSynthetics } from './synthetics/definitions';
+import { syntheticMarkets } from './synthetics/markets';
 import { pricedSymbol } from './web-markets';
 
 // Markets and quotes of the data feeds other than the broker. Kept apart from the session's
