@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Hide buttons on the side panels.** The side panel and the trading panel each have a button that
+  hides them, for more room for the charts. Panels and View at the top right brings them back, and
+  Ctrl+T still toggles the trading panel. (#126)
+
 ### Fixed
 
 - **Lot size on MT5 web accounts.** Symbols outside the default list (such as GOLD, SILVER and
