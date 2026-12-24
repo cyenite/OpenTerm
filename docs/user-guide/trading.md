@@ -9,11 +9,12 @@ Market Watch lists live bid and ask prices, the spread and the time of the last 
 
 - **Add a symbol:** type its name in the **+ click to add** row and press Enter, or open
   **Symbols…** (Ctrl+U) to browse every symbol your broker offers.
-- **Open an order:** double-click a symbol.
+- **Show a symbol on the active chart:** click it.
+- **Open an order:** double-click a symbol in Trade mode.
 - **Hyperliquid markets:** the **+ click to add** row also finds Hyperliquid perpetuals and spot pairs,
   with a **Data only** tag, even while you are logged out. Their rows show live prices, today's change
-  (since midnight UTC) and the sparkline. They never trade: double-clicking one shows it in the active
-  chart, and New Order, Depth of Market and Specification are off in its menu.
+  (since midnight UTC) and the sparkline. They never trade: New Order, Depth of Market and
+  Specification are off in their menu.
 - **Open a chart:** right-click a symbol and choose **Chart in New Layout**, or drag it onto a chart to
   show it there.
 - **Symbol details:** select a symbol and switch to the **Details** tab, or choose
@@ -73,7 +74,8 @@ loads older history. The mouse wheel zooms as TradingView does: a little per not
 bar in place (hold Ctrl to zoom around the pointer), down to two bars across the chart. Drag the price
 axis to rescale it (double-click it to return to automatic scaling), drag the time axis to change the
 bar spacing (left spreads the bars, right squeezes them), and drag the boundary between panes to resize
-them. Type a letter on a chart to search for a symbol to show on it. The last price with the bar countdown, the ask line and each study's
+them. Point at the chart for the zoom and reset buttons at its lower right; reset (Alt+R) returns to the
+latest bars and automatic scaling. Type a letter on a chart to search for a symbol to show on it. The last price with the bar countdown, the ask line and each study's
 latest value sit on the price axis.
 
 Right-click the price axis to choose a regular, percent, indexed (to 100) or logarithmic scale, to
@@ -210,7 +212,7 @@ indicators and alerts, drawing tools on a rail down the left, and the watchlist 
 Analysis mode removes everything that places or changes trades: the order ticket and F9, One-Click
 trading, the risk planner, Depth of Market, the Toolbox and the trading items in chart and Market
 Watch menus. Your account stays connected, and copiers, the Signal API and automation keep running.
-The top bar shows when any of them are active. In this mode, double-clicking a symbol in the watchlist or
+The top bar shows when any of them are active. In this mode, clicking a symbol in the watchlist or
 moving through it with the arrow keys shows that symbol on the active chart.
 
 Open positions and pending orders are hidden by default. Turn on **Show Positions** in the top bar,

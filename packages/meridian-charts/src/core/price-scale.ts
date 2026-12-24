@@ -126,6 +126,10 @@ export class PriceScale {
   }
 }
 
+// The text an axis label is measured by. Many fonts draw a 1 narrower than an 8, so measured as they
+// are, labels would change the axis's width, and the plot's with it, at every step of a drag.
+export const measuredLabel = (label: string): string => label.replace(/\d/g, '0');
+
 // Round steps for axis labels: 1, 2, 2.5 and 5 times a power of ten.
 export function priceTicks(min: number, max: number, height: number, minGap = 32): number[] {
   const span = max - min;

@@ -93,6 +93,18 @@ const stroke = (env: ToolEnv, overrides: ShapeStyle = {}): ShapeStyle => ({ colo
 
 const area = (env: ToolEnv, color = env.style.fillColor ?? env.style.lineColor, opacity = env.style.fillOpacity ?? 0.15): ShapeStyle => ({ width: 0, fill: color, fillOpacity: opacity, isBackground: true });
 
+const MIN_DOT_RADIUS = 2;
+
+// A freehand stroke, or the dot a click without a drag leaves.
+function freehand(g: ShapeList, { points }: ToolEnv, style: ShapeStyle): void {
+  if (points.length > 1) {
+    g.poly(points, false, style);
+    return;
+  }
+  const radius = Math.max(MIN_DOT_RADIUS, (style.width ?? 1) / 2);
+  for (const { x, y } of points) g.ellipse(x, y, radius, radius, { width: 0, fill: style.color, opacity: style.opacity });
+}
+
 // An outline around a background fill: only the outline picks the drawing up.
 const outlined = (env: ToolEnv): ShapeStyle => ({ ...area(env), ...stroke(env) });
 
@@ -1610,8 +1622,8 @@ const definitions: ToolDefinition[] = [
   }),
 
   // Brushes
-  define('brush', 'free', (g, env) => g.poly(env.points, false, stroke(env)), { defaults: { lineWidth: 2 } }),
-  define('highlighter', 'free', (g, env) => g.poly(env.points, false, stroke(env, { opacity: 0.35 })), { defaults: { lineColor: '#ffeb3b', lineWidth: 12 } }),
+  define('brush', 'free', (g, env) => freehand(g, env, stroke(env)), { defaults: { lineWidth: 2 } }),
+  define('highlighter', 'free', (g, env) => freehand(g, env, stroke(env, { opacity: 0.35 })), { defaults: { lineColor: '#ffeb3b', lineWidth: 12 } }),
 
   // Arrows
   two('arrow-marker', (g, env) => {

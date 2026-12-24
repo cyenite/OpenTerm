@@ -1,5 +1,5 @@
 import { formatCountdown, formatCrosshairTime, formatDuration, formatPrice, formatValue, precisionOf } from './core/format';
-import { PriceScale, type ScaleMode } from './core/price-scale';
+import { measuredLabel, PriceScale, type ScaleMode } from './core/price-scale';
 import { TimeScale } from './core/time-scale';
 import { timeTicks } from './core/time-ticks';
 import { barEnd, mergeDetail, nextReplayTime as replayTimeAfter, replayOpening, revealReplay } from './core/replay';
@@ -314,6 +314,7 @@ type ViewMotion = 'glide' | 'zoom' | 'return';
 const viewControls = [
   { key: 'zoom-out', title: 'Zoom out', text: '', path: 'M3 8h10' },
   { key: 'zoom-in', title: 'Zoom in', text: '', path: 'M8 3v10M3 8h10' },
+  { key: 'reset', title: 'Reset chart view (Alt+R)', text: '', path: 'M3 3v3.5h3.5M3.4 6.5a5 5 0 1 1-.3 2.6' },
   { key: 'latest', title: 'Go to the latest bar', text: 'Latest', path: 'M3 4l5 4-5 4M12.5 3.5v9' },
 ] as const;
 type ViewControlKey = (typeof viewControls)[number]['key'];
@@ -2025,7 +2026,7 @@ export class MeridianChart {
     if (drag.kind === 'place') {
       if (drag.hasMoved && this.draft) this.fixDraftAnchor(p);
     } else if (drag.kind === 'freehand' && this.draft) {
-      if (this.draft.anchors.length > 1) this.commit(this.draft.type, this.draft.anchors, true);
+      this.commit(this.draft.type, this.draft.anchors, true);
       this.draft = null;
     } else if (drag.kind === 'move' || drag.kind === 'anchor') {
       // A click without a drag on one of several selected drawings selects just that one.
@@ -2409,6 +2410,7 @@ export class MeridianChart {
   private runViewControl(key: ViewControlKey): void {
     this.requestedView = null;
     if (key === 'latest') this.returnToLatest();
+    else if (key === 'reset') this.resetView();
     else this.easeZoom(key === 'zoom-in' ? ZOOM_BUTTON_NOTCHES : -ZOOM_BUTTON_NOTCHES, this.plotWidth);
     this.invalidate();
   }
@@ -3536,7 +3538,10 @@ export class MeridianChart {
     const { from, to } = this.timeScale.visible();
     const hasBars = this.barList.length > 0;
     if (hasBars) this.fitScales(from, to);
-    const axisWidth = this.measureAxis();
+    // While the chart is dragged the axis only grows: a label gaining and losing a digit under the
+    // pointer would shake the plot.
+    const isScaling = this.drag?.kind === 'price-axis' || this.drag?.kind === 'pan';
+    const axisWidth = Math.max(this.measureAxis(), isScaling ? this.axisWidth : 0);
     if (Math.abs(axisWidth - this.axisWidth) > 1) {
       this.axisWidth = axisWidth;
       this.layout();
@@ -3678,7 +3683,7 @@ export class MeridianChart {
     let widest = 40;
     for (const pane of this.panes) {
       for (const value of [pane.scale.min, pane.scale.max]) {
-        const text = this.axisText(pane, pane.scale.fromScale(value));
+        const text = measuredLabel(this.axisText(pane, pane.scale.fromScale(value)));
         widest = Math.max(widest, ctx.measureText(text).width);
       }
     }

@@ -79,7 +79,9 @@ These work while a chart has the keyboard focus (click it first):
 | Hold Shift while drawing or dragging a point | Keep the line level, upright or at 45 degrees, ignoring the magnet |
 | Hold Shift while dragging a drawing | Move it only sideways or only up and down |
 | Drag inside a drawing's background fill | Move the chart, not the drawing |
-| Double-click a Market Watch symbol | New order for that symbol |
+| Click a Market Watch symbol | Show it on the active chart |
+| Double-click a Market Watch symbol | New order for that symbol, in Trade mode |
+| Click with the brush or highlighter | Leave a dot |
 | Double-click a position or order | Modify it |
 | Double-click the line between charts | Make every chart in the layout the same size |
 | Shift-drag the line between charts | Move the matching lines of the layout together |

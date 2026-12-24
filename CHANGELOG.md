@@ -19,6 +19,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Hide buttons on the side panels.** The side panel and the trading panel each have a button that
   hides them, for more room for the charts. Panels and View at the top right brings them back, and
   Ctrl+T still toggles the trading panel. (#126)
+- **Dots with the brush and highlighter.** A single click leaves a dot. With Stay in Drawing Mode on, you
+  can mark one swing after another. (#132)
+- **A reset button** beside the chart's zoom buttons returns to the latest bars and automatic scaling.
+  (#132)
+
+### Changed
+
+- **One click on a watchlist symbol shows it on the active chart.** It took a double-click before, and
+  only in Analysis mode or for data-only symbols. Double-click still opens an order in Trade mode.
 
 ### Fixed
 
@@ -27,6 +36,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   volume box moved by whole lots, turning 0.10 into 1.10 or going negative. Volumes now follow each
   symbol's own minimum and step, typing a decimal point works, and one-click trading waits until the
   broker has sent the symbol's limits. (#123, #124, #125, #127)
+- **Chart shaking while the price scale is dragged.** The price scale's width followed its digits, so
+  with some fonts the whole chart moved sideways. (#132)
 - **Account menu behind the Pages and account panel.** Menus now open in front of the panel they
   are opened from. (#128)
 
