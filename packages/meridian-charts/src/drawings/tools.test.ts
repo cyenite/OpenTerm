@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Bar, DrawingPoint } from '../types';
 import { drawingToolInfo } from './catalogue';
-import { ShapeList, type Shape } from './shapes';
+import { hitShape, ShapeList, type Shape } from './shapes';
 import { fieldValue, styleFor, toolDefinitions, type Level, type ToolDefinition, type ToolEnv } from './tools';
 
 const T0 = 1_000_000;
@@ -400,4 +400,13 @@ test('a price label on a pale line takes the theme ink instead of white text on 
   assert.deepEqual(priceLabel('#ffeb3b'), { color: '#000', background: '#ffeb3b' });
   assert.equal(priceLabel('#2962ff').color, '#ffffff');
   assert.equal(priceLabel('#f23645').color, '#ffffff');
+});
+
+test('a click with the brush or highlighter leaves a dot that can be picked up again', () => {
+  for (const [type, radius] of [['brush', 2], ['highlighter', 6]] as const) {
+    const [dot, ...others] = build(type, [at(10, 100)]);
+    assert.equal(others.length, 0);
+    assert.ok(dot.kind === 'ellipse' && dot.rx === radius && dot.style.fill, `${type} draws no dot`);
+    assert.ok(hitShape(dot, { x: dot.cx, y: dot.cy }, 0, () => 0));
+  }
 });

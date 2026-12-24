@@ -117,8 +117,8 @@ Open an account on it from the MetaTrader 5 mobile or desktop app.
   one.
 - **Account switcher.** The chip in the top-right corner shows the active account and whether it is a
   demo or real account. Click it to switch accounts.
-- **Market Watch** lists live quotes. Double-click a symbol to open an order, drag it onto the chart
-  area to open a chart, or right-click it for more actions.
+- **Market Watch** lists live quotes. Click a symbol to show it on the active chart,
+  double-click it to open an order, or right-click it for more actions.
 - **Navigator** lists your saved accounts and the indicators. Click an account to log in to it.
   Click an indicator to add it to the active chart.
 - **Toolbox** shows open positions and orders (**Trade**), net exposure, account history and the

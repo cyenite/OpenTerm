@@ -80,7 +80,8 @@ interface QuoteRowProps extends RowProps {
   restingSpread: number | null;
   // One value rather than a bid and an ask, so there is no spread to show.
   isOnePrice?: boolean;
-  onOpen: () => void;
+  // A double-click beyond the first click, which already shows the symbol.
+  onOpen?: () => void;
 }
 
 function QuoteRow({ quote: tick, point, title, digits, symbol, direction, description, restingSpread, isOnePrice, isSelected, dropSide, onOpen, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: QuoteRowProps) {
@@ -104,6 +105,7 @@ function QuoteRow({ quote: tick, point, title, digits, symbol, direction, descri
       aria-pressed={isSelected}
       title={title}
       onMouseDown={onSelect}
+      onClick={() => showSymbol(symbol)}
       onDoubleClick={onOpen}
       onContextMenu={onMenu}
       draggable
@@ -153,7 +155,7 @@ function BrokerQuoteRow({ spec, ...row }: BrokerRowProps) {
       direction={direction}
       description={spec.description}
       restingSpread={spec.spread}
-      onOpen={() => workspace.get().isAnalysisMode ? showSymbol(spec.name) : newOrder(spec.name)}
+      onOpen={() => { if (!workspace.get().isAnalysisMode) newOrder(spec.name); }}
     />
   );
 }
@@ -162,7 +164,7 @@ interface FeedRowProps extends RowProps {
   symbol: string;
 }
 
-// A data feed's market: quoted without an account, and a double-click charts it since it cannot trade.
+// A data feed's market: quoted without an account, and it cannot trade.
 function FeedQuoteRow({ symbol, ...row }: FeedRowProps) {
   const quote = useStore(feedSymbols, (state) => state.quotes[symbol]);
   const market = useStore(feedSymbols, (state) => state.symbols[symbol]);
@@ -177,13 +179,12 @@ function FeedQuoteRow({ symbol, ...row }: FeedRowProps) {
       quote={quote}
       point={10 ** -digits}
       isOnePrice={plan !== null}
-      title={problem ?? `${dataOnlyHint(symbol)}. Double-click to show it in the active chart.`}
+      title={problem ?? `${dataOnlyHint(symbol)}. Click to show it in the active chart.`}
       digits={digits}
       symbol={symbol}
       direction={direction}
       description={problem ?? market?.description ?? (isListLoaded ? 'No longer listed' : '')}
       restingSpread={null}
-      onOpen={() => showSymbol(symbol)}
     />
   );
 }
