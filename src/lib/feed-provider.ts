@@ -1,10 +1,11 @@
 import type { DataProvider } from '@meridian/charts';
-import { feedOf, feedSymbol, feeds, isBrokerSymbol } from '../../shared/feeds';
+import { feedOf, feedSymbol, feeds, isBrokerSymbol, isSyntheticSymbol } from '../../shared/feeds';
 import type { Timeframe } from '../../shared/protocol';
 import { feedSymbols, loadFeedSymbols } from './feed-symbols';
 import { mt5Provider, toChartBar } from './mt5-provider';
 import { fromChartTimeframe, isSecondsTimeframe } from './mt5-timeframes';
 import { log, terminal } from './session';
+import { syntheticProvider } from './synthetics/provider';
 
 const labelOf = (ticker: string) => feeds.find((feed) => feed.key === feedOf(ticker))!.label;
 
@@ -49,7 +50,7 @@ export const dataFeedProvider: DataProvider = {
   },
 };
 
-const providerOf = (ticker: string) => isBrokerSymbol(ticker) ? mt5Provider : dataFeedProvider;
+const providerOf = (ticker: string) => isBrokerSymbol(ticker) ? mt5Provider : isSyntheticSymbol(ticker) ? syntheticProvider : dataFeedProvider;
 
 // Meridian keeps one provider for a chart's life, so the symbol picks the feed: a chart switches
 // between the broker and a data feed like any other symbol change.

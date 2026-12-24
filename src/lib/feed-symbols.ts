@@ -1,17 +1,21 @@
-import { isBrokerSymbol, type FeedQuote, type FeedSymbol } from '../../shared/feeds';
+import { isBrokerSymbol, isSyntheticSymbol, type FeedQuote, type FeedSymbol } from '../../shared/feeds';
 import type { SymbolSpec } from '../../shared/protocol';
 import { log, session, terminal, type Direction } from './session';
 import { Store } from './store';
+import { customSynthetics, syntheticMarkets } from './synthetics/definitions';
 
 // Markets and quotes of the data feeds other than the broker. Kept apart from the session's
 // symbols and ticks, which the trading panels read: a feed's quote must never make one tradable.
 export interface FeedState {
+  // The feeds have answered with their markets; the synthetic symbols are here without them.
+  isLoaded: boolean;
+  loadError: string | null;
   symbols: Readonly<Record<string, FeedSymbol>>;
   quotes: Readonly<Record<string, FeedQuote>>;
   directions: Readonly<Record<string, Direction>>;
 }
 
-export const feedSymbols = new Store<FeedState>({ symbols: {}, quotes: {}, directions: {} });
+export const feedSymbols = new Store<FeedState>({ isLoaded: false, loadError: null, symbols: syntheticMarkets(customSynthetics.get().definitions), quotes: {}, directions: {} });
 
 const QUOTE_BATCH_MS = 16;
 const WATCH_RETRY_MS = 30_000;
@@ -20,10 +24,15 @@ let loading: Promise<void> | null = null;
 
 export function loadFeedSymbols(): Promise<void> {
   loading ??= terminal.request('feeds.symbols', {})
-    .then((symbols) => feedSymbols.set({ symbols: Object.fromEntries(symbols.map((symbol) => [symbol.name, symbol])) }))
+    .then((symbols) => feedSymbols.set({
+      isLoaded: true,
+      loadError: null,
+      symbols: { ...Object.fromEntries(symbols.map((symbol) => [symbol.name, symbol])), ...syntheticMarkets(customSynthetics.get().definitions) },
+    }))
     .catch((error: Error) => {
       // A later chart or search tries again.
       loading = null;
+      feedSymbols.set({ loadError: error.message });
       log(error.message, 'Data feeds');
     });
   return loading;
@@ -46,7 +55,7 @@ export function chartSymbols(broker: Readonly<Record<string, SymbolSpec>>, feeds
 
 // The main process sends a watchlist's quotes in a burst every 250 ms; one store update per burst
 // keeps a long list from copying the quote record once per market.
-function applyQuotes(batch: ReadonlyMap<string, FeedQuote>): void {
+export function applyQuotes(batch: ReadonlyMap<string, FeedQuote>): void {
   feedSymbols.set((state) => {
     const quotes = { ...state.quotes };
     const directions = { ...state.directions };
@@ -59,6 +68,22 @@ function applyQuotes(batch: ReadonlyMap<string, FeedQuote>): void {
   });
 }
 
+// A symbol whose price now comes from somewhere else starts again without the old one.
+export function dropQuote(symbol: string): void {
+  const { quotes, directions } = feedSymbols.get();
+  if (!quotes[symbol]) return;
+  const without = <T>(items: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(items).filter(([name]) => name !== symbol));
+  feedSymbols.set({ quotes: without(quotes), directions: without(directions) });
+}
+
+let componentSymbols: readonly string[] = [];
+
+// The data feed markets that synthetic symbols are worked out from, quoted beside Market Watch's own.
+export function quoteComponents(symbols: readonly string[]): void {
+  componentSymbols = symbols;
+  watchFeedQuotes();
+}
+
 let sentWatch: string | null = null;
 let isWatchFailing = false;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -66,7 +91,7 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 // Market Watch's data feed markets are quoted without a chart. Only a changed set is sent; a
 // failed send (the market list did not load) is tried again later.
 function watchFeedQuotes(): void {
-  const symbols = session.get().watchedSymbols.filter((name) => !isBrokerSymbol(name));
+  const symbols = [...new Set([...session.get().watchedSymbols, ...componentSymbols])].filter((name) => !isBrokerSymbol(name) && !isSyntheticSymbol(name));
   const key = symbols.join('\n');
   if (key === sentWatch) return;
   sentWatch = key;
@@ -94,6 +119,9 @@ export function startFeedQuotes(): void {
     }, QUOTE_BATCH_MS);
   });
   session.subscribe(watchFeedQuotes);
+  customSynthetics.subscribe(() => feedSymbols.set((state) => ({
+    symbols: { ...Object.fromEntries(Object.entries(state.symbols).filter(([name]) => !isSyntheticSymbol(name))), ...syntheticMarkets(customSynthetics.get().definitions) },
+  })));
   watchFeedQuotes();
 }
 

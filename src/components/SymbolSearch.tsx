@@ -2,6 +2,7 @@ import { PureComponent, createRef } from 'react';
 import type { AccountSignIn } from '../../shared/protocol';
 import { searchSymbols, symbolCategories, symbolCategory, type SearchableSymbol } from '../lib/symbol-search';
 import { SymbolName } from './SymbolName';
+import { SyntheticOffer } from './SyntheticOffer';
 import { SigningIn } from './ui/SigningIn';
 
 const RESULT_LIMIT = 60;
@@ -161,6 +162,7 @@ export class SymbolSearch extends PureComponent<SymbolSearchProps, SymbolSearchS
             ) : (
               <p className="symbol-search-empty">{hasSymbols ? `No symbols match "${query.trim()}"${category ? ` in ${category}` : ''}.` : signIn ? <SigningIn signIn={signIn} /> : 'Log in to an account to search its symbols.'}</p>
             )}
+            {!results.length && <SyntheticOffer query={query} onOpen={this.close} />}
             <p className="symbol-search-footer">
               {results.length === RESULT_LIMIT ? `First ${RESULT_LIMIT} matches. Keep typing to narrow. ` : ''}↑ ↓ choose · Enter add · Esc close
             </p>

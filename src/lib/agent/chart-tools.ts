@@ -14,7 +14,8 @@ import { session } from '../session';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../feed-symbols';
 import { searchSymbols } from '../symbol-search';
 import { isReplayingChart, replay } from '../replay-session';
-import { isBrokerSymbol } from '../../../shared/feeds';
+import { isBrokerSymbol, isSyntheticSymbol } from '../../../shared/feeds';
+import { definitionOf } from '../synthetics/definitions';
 import { activeChart, addIndicator, setChartSymbol, setChartTimeframe, tabOfChart, updateChart, workspace, type ChartConfig } from '../workspace';
 import {
   agentDrawing, agentDrawingPrefix, averageTrueRange, barInterval, barRows, barSummary, describeDrawing, formatChartTime, isAgentDrawing, isHexColor, parseChartTime, pointsProblem, snapToBar,
@@ -218,7 +219,7 @@ async function findSymbols(args: Args) {
   if (!Object.keys(session.get().symbols).length && session.get().profileId) fail('The account\'s symbols are still loading (it may be signing in); try again in a few seconds.');
   const found = searchSymbols(symbols, query, { limit: MAX_SYMBOLS_FOUND });
   return {
-    symbols: found.map((spec) => ({ symbol: spec.name, description: spec.description, group: spec.path, source: isBrokerSymbol(spec.name) ? 'broker' : 'data feed' })),
+    symbols: found.map((spec) => ({ symbol: spec.name, description: spec.description, group: spec.path, source: isBrokerSymbol(spec.name) ? 'broker' : isSyntheticSymbol(spec.name) ? 'computed from other symbols' : 'data feed' })),
     ...(found.length ? {} : { note: 'Nothing matches. Search by a common symbol name, such as "NAS100", "US500", "US30", "GER40" or "XAUUSD"; the broker\'s own names for the same market are matched.' }),
   };
 }
@@ -396,7 +397,7 @@ function createAlert(args: Args) {
   const chart = args.symbol === undefined ? chartFor(args) : null;
   const symbol = typeof args.symbol === 'string' ? args.symbol : chart?.symbol ?? fail('symbol is required.');
   const { profileId, status, symbols, ticks } = session.get();
-  if (!isBrokerSymbol(symbol) || !symbols[symbol]) fail(`Alerts watch the broker's own quotes, and ${symbol} is not a symbol of the logged-in account.`);
+  if (!symbols[symbol] && !definitionOf(symbol)) fail(`Alerts watch the broker's own quotes and synthetic symbols, and ${symbol} is neither a symbol of the logged-in account nor a synthetic.`);
   if (!profileId || !status?.isConnected) fail('Alerts need a logged-in trading account; the user is not connected.');
   if (args.direction !== 'above' && args.direction !== 'below') fail('direction must be "above" or "below".');
   const price = typeof args.price === 'number' && Number.isFinite(args.price) && args.price > 0 ? args.price : fail('price must be a positive number.');
@@ -404,7 +405,7 @@ function createAlert(args: Args) {
   const condition = `${side}${args.direction === 'above' ? 'Above' : 'Below'}` as PriceAlert['condition'];
   const alert: PriceAlert = { id: crypto.randomUUID(), profileId, symbol, condition, price, createdAt: Date.now(), triggeredAt: null, isEnabled: true };
   updateAlerts([...priceAlerts.get().alerts, alert]);
-  const quote = ticks[symbol]?.[side];
+  const quote = (ticks[symbol] ?? feedSymbols.get().quotes[symbol])?.[side];
   const isAlreadyThere = typeof quote === 'number' && quote > 0 && (args.direction === 'above' ? quote >= price : quote <= price);
   return {
     alert: { symbol, direction: args.direction, side, price },

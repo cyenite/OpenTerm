@@ -348,3 +348,19 @@ html[data-motion="reduced"] .wrise { animation: none; }
 .wtrade-symbol { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wreview-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wreview-name > .is-up, .wreview-name > .is-down { flex: none; white-space: nowrap; }
+
+/* Synthetic symbols: the names on the left, the one selected on the right. */
+.synthetic-body { display: flex; gap: 16px; min-height: 340px; }
+.synthetic-list { flex: none; width: 168px; max-height: 420px; padding-right: 4px; }
+.synthetic-cap { padding: 10px 8px 4px; }
+.synthetic-name { width: 100%; padding: 5px 8px; text-align: left; }
+.synthetic-form { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.synthetic-form p { margin: 0; }
+.synthetic-form .dialog-actions { margin-top: auto; flex-wrap: wrap; }
+.synthetic-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.synthetic-field > span { font-weight: 500; }
+.synthetic-field textarea { resize: vertical; font-family: var(--font-mono); }
+.synthetic-pair { display: grid; grid-template-columns: 1fr 96px; gap: 12px; }
+.synthetic-formula { padding: 8px 10px; border-radius: var(--radius-key); background: var(--fill); overflow-wrap: anywhere; user-select: text; }
+.synthetic-value { color: var(--label); font-variant-numeric: tabular-nums; }
+.synthetic-offer { color: var(--accent-ink); font-size: 11.5px; }

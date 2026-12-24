@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../../lib/feed-symbols';
 import { SymbolName } from '../SymbolName';
+import { SyntheticOffer } from '../SyntheticOffer';
 import { session, signingIn } from '../../lib/session';
 import { useStore } from '../../lib/store';
 import { closeSymbolPrompt, symbolPrompt, type SymbolPromptState } from '../../lib/symbol-prompt';
@@ -95,6 +96,7 @@ function SymbolPromptBox({ prompt }: SymbolPromptBoxProps) {
       ) : (
         <p className="symbol-search-empty">{!text.trim() ? 'Type a symbol or its description.' : hasSymbols ? `No symbols match "${text.trim()}".` : signIn ? <SigningIn signIn={signIn} /> : 'Log in to an account to search its symbols.'}</p>
       )}
+      {!!text.trim() && !results.length && <SyntheticOffer query={text} onOpen={closeSymbolPrompt} />}
     </div>
   );
 }

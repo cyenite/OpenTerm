@@ -170,6 +170,8 @@ export type Dialog =
   | { kind: 'specification'; symbol: string }
   | { kind: 'objects'; chartId: string }
   | { kind: 'alerts' }
+  // Opens on the named symbol, or on a new one started from the formula.
+  | { kind: 'synthetics'; name?: string; formula?: string }
   | { kind: 'calendar' }
   | { kind: 'profile' }
   | { kind: 'template'; chartId: string }

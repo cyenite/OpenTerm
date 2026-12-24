@@ -4,6 +4,7 @@ export const feeds = [
   { key: 'broker', label: 'Broker', prefix: '' },
   { key: 'hyperliquid', label: 'Hyperliquid', prefix: 'HYPERLIQUID:' },
   { key: 'openterm', label: 'OpenTerm Feed', prefix: 'OPENTERM:' },
+  { key: 'synthetic', label: 'Synthetic', prefix: 'SYNTHETIC:' },
 ] as const;
 
 export type DataFeed = (typeof feeds)[number]['key'];
@@ -31,6 +32,10 @@ export function feedOf(symbol: string): DataFeed {
 
 export const isBrokerSymbol = (symbol: string) => feedOf(symbol) === 'broker';
 
+// Worked out in the window from other symbols' prices. No server knows these names, so they are
+// never sent to one.
+export const isSyntheticSymbol = (symbol: string) => feedOf(symbol) === 'synthetic';
+
 // The feed's own name for the market: BTC for HYPERLIQUID:BTC.
 export const feedSymbol = (symbol: string) => symbol.slice(prefixOf(feedOf(symbol)).length);
 
@@ -39,6 +44,9 @@ export const qualifiedSymbol = (feed: DataFeed, name: string) => `${prefixOf(fee
 // Only the broker trades. A data feed's market may not be listed by the broker, and no feed has an
 // account here to trade it with.
 export const canTradeSymbol = (symbol: string) => isBrokerSymbol(symbol);
+
+// Alerts watch the broker's quotes and the synthetics worked out in the window.
+export const canAlertSymbol = (symbol: string) => isBrokerSymbol(symbol) || isSyntheticSymbol(symbol);
 
 export function dataOnlyHint(symbol: string): string {
   return `${feeds.find((feed) => feed.key === feedOf(symbol))!.label} charts are data only, so trading is off`;

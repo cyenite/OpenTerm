@@ -1,6 +1,9 @@
-import { isBrokerSymbol } from '../../shared/feeds';
+import { isBrokerSymbol, isSyntheticSymbol } from '../../shared/feeds';
+import type { Bar } from '../../shared/protocol';
 import { session, terminal } from './session';
 import { Store } from './store';
+import { planOf, syntheticSources } from './synthetics/plans';
+import { syntheticHours } from './synthetics/provider';
 
 // What a watchlist row shows beyond the live quote, all of it from hourly bars: where today opened,
 // today's range, and the last day of closes for the sparkline. Broker symbols use the broker's bars;
@@ -33,6 +36,19 @@ function statOf(bars: readonly { time: number; open: number; high: number; low: 
   };
 }
 
+// The plan each synthetic's figures were worked out with; another one makes them out of date.
+const planKeys = new Map<string, string>();
+
+const planKey = (symbol: string) => {
+  const plan = planOf(symbol);
+  return plan?.state === 'ready' ? plan.key : null;
+};
+
+function hoursOf(symbol: string): Promise<Bar[]> {
+  if (isSyntheticSymbol(symbol)) return syntheticHours(symbol, hours);
+  return terminal.request(isBrokerSymbol(symbol) ? 'rates.get' : 'feeds.bars', { symbol, timeframe: 'H1', count: hours });
+}
+
 let isRunning = false;
 let isAgainWanted = false;
 
@@ -45,11 +61,12 @@ async function refresh(isOnlyMissing = false): Promise<void> {
   isAgainWanted = false;
   try {
     for (const symbol of state.watchedSymbols) {
-      const isBroker = isBrokerSymbol(symbol);
-      if ((isBroker && !session.get().account) || (isOnlyMissing && watchStats.get().bySymbol[symbol])) continue;
+      const key = isSyntheticSymbol(symbol) ? planKey(symbol) : '';
+      if (key === null || (isBrokerSymbol(symbol) && !session.get().account)) continue;
+      if (isOnlyMissing && watchStats.get().bySymbol[symbol] && (planKeys.get(symbol) ?? '') === key) continue;
       try {
-        const request = { symbol, timeframe: 'H1', count: hours } as const;
-        const stat = statOf(await (isBroker ? terminal.request('rates.get', request) : terminal.request('feeds.bars', request)));
+        const stat = statOf(await hoursOf(symbol));
+        planKeys.set(symbol, key);
         if (stat) watchStats.set((current) => ({ bySymbol: { ...current.bySymbol, [symbol]: stat } }));
       } catch {
         // A symbol the broker has no hourly bars for keeps its row without the extras.
@@ -74,6 +91,7 @@ export function startWatchStats(): void {
     login = state.account?.login;
     void refresh();
   });
+  syntheticSources.subscribe(() => { if (session.get().watchedSymbols.some(isSyntheticSymbol)) void refresh(true); });
   setInterval(() => void refresh(), refreshMs);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   void refresh();

@@ -16,7 +16,7 @@ function periodEnd(time: number, interval: number): number {
 // Moves the bar in progress to a quote inside its period. A quote from a later period is left to
 // the bar source, which knows where the next bar opens (sessions, weekly and monthly alignment).
 export function foldPrice(bar: Bar, quote: LivePrice | null, interval: number): Bar | null {
-  if (!quote || !(quote.price > 0) || quote.time < bar.time || quote.time >= periodEnd(bar.time, interval)) return null;
+  if (!quote || !Number.isFinite(quote.price) || quote.time < bar.time || quote.time >= periodEnd(bar.time, interval)) return null;
   if (bar.close === quote.price && bar.high >= quote.price && bar.low <= quote.price) return null;
   return { ...bar, high: Math.max(bar.high, quote.price), low: Math.min(bar.low, quote.price), close: quote.price };
 }

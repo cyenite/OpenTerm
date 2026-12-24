@@ -1,5 +1,5 @@
 import type { MeridianChart } from '@meridian/charts';
-import { isBrokerSymbol } from '../../../shared/feeds';
+import { isOnBrokerClock } from '../synthetics/plans';
 import { brokerClock } from '../broker-clock';
 import { chartInstance } from '../chart-instances';
 import { chartToUtc } from '../market-sessions';
@@ -77,7 +77,7 @@ export async function cachedBrokerClock(): Promise<ServerClock> {
 
 // Takes and returns chart times (epoch ms).
 export async function chartClock(symbol: string): Promise<(time: number) => number> {
-  if (!isBrokerSymbol(symbol)) return (time) => time;
+  if (!isOnBrokerClock(symbol)) return (time) => time;
   const clock = await cachedBrokerClock();
   return (time) => chartToUtc(clock, time);
 }

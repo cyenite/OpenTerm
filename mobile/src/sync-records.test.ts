@@ -35,6 +35,7 @@ test('phone names are the OpenTerm Feed names; other feeds keep their prefix and
   assert.equal(phoneSymbol('OPENTERM:EURUSD'), 'EURUSD');
   assert.equal(phoneSymbol('HYPERLIQUID:BTC'), 'HYPERLIQUID:BTC');
   assert.equal(phoneSymbol('EURUSD.m'), null);
+  assert.equal(phoneSymbol('SYNTHETIC:DXY'), null, 'the phone cannot work out a synthetic yet, so it keeps the row and does not show it');
 });
 
 test('the phone shows the first forex list and gives a desktop record back unchanged', () => {

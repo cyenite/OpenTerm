@@ -1,4 +1,5 @@
-import { isBrokerSymbol } from './feeds';
+import { feedSymbol, isBrokerSymbol, isSyntheticSymbol, qualifiedSymbol } from './feeds';
+import { builtInSynthetics } from './synthetic-catalogue';
 
 const currencies = new Set([
   'USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'NOK', 'SEK', 'DKK', 'ZAR', 'TRY', 'MXN',
@@ -31,6 +32,8 @@ const aliasGroups = [
 
 const aliases = new Map(aliasGroups.flatMap((group) => group.map((name) => [name, group[0]] as const)));
 
+const builtInNames = new Set(builtInSynthetics.map((item) => item.name));
+
 const isPair = (text: string) => text.length === 6 && currencies.has(text.slice(0, 3)) && currencies.has(text.slice(3));
 
 interface SymbolIndex {
@@ -61,10 +64,20 @@ export function symbolCore(name: string): string {
   return core;
 }
 
-// Like symbolCore, but names of one instrument agree across brokers: GOLD.m and XAUUSD are both XAUUSD.
+// Like symbolCore, but names of one instrument agree across brokers: GOLD.m and XAUUSD are both
+// XAUUSD. A built-in synthetic is the instrument it is named after, so a computed DXY shares its
+// drawings with a broker's; a user's own synthetic is an instrument of its own.
 export function instrumentKey(name: string): string {
-  const core = symbolCore(name);
+  const bare = isSyntheticSymbol(name) ? feedSymbol(name) : name;
+  const core = symbolCore(builtInNames.has(bare) ? bare : name);
   return aliases.get(core) ?? core;
+}
+
+// The built-in synthetic for an instrument no connected source lists under any name.
+export function syntheticFor(name: string): string | null {
+  const key = isBrokerSymbol(name) && instrumentKey(name);
+  const found = builtInSynthetics.find((item) => instrumentKey(item.name) === key);
+  return found ? qualifiedSymbol('synthetic', found.name) : null;
 }
 
 function decoration(name: string, core: string): string {

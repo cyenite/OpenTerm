@@ -194,6 +194,7 @@ export function useMenus(): { label: string; items: MenuItem[] }[] {
         ...(isBacktesting ? [{ label: 'Place Backtest Order', shortcut: 'F9', action: () => newOrder() }] : unlessAnalysis([{ label: 'New Order', shortcut: 'F9', isDisabled: isReplaying || isDataOnly, action: () => newOrder() }])),
         { label: 'Backtest Sessions...', action: () => openDialog({ kind: 'backtests' }) },
         { label: 'Price Alerts...', action: () => openDialog({ kind: 'alerts' }) },
+        { label: 'Synthetic Symbols...', action: () => openDialog({ kind: 'synthetics' }) },
         { label: 'Economic Calendar...', action: () => openDialog({ kind: 'calendar' }) },
         ...unlessAnalysis([{ label: 'One Click Trading', isChecked: state.isOneClickEnabled, action: toggleOneClick }]),
         separator,

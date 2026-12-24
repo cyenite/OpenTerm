@@ -8,6 +8,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Synthetic symbols.** The app now computes a US Dollar Index (DXY, ICE weighting), a euro index,
+  equal-weight indexes for the other major currencies, and common ratios and spreads such as gold /
+  silver and Brent minus WTI, from the symbols your broker or the OpenTerm Feed offers. Find them in
+  symbol search and use them in charts, watchlists and price alerts. They cannot be traded.
+- **Your own formulas.** Tools > Synthetic Symbols turns a formula over existing symbols, such as
+  `XAUUSD / EURUSD`, into a symbol with history and live prices. Custom symbols sync like watchlists.
+
 ## [2.4.0] - 2026-12-17
 
 ### Added

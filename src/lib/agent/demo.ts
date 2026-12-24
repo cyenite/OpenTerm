@@ -1,6 +1,6 @@
 import type { Order, Position, TradeRequest, TradeResult, TradeSnapshot } from '../../../shared/protocol';
 import type { ArchiveTimeframe } from '../../../shared/bar-archive';
-import { isBrokerSymbol } from '../../../shared/feeds';
+import { isOnBrokerClock } from '../synthetics/plans';
 import { resampleRows } from '../archive-history-model';
 import { placeRiskOrder } from '../automation';
 import { formatTime } from '../format';
@@ -138,7 +138,7 @@ async function accountCheck(): Promise<string | null> {
 let clockCache: ((utc: number) => number) | null = null;
 
 async function chartNow(symbol: string): Promise<number> {
-  if (!isBrokerSymbol(symbol)) return Date.now();
+  if (!isOnBrokerClock(symbol)) return Date.now();
   if (!clockCache) {
     const clock = await cachedBrokerClock();
     clockCache = (utc) => utcToChart(clock, utc);

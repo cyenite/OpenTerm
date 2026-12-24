@@ -1,4 +1,4 @@
-import { feedOf, feedSymbol, feeds, isBrokerSymbol } from '../../shared/feeds';
+import { feedOf, feedSymbol, feeds, isBrokerSymbol, isSyntheticSymbol } from '../../shared/feeds';
 
 interface SymbolNameProps {
   symbol: string;
@@ -8,10 +8,11 @@ interface SymbolNameProps {
 export function SymbolName({ symbol }: SymbolNameProps) {
   if (isBrokerSymbol(symbol)) return <b>{symbol}</b>;
   const label = feeds.find((feed) => feed.key === feedOf(symbol))?.label;
+  const isSynthetic = isSyntheticSymbol(symbol);
   return (
     <span className="symbol-name">
       <b>{feedSymbol(symbol)}</b>
-      <span className="symbol-tag" title={`${label} market data. Charts of it do not trade.`}>Data only</span>
+      <span className="symbol-tag" title={isSynthetic ? 'Worked out from other symbols. Charts of it do not trade.' : `${label} market data. Charts of it do not trade.`}>{isSynthetic ? 'Synthetic' : 'Data only'}</span>
     </span>
   );
 }

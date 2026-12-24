@@ -1,5 +1,5 @@
 import { marketOf } from '../../shared/protocol';
-import { matchSymbol } from '../../shared/symbol-match';
+import { matchSymbol, syntheticFor } from '../../shared/symbol-match';
 import type { SessionState } from './session';
 import { session } from './session';
 import { activePlatform, currentWatchedSpecs } from './watchlists';
@@ -11,7 +11,7 @@ let matches = new Map<string, string | null>();
 
 function resolve(name: string, symbols: SessionState['symbols']): string {
   if (symbols[name]) return name;
-  if (!matches.has(name)) matches.set(name, matchSymbol(name, Object.keys(symbols)));
+  if (!matches.has(name)) matches.set(name, matchSymbol(name, Object.keys(symbols)) ?? syntheticFor(name));
   return matches.get(name) ?? name;
 }
 
