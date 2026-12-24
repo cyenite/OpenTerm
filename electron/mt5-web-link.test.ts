@@ -697,6 +697,39 @@ test('a name the broker does not list does not fail the other quote subscription
   assert.ok(!client.subscriptions.at(-1)!.includes('EURUSD.m'));
 });
 
+test('symbol limits reach the app once their details load, not only through symbols.select', async (t) => {
+  const { link, clients } = fixture((client) => {
+    client.marketSymbols = async () => [
+      { id: 17, flags: 0, digits: 5, calcMode: 0, name: 'EURUSD', path: 'Forex\\Majors', basis: '', description: 'Euro vs US Dollar' },
+      { id: 18, flags: 0, digits: 2, calcMode: 0, name: 'US100Cash', path: 'Indices', basis: '', description: 'US 100 Index Cash' },
+    ];
+  });
+  t.after(() => link.disconnect());
+  const published: Array<{ name: string; volumeMin: number; volumeStep: number }> = [];
+  link.on('event', (event: string, data: unknown) => { if (event === 'symbols') published.push(...(data as typeof published)); });
+  await loggedIn(link);
+  // Until its details load, a symbol outside the default Market Watch is listed with limits of 0.
+  const listed = (await link.request('symbols.list', {})).find((symbol) => symbol.name === 'US100Cash');
+  assert.equal(listed?.volumeStep, 0);
+  const client = clients.at(-1)!;
+  client.detailsName = 'US100Cash';
+  const request = client.transport.request;
+  client.transport.request = async (command, payload) => {
+    const response = await request(command, payload);
+    if (command !== 18) return response;
+    const conditions = response.subarray(4 + 1536, 4 + 2164);
+    conditions.writeBigUInt64LE(10000000n, 336);
+    conditions.writeBigUInt64LE(10000000n, 352);
+    return response;
+  };
+  await link.request('ticks.subscribe', { symbols: ['US100Cash'] });
+  const update = published.find((symbol) => symbol.name === 'US100Cash');
+  assert.ok(update, 'the loaded details are published as a symbols event');
+  assert.equal(update.volumeMin, 0.1);
+  assert.equal(update.volumeStep, 0.1);
+  assert.equal((await link.request('symbols.list', {})).find((symbol) => symbol.name === 'US100Cash')?.volumeStep, 0.1);
+});
+
 test('a chart subscription stays until the last chart showing that symbol and timeframe leaves', async (t) => {
   const { link, clients } = fixture((client) => {
     const symbols = client.marketSymbols.bind(client);

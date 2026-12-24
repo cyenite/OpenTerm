@@ -8,6 +8,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lot size on MT5 web accounts.** Symbols outside the default list (such as GOLD, SILVER and
+  US100Cash on XM) kept a volume step of 0, so the one-click + and - buttons did nothing and the
+  volume box moved by whole lots, turning 0.10 into 1.10 or going negative. Volumes now follow each
+  symbol's own minimum and step, typing a decimal point works, and one-click trading waits until the
+  broker has sent the symbol's limits. (#123, #124, #125, #127)
+- **Account menu behind the Pages and account panel.** Menus now open in front of the panel they
+  are opened from. (#128)
+
 ## [2.4.0] - 2026-12-17
 
 ### Added

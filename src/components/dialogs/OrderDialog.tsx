@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { marketOfMode, orderType, type CheckResult, type OrderTypeKey, type TradeRequest, type TradeResult } from '../../../shared/protocol';
-import { formatMoney, formatPrice, formatVolume, roundToStep } from '../../lib/format';
+import { clampVolume, formatMoney, formatPrice, formatVolume, volumeLimits } from '../../lib/format';
 import { isUnknownOutcome, sendOrder, session, terminal } from '../../lib/session';
 import { showToolbox } from '../../lib/commands';
 import { useTradingOff } from '../../lib/trading-off';
@@ -112,7 +112,7 @@ export function OrderDialog({ initialSymbol, initialVolume, initialPrice, initia
   const offReason = useTradingOff({ symbol });
   const [side, setSide] = useState<'buy' | 'sell'>(initialType && !orderType(initialType)?.isBuy ? 'sell' : 'buy');
   const [entry, setEntry] = useState<EntryKind>(entryKindOf(initialType));
-  const [volume, setVolume] = useState(initialVolume ?? spec?.volumeMin ?? 0.01);
+  const [volume, setVolume] = useState(initialVolume ?? volumeLimits(spec).min);
   const [price, setPrice] = useState(initialPrice ?? 0);
   const [stoplimit, setStoplimit] = useState(0);
   const [sl, setSl] = useState(0);
@@ -123,7 +123,8 @@ export function OrderDialog({ initialSymbol, initialVolume, initialPrice, initia
   const [result, setResult] = useState<{ title: string; value: TradeResult | null } | null>(null);
   const [ticket, setTicket] = useState<TicketKind>(initialVolume !== undefined || initialPrice !== undefined || initialType !== undefined ? 'standard' : 'risk');
   const digits = spec?.digits ?? 5;
-  const step = spec?.volumeStep ?? 0.01;
+  const limits = volumeLimits(spec);
+  const step = limits.step;
   const isPending = entry !== 'market';
   const isStopLimit = entry === 'StopLimit';
   const pendingType = `${side}${isPending ? entry : 'Limit'}` as OrderTypeKey;
@@ -138,6 +139,9 @@ export function OrderDialog({ initialSymbol, initialVolume, initialPrice, initia
     setSl(0);
     setTp(0);
   }, [symbol]);
+
+  // Another symbol, or its limits arriving from the broker, puts the volume on that symbol's step.
+  useEffect(() => { setVolume((current) => clampVolume(current, limits)); }, [limits.min, limits.max, limits.step]);
 
   useEffect(() => {
     if (tick && price === 0 && isPending) setPrice(side === 'buy' ? tick.ask : tick.bid);
@@ -177,7 +181,7 @@ export function OrderDialog({ initialSymbol, initialVolume, initialPrice, initia
     );
   };
 
-  const isVolumeValid = spec ? volume >= spec.volumeMin && volume <= spec.volumeMax : volume > 0;
+  const isVolumeValid = volume > 0 && (spec ? limits.isKnown && volume >= limits.min && volume <= limits.max : true);
   const isReady = canTrade && isVolumeValid && (isPending ? price > 0 : !!tick);
   const marginNote = check
     ? check.isSuccess
@@ -223,9 +227,9 @@ export function OrderDialog({ initialSymbol, initialVolume, initialPrice, initia
                 <div className="ticket-card">
                   <div className="nrow ticket-line">
                     <span>Volume</span>
-                    <button type="button" className="nudge tap" aria-label="Decrease volume" onClick={() => setVolume(roundToStep(Math.max(spec?.volumeMin ?? step, volume - step), step))}><Glyph name="minus" size={12} isBold /></button>
-                    <input className="plain ticket-number" type="number" aria-label="Volume" min={spec?.volumeMin} max={spec?.volumeMax} step={step} value={volume} onChange={(event) => setVolume(Number(event.target.value))} onBlur={() => setVolume(roundToStep(volume, step))} />
-                    <button type="button" className="nudge tap" aria-label="Increase volume" onClick={() => setVolume(roundToStep(Math.min(spec?.volumeMax ?? 100, volume + step), step))}><Glyph name="plus" size={12} isBold /></button>
+                    <button type="button" className="nudge tap" aria-label="Decrease volume" onClick={() => setVolume(clampVolume(volume - step, limits))}><Glyph name="minus" size={12} isBold /></button>
+                    <input className="plain ticket-number" type="number" aria-label="Volume" min={limits.min} max={limits.max} step={step} value={volume} onChange={(event) => setVolume(Number(event.target.value))} onBlur={() => setVolume(clampVolume(volume, limits))} />
+                    <button type="button" className="nudge tap" aria-label="Increase volume" onClick={() => setVolume(clampVolume(volume + step, limits))}><Glyph name="plus" size={12} isBold /></button>
                   </div>
                 </div>
                 <div className="group ticket-group">
