@@ -1,4 +1,5 @@
 import { PureComponent, createRef } from 'react';
+import { createPortal } from 'react-dom';
 import type { AccountSignIn } from '../../shared/protocol';
 import { searchSymbols, symbolCategories, symbolCategory, type SearchableSymbol } from '../lib/symbol-search';
 import { SymbolName } from './SymbolName';
@@ -42,7 +43,14 @@ export class SymbolSearch extends PureComponent<SymbolSearchProps, SymbolSearchS
   }
 
   componentDidUpdate() {
-    this.list.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+    // Not scrollIntoView, which also scrolls whatever the results sit in.
+    const list = this.list.current;
+    const hit = list?.querySelector<HTMLElement>('.is-active');
+    if (!list || !hit) return;
+    const above = hit.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const below = above + hit.offsetHeight - list.clientHeight;
+    if (above < 0) list.scrollTop += above;
+    else if (below > 0) list.scrollTop += below;
   }
 
   focusWith(text: string): void {
@@ -124,7 +132,8 @@ export class SymbolSearch extends PureComponent<SymbolSearchProps, SymbolSearchS
           onKeyDown={this.onKeyDown}
           onBlur={this.close}
         />
-        {isOpen && (
+        {/* On the page itself: a side panel's glass would clip the results and move them with it. */}
+        {isOpen && createPortal((
           <div
             className={`symbol-search${place.isAbove ? ' is-above' : ''}`}
             style={{ left: place.left, top: place.top, width: place.width }}
@@ -167,7 +176,7 @@ export class SymbolSearch extends PureComponent<SymbolSearchProps, SymbolSearchS
               {results.length === RESULT_LIMIT ? `First ${RESULT_LIMIT} matches. Keep typing to narrow. ` : ''}↑ ↓ choose · Enter add · Esc close
             </p>
           </div>
-        )}
+        ), this.input.current!.ownerDocument.body)}
       </>
     );
   }
