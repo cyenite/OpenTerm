@@ -272,6 +272,18 @@ test('manual disconnect cancels pending order and scheduled reconnect', async ()
   assert.equal(clients.length, 2);
 });
 
+test('a link left at rest opens nothing, says why a request fails, and still logs in', async (t) => {
+  let opened = 0;
+  const link = new Mt5WebLink((endpoint) => { opened++; return new FakeClient(endpoint); });
+  t.after(() => link.disconnect());
+  link.rest();
+  assert.deepEqual([opened, link.state.state, link.state.error], [0, 'idle', undefined]);
+  await assert.rejects(link.request('symbols.list', {}), /Log in to a trading account first/);
+  await link.connect('wss://broker.example/terminal');
+  await link.request('account.login', { login: 42, password: 'fixture' });
+  assert.deepEqual([link.loggedIn, link.state.state], [true, 'open']);
+});
+
 test('disconnect during handshake prevents a late completion reopening the link', async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });

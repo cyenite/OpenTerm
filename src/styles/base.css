@@ -185,6 +185,8 @@ option {
 .state-tag.is-bad { background: var(--down-soft); color: var(--down-t); }
 .state-tag.is-neutral { color: var(--label2); }
 p.callout { margin: 0 0 var(--space-10); }
+.load-failure { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-10); padding: var(--space-16); color: var(--label2); }
+.load-failure p { margin: 0; }
 
 /* Reduced motion. The design system's rule expects the attribute on an ancestor of `.a5`; here
    both sit on the root element, so the rule is repeated for that case. */

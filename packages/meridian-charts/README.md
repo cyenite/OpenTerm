@@ -7,7 +7,8 @@ dependencies: charts are drawn on a canvas, and the toolbar, legend and dialogs 
   (`getBars`, optional `subscribe` and `getSymbolInfo`). Candles, bars, line, area, baseline and
   Heikin Ashi; studies on the price pane or in panes of their own; volume; crosshair; price and time
   axes with dragging; history paging; live bars; host price lines with labels; and projection
-  (`priceToY`, `yToPrice`, `plotBox`) for HTML overlays such as draggable order lines.
+  (`priceToY`, `yToPrice`, `plotBox`) for HTML overlays such as draggable order lines, which
+  `onPaint` tells when to read their places again.
 - **Editing**: undo and redo (`undo`, `redo`, `onHistoryChange`, `clearHistory`) of drawings and
   studies, a clipboard shared by the charts in a window, in-place text editing, and context menus
   for drawings, the price axis and the chart. `onContextMenu` lets the host replace the chart's own

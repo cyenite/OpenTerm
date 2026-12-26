@@ -5,7 +5,7 @@ import { resampleRows } from '../archive-history-model';
 import { placeRiskOrder } from '../automation';
 import { formatTime } from '../format';
 import { utcToChart } from '../market-sessions';
-import { session, terminal } from '../session';
+import { flushTicks, session, terminal } from '../session';
 import { Store } from '../store';
 import { checkWatches, isWake, refreshLiveTapes, setLiveVenue, watchedPrices, watchStore, type VenueBook, type Wake, type WatchVenue } from '../watch/run-watches';
 import { activeChart, openChart, workspace } from '../workspace';
@@ -382,6 +382,7 @@ export function demoOrderTool(args: Args) {
     const snap = lastSnapshot!;
     const open = openProblem({ day, clock: newYorkClock(Date.now()), equity: snap.account!.equity, limits: demo().limits, openCount: agentPositions(snap).length + agentOrders(snap).length, canHoldOverWeekend: demo().canHoldOverWeekend });
     if (open) refuse(open);
+    flushTicks();
     const tick = session.get().ticks[symbol] ?? await terminal.request('symbols.quote', { symbol }).catch(() => null) ?? refuse(`There is no live quote for ${symbol}.`);
     const at = entryPrice ?? (isLong ? tick.ask : tick.bid);
     const levels = levelProblem(isLong, at, stop, target);

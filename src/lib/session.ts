@@ -28,6 +28,7 @@ export const terminal = window.terminal;
 
 const JOURNAL_LIMIT = 1000;
 const SUBSCRIPTION_LIMIT = 256;
+const TICK_WAIT_MS = 100;
 let contextVersion = 0;
 let refreshWork: Promise<void> | undefined;
 
@@ -118,8 +119,59 @@ function subscribedSymbols(): string[] {
   return [...new Set([...extraSymbols, ...watchedSymbols])].filter((name) => symbols[name]).slice(0, SUBSCRIPTION_LIMIT);
 }
 
+interface WaitingTick {
+  readonly tick: Tick;
+  readonly direction: Direction;
+}
+
+const waitingTicks = new Map<string, WaitingTick>();
+let tickTimer: ReturnType<typeof setTimeout> | undefined;
+let tickFrame: number | undefined;
+let waitingSince = 0;
+
+function dropWaitingTicks(): void {
+  if (tickFrame !== undefined) cancelAnimationFrame(tickFrame);
+  clearTimeout(tickTimer);
+  tickFrame = undefined;
+  tickTimer = undefined;
+  waitingTicks.clear();
+}
+
+// Stores the ticks waiting for the next frame. Code that reads the store outside a render, and
+// cannot be a frame behind, calls it first.
+export function flushTicks(): void {
+  if (!waitingTicks.size) return;
+  const batch = [...waitingTicks];
+  dropWaitingTicks();
+  session.set((state) => ({
+    ticks: { ...state.ticks, ...Object.fromEntries(batch.map(([symbol, { tick }]) => [symbol, tick])) },
+    directions: { ...state.directions, ...Object.fromEntries(batch.map(([symbol, { direction }]) => [symbol, direction])) },
+  }));
+}
+
+// A busy account sends several ticks per painted frame, and every store update re-renders whatever
+// shows prices, so a frame's ticks are stored together. A window that paints nothing gets no
+// frames: the timer stores them then, and since timers of a hidden window are slowed down too, a
+// tick that finds the others overdue stores them itself.
+function queueTick(tick: Tick): void {
+  const { ticks, directions } = session.get();
+  const waiting = waitingTicks.get(tick.symbol);
+  const previous = waiting?.tick ?? ticks[tick.symbol];
+  const known = waiting?.direction ?? directions[tick.symbol] ?? 'flat';
+  const direction = !previous || previous.bid === tick.bid ? known : tick.bid > previous.bid ? 'up' : 'down';
+  if (!waitingTicks.size) {
+    waitingSince = performance.now();
+    tickTimer = setTimeout(flushTicks, TICK_WAIT_MS);
+    tickFrame = requestAnimationFrame(flushTicks);
+  }
+  waitingTicks.set(tick.symbol, { tick, direction });
+  if (performance.now() - waitingSince >= TICK_WAIT_MS) flushTicks();
+}
+
 async function resubscribeTicks(): Promise<void> {
   const ticks = await terminal.request('ticks.subscribe', { symbols: subscribedSymbols() });
+  // Ticks that came before this answer are older than its quotes.
+  flushTicks();
   session.set((state) => {
     const next = { ...state.ticks };
     for (const tick of ticks) {
@@ -262,6 +314,7 @@ export function startSession(): void {
     if (id === null) {
       contextVersion++;
       refreshWork = undefined;
+      dropWaitingTicks();
       session.set({ extraSymbols: [], profileId: null, account: null, status: null, orders: [], positions: [], symbols: {}, ticks: {}, directions: {} });
     } else session.set({ profileId: id });
   });
@@ -281,15 +334,8 @@ export function startSession(): void {
     }
   });
   terminal.on('tick', (tick) => {
+    queueTick(tick);
     checkPriceAlerts(tick, session.get().profileId);
-    session.set((state) => {
-      const previous = state.ticks[tick.symbol];
-      const direction: Direction = !previous || previous.bid === tick.bid ? state.directions[tick.symbol] ?? 'flat' : tick.bid > previous.bid ? 'up' : 'down';
-      return {
-        ticks: { ...state.ticks, [tick.symbol]: tick },
-        directions: { ...state.directions, [tick.symbol]: direction },
-      };
-    });
   });
   terminal.on('trade', (trade) => session.set({ account: trade.account, orders: trade.orders, positions: trade.positions }));
   terminal.on('journal', (entry) => session.set((state) => ({ journal: [...state.journal.slice(-JOURNAL_LIMIT + 1), entry] })));

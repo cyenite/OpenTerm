@@ -49,27 +49,47 @@ function combineBar(node: FormulaNode, bars: Readonly<Record<string, Bar>>, time
   return { time, open, close, volume: 0, low: Math.min(bottom, wickOf(bottom, low, isExact)), high: Math.max(top, wickOf(top, high, isExact)) };
 }
 
-// The formula's bars from its symbols' bars, matched by open time. A symbol with no bar at a time
-// is held at its last close for up to HOLD_SECONDS; without one that recent there is no bar.
+// The bars the formula is worked out from at `time`, given each symbol's newest bar opened by then.
+// A symbol with no bar at that time is held at its last close for up to HOLD_SECONDS; without one
+// that recent there is no bar.
+function barsAt(names: readonly string[], lastOf: (name: string) => Bar | undefined, time: number): Record<string, Bar> | null {
+  const current: Record<string, Bar> = {};
+  for (const name of names) {
+    const last = lastOf(name);
+    if (!last || time - last.time > HOLD_SECONDS) return null;
+    current[name] = last.time === time ? last : flatBar(time, last.close);
+  }
+  return current;
+}
+
+// The formula's bars from its symbols' bars, matched by open time.
 export function combineBars(node: FormulaNode, components: ComponentBars): Bar[] {
   const names = formulaSymbols(node);
   const times = [...new Set(names.flatMap((name) => components[name].map((bar) => bar.time)))].sort((left, right) => left - right);
   const next = Object.fromEntries(names.map((name) => [name, 0]));
   const bars: Bar[] = [];
   for (const time of times) {
-    const current: Record<string, Bar> = {};
-    for (const name of names) {
-      const own = components[name];
-      while (next[name] < own.length && own[next[name]].time <= time) next[name]++;
-      const last = own[next[name] - 1];
-      if (!last || time - last.time > HOLD_SECONDS) break;
-      current[name] = last.time === time ? last : flatBar(time, last.close);
-    }
-    if (names.some((name) => !current[name])) continue;
-    const bar = combineBar(node, current, time, names.length === 1);
+    for (const name of names) while (next[name] < components[name].length && components[name][next[name]].time <= time) next[name]++;
+    const current = barsAt(names, (name) => components[name][next[name] - 1], time);
+    const bar = current && combineBar(node, current, time, names.length === 1);
     if (bar) bars.push(bar);
   }
   return bars;
+}
+
+// The last bar `combineBars` would give, without working out the ones before it; null when that bar
+// opens before `since`.
+export function newestBar(node: FormulaNode, components: ComponentBars, since = -Infinity): Bar | null {
+  const names = formulaSymbols(node);
+  const last = Object.fromEntries(names.map((name) => [name, components[name].length - 1]));
+  for (;;) {
+    const time = Math.max(...names.map((name) => components[name][last[name]]?.time ?? -Infinity));
+    if (time === -Infinity || time < since) return null;
+    const current = barsAt(names, (name) => components[name][last[name]], time);
+    const bar = current && combineBar(node, current, time, names.length === 1);
+    if (bar) return bar;
+    for (const name of names) if (components[name][last[name]]?.time === time) last[name]--;
+  }
 }
 
 // Replaces the wicks of bars whose whole period the finer bars reach. Bars before that keep theirs.

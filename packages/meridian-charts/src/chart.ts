@@ -567,6 +567,7 @@ export class MeridianChart {
     objectTree: new Set<() => void>(),
     timeClick: new Set<(time: number) => void>(),
     visibleRange: new Set<(range: MeridianTimeRange) => void>(),
+    paint: new Set<() => void>(),
   };
 
   constructor(container: HTMLElement, options: MeridianChartOptions) {
@@ -1271,6 +1272,13 @@ export class MeridianChart {
   plotBox(): PlotBox {
     const pane = this.panes[0];
     return { left: this.railOffset(), top: pane.top, width: this.plotWidth, height: pane.height };
+  }
+
+  // Told after every paint that can have moved a price or a time on screen; a crosshair move
+  // cannot, so it is left out. Host overlays read their places again here.
+  onPaint(listener: () => void): () => void {
+    this.listeners.paint.add(listener);
+    return () => { this.listeners.paint.delete(listener); };
   }
 
   bars(): readonly Bar[] {
@@ -3615,6 +3623,11 @@ export class MeridianChart {
   }
 
   private render(): void {
+    this.paint();
+    this.listeners.paint.forEach((listener) => listener());
+  }
+
+  private paint(): void {
     this.syncViewBar();
     const ctx = this.context;
     const colors = this.colors();
