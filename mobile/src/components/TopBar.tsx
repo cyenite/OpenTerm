@@ -1,5 +1,6 @@
 import type { Bar } from '@meridian/charts';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { feedSymbol } from '../../../shared/feeds';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
 import { Icon } from './Icon';
 
@@ -66,8 +67,8 @@ export function TopBar({ symbol, description, crosshair, onMarkets, onSwipe }: T
   return (
     <header className={swipe?.dx ? 'top-bar is-swiping' : 'top-bar'} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <div key={symbol} className="top-bar-slide" data-arrival={arrival ?? undefined} onAnimationEnd={() => setArrival(null)} style={swipe?.dx ? { transform: `translateX(${swipe.dx * 0.45}px)`, opacity: 1 - Math.min(0.6, Math.abs(swipe.dx) / 240) } : undefined}>
-        <button className="top-symbol tap" onClick={onSymbolClick} aria-label={`${symbol}${description ? `, ${description}` : ''}. Open markets`}>
-          <b>{symbol}<Icon name="chevd" size={13} /></b>
+        <button className="top-symbol tap" onClick={onSymbolClick} aria-label={`${feedSymbol(symbol)}${description ? `, ${description}` : ''}. Open markets`}>
+          <b>{feedSymbol(symbol)}<Icon name="chevd" size={13} /></b>
           <small>{description || ' '}</small>
         </button>
         {crosshair ? <CrosshairReadout symbol={symbol} crosshair={crosshair} /> : <LiveQuote symbol={symbol} />}

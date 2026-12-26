@@ -1,4 +1,5 @@
-import type { Market } from '../markets';
+import { feedSymbol } from '../../../shared/feeds';
+import { problemOf, type Market } from '../markets';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
 import { Sparkline } from './Sparkline';
 
@@ -16,8 +17,8 @@ export function WatchRow({ market, isOnChart, onOpen }: WatchRowProps) {
     <li>
       <button className={isOnChart ? 'watch-row tap is-on-chart' : 'watch-row tap'} aria-current={isOnChart || undefined} onClick={() => onOpen(market.name)}>
         <span className="watch-name">
-          <b>{market.name}</b>
-          <small>{market.description}</small>
+          <b>{feedSymbol(market.name)}</b>
+          <small>{problemOf(market) ?? market.description}</small>
         </span>
         <Sparkline values={closes} isUp={isUp} />
         <span className="watch-price">

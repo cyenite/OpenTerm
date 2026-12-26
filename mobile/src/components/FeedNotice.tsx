@@ -1,5 +1,7 @@
+import { useCallback } from 'react';
+import { feedSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
-import { feed, type FeedStatus } from '../feed';
+import { feed, syntheticProblemOf, type FeedStatus, type MarketState } from '../feed';
 
 const selectState = (state: { status: FeedStatus; error: string }) => state;
 
@@ -15,4 +17,13 @@ export function FeedNotice() {
       <button className="link tap" onClick={() => void feed.load()}>Try again</button>
     </p>
   );
+}
+
+interface SyntheticNoticeProps {
+  readonly symbol: string;
+}
+
+export function SyntheticNotice({ symbol }: SyntheticNoticeProps) {
+  const problem = useStore(feed.state, useCallback((state: MarketState) => syntheticProblemOf(symbol, state), [symbol]));
+  return problem ? <p className="notice" role="status">{feedSymbol(symbol)} has no chart here. {problem}</p> : null;
 }

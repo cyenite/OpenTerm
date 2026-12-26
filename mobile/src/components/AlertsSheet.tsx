@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import { alertConditions, type AlertCondition, type PriceAlert } from '../../../shared/feed-alerts';
 import { addPriceAlert, alertsState, changePriceAlert, clearFired, removePriceAlert, type AlertSync } from '../alerts';
@@ -73,7 +74,7 @@ export function AlertsSheet({ symbol, onClose }: AlertsSheetProps) {
 
   return (
     <Sheet title="Alerts" isTall onClose={onClose}>
-      <section className="alert-composer">
+      {isSyntheticSymbol(symbol) ? <p className="sheet-hint">Alerts on {feedSymbol(symbol)} are not available on the phone: it is worked out here, and the feed server that checks alerts does not know it. Set them in OpenTerm on your computer.</p> : <section className="alert-composer">
         <div className="composer-head">
           <span className="composer-symbol">{symbol}</span>
           <span className="composer-bid num">{bid ? `Bid ${formatPrice(bid, digits)}` : 'Waiting for a price'}</span>
@@ -90,7 +91,7 @@ export function AlertsSheet({ symbol, onClose }: AlertsSheetProps) {
         <input className="note-field" placeholder="Note, shown with the alert" maxLength={140} value={note} onChange={(event) => setNote(event.target.value)} />
         <Segmented label="Repeat" value={isOnce ? 'once' : 'every'} options={repeats} onChange={(key) => setIsOnce(key === 'once')} />
         <button className="primary-button tap" onClick={create}><Icon name="bell" />Create alert</button>
-      </section>
+      </section>}
       <p className="sheet-hint sync-line">{syncText[sync]}{sync === 'synced' && !hasPush ? ` ${pushHint}` : ''}</p>
       <section className="sheet-section">
         <h3>Active</h3>

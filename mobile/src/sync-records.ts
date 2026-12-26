@@ -1,8 +1,9 @@
 import type { SerializedDrawing } from '@meridian/charts';
 import { systemThemeId } from '@meridian/charts/themes';
-import { feedOf, feedSymbol, qualifiedSymbol } from '../../shared/feeds';
-import { matchSymbol } from '../../shared/symbol-match';
+import { feedOf, feedSymbol, isSyntheticSymbol, qualifiedSymbol } from '../../shared/feeds';
+import { instrumentKey, matchSymbol, syntheticFor } from '../../shared/symbol-match';
 import type { Json, SyncSourceChange } from '../../shared/sync';
+import { isBuiltInSynthetic } from '../../shared/synthetics';
 import { candlePalettes, skinOf, skins, type CandlePalette } from '../../src/lib/look';
 import { drawingMap, isObject, orderedMap, restoreDrawingMap, watchlistsFromMap, type Records } from '../../src/lib/sync-model';
 import { addSymbols, removeSymbols, type Watchlist, type WatchlistsState } from '../../src/lib/watchlist-model';
@@ -21,22 +22,36 @@ export interface PhoneLook {
 }
 
 // The phone lists the OpenTerm Feed's markets by their own names, where the desktop adds the feed's
-// prefix. The phone's own drawings go under those names only: a broker's symbol and a synthetic
-// have a key of their own on the desktop.
+// prefix.
 export const desktopSymbol = (name: string) => feedOf(name) === 'broker' ? qualifiedSymbol('openterm', name) : name;
 
+// The markets builds before 2.5.1 could list; see `watchlistsBefore`.
 export function phoneSymbol(name: string): string | null {
   const feed = feedOf(name);
   return feed === 'broker' || feed === 'synthetic' ? null : feed === 'openterm' ? feedSymbol(name) : name;
 }
 
+// The desktop files a symbol's drawings by its instrument, where a built-in synthetic shares its
+// key with a broker's symbol for the same index: USDX for DXY.
+const drawingKey = (market: string) => instrumentKey(desktopSymbol(market));
+
+// The market whose drawings the phone edits under that key; null for a broker's instrument.
+export function drawingMarket(key: string): string | null {
+  const market = isSyntheticSymbol(key) ? key : phoneSymbol(key) ?? syntheticFor(key);
+  return market !== null && drawingKey(market) === key ? market : null;
+}
+
+const isOwnSynthetic = (market: string) => isSyntheticSymbol(market) && !isBuiltInSynthetic(feedSymbol(market));
+
 // The market the phone shows for a symbol named by the desktop. A broker's symbol follows its
-// instrument to the feed's market (XAUUSD.m, GOLD), as it does between two brokers on the desktop.
+// instrument to the feed's market (XAUUSD.m, GOLD), as it does between two brokers on the desktop,
+// or to the built-in synthetic when the feed has none (DXY).
 // `available` is matched against repeatedly, so a new array means a new list of markets.
 export function marketFor(name: string, available: readonly string[]): string | null {
   const feed = feedOf(name);
   if (feed === 'openterm') return feedSymbol(name);
-  return feed === 'broker' && available.length ? matchSymbol(name, available) : null;
+  if (feed === 'synthetic') return name;
+  return feed === 'broker' && available.length ? matchSymbol(name, available) ?? syntheticFor(name) : null;
 }
 
 export interface ShownWatchlist {
@@ -60,13 +75,18 @@ export function shownWatchlist(list: Watchlist, available: readonly string[]): S
 export const starterWatchlists = (id: string): WatchlistsState => ({ activeId: id, lists: [{ id, name: 'Watchlist', entries: starterNames.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }] });
 
 // What stays on the phone after signing out: the open list's markets, without its name, the other
-// lists or rows the phone cannot show. The next account signed in here would be sent them.
+// lists, the user's own synthetics or rows the phone cannot show. The next account signed in here
+// would be sent them.
 export function signedOutWatchlists(state: WatchlistsState, available: readonly string[]): WatchlistsState {
   const open = state.lists.find((list) => list.id === state.activeId) ?? state.lists[0];
   const { names } = shownWatchlist(open, available);
-  const shown = available.length ? names.filter((name) => available.includes(name)) : names;
+  const shown = names.filter((name) => !isOwnSynthetic(name) && (!available.length || available.includes(name)));
   return shown.length ? { activeId: open.id, lists: [{ id: open.id, name: 'Watchlist', entries: shown.map((name) => ({ kind: 'symbol', name: desktopSymbol(name) })) }] } : starterWatchlists(open.id);
 }
+
+export const signedOutDrawings = (bySymbol: DrawingRecords['bySymbol']): DrawingRecords['bySymbol'] => Object.fromEntries(Object.entries(bySymbol).filter(([market]) => !isOwnSynthetic(market)));
+
+export const signedOutSymbol = (symbol: string, fallback: string): string => isOwnSynthetic(symbol) ? fallback : symbol;
 
 export const watchlistsRecord = (state: WatchlistsState): Json => orderedMap(state.lists, ({ name, entries }) => ({ name, entries }));
 
@@ -99,7 +119,7 @@ export interface DrawingRecords {
 }
 
 export function drawingRecords({ bySymbol, others }: DrawingRecords): Records {
-  const mine = Object.entries(bySymbol).filter(([, list]) => list.length).map(([name, list]) => [desktopSymbol(name), drawingMap(list)]);
+  const mine = Object.entries(bySymbol).filter(([, list]) => list.length).map(([name, list]) => [drawingKey(name), drawingMap(list)]);
   return { ...others, ...Object.fromEntries(mine) };
 }
 
@@ -107,12 +127,12 @@ export function applyDrawings({ bySymbol, others }: DrawingRecords, change: Sync
   const phone: Record<string, readonly SerializedDrawing[]> = { ...bySymbol };
   const kept: Record<string, Json> = { ...others };
   for (const id of change.deletes) {
-    const name = phoneSymbol(id);
+    const name = drawingMarket(id);
     if (name === null) delete kept[id];
     else delete phone[name];
   }
   for (const [id, value] of Object.entries(change.upserts)) {
-    const name = phoneSymbol(id);
+    const name = drawingMarket(id);
     if (name === null) kept[id] = value;
     else {
       const drawings = restoreDrawingMap(value);
@@ -121,6 +141,22 @@ export function applyDrawings({ bySymbol, others }: DrawingRecords, change: Sync
     }
   }
   return { bySymbol: phone, others: kept };
+}
+
+// Builds before synthetics came to the phone kept their drawings with the broker charts'. Left there,
+// the first drawing made on DXY here would replace every one the desktop has. Null when none are.
+export function adoptDrawings(records: DrawingRecords): DrawingRecords | null {
+  return Object.entries(records.others).reduce<DrawingRecords | null>((adopted, [key, value]) => {
+    if (drawingMarket(key) === null) return adopted;
+    const { bySymbol, others } = adopted ?? records;
+    const { [key]: _, ...kept } = others;
+    try {
+      return applyDrawings({ bySymbol, others: kept }, { upserts: { [key]: value }, deletes: [] });
+    } catch {
+      // This runs as the app starts, so a record that does not read stays where it is.
+      return adopted;
+    }
+  }, null);
 }
 
 export const themeIdOf = (skin: ThemeChoice) => skin === 'system' ? systemThemeId : skins.find((item) => item.key === skin)!.themeId;

@@ -1,5 +1,6 @@
 import type { MeridianChart, MeridianTheme } from '@meridian/charts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { feedSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import { alertsState } from '../alerts';
 import { onBack } from '../back';
@@ -27,7 +28,7 @@ import { ChartTypeSheet } from './ChartTypeSheet';
 import { ChartView } from './ChartView';
 import { DrawBar } from './DrawBar';
 import { DrawToolsSheet } from './DrawToolsSheet';
-import { FeedNotice } from './FeedNotice';
+import { FeedNotice, SyntheticNotice } from './FeedNotice';
 import { FiredBanner } from './FiredBanner';
 import { IndicatorSheet } from './IndicatorSheet';
 import { MiniChart } from './MiniChart';
@@ -127,7 +128,7 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
     setShareError('');
     setIsSharing(true);
     try {
-      await shareChart(chart, { symbol, timeframe: timeframeLabel(timeframe), price: formatPrice(price.price, price.digits), change: `${formatSigned(price.change, price.digits)}  ${formatPercent(price.percent)}` });
+      await shareChart(chart, { symbol: feedSymbol(symbol), timeframe: timeframeLabel(timeframe), price: formatPrice(price.price, price.digits), change: `${formatSigned(price.change, price.digits)}  ${formatPercent(price.percent)}` });
       setSheet(null);
     } catch (error) {
       setShareError(`The chart couldn't be shared: ${(error as Error).message}`);
@@ -161,6 +162,7 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
     <main className="chart-screen">
       <TopBar symbol={symbol} description={[workspace?.name, market?.description].filter(Boolean).join(' · ')} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
       <FeedNotice />
+      <SyntheticNotice symbol={symbol} />
       {sheet !== 'alerts' && <FiredBanner onOpen={() => setSheet('alerts')} />}
       {next && !isReplaying && (
         <button className={next.isSoon ? 'event-chip tap is-soon' : 'event-chip tap'} data-impact={next.event.impact} onClick={() => setSheet('calendar')}>

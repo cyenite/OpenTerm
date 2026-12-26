@@ -297,6 +297,10 @@ Good to know:
 - A symbol with no price for up to an hour is held at its last one. After that its market counts as
   closed and no bar is drawn.
 - There are no seconds charts, and no weekly or monthly ones when prices come from the OpenTerm Feed.
+- OpenTerm Charts on a phone shows them too, in watchlists, the market search and charts, with your
+  desktop drawings. Your own symbols get there by signing in to the same OpenTerm account on both.
+  Their formulas can be read on the phone but only changed on the desktop, prices always come from the
+  OpenTerm Feed, and price alerts on them are not available there.
 
 ## Chart layouts
 

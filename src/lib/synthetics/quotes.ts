@@ -1,6 +1,4 @@
 import { isBrokerSymbol, isSyntheticSymbol, type FeedQuote } from '../../../shared/feeds';
-import { evaluateFormula } from '../../../shared/formula';
-import { HOLD_SECONDS } from '../../../shared/synthetic-bars';
 import { applyQuotes, dropQuote, feedSymbols, loadFeedSymbols, quoteComponents } from '../feed-symbols';
 import { quotePrice } from '../mt5-provider';
 import { checkPriceAlerts, priceAlerts } from '../price-alerts';
@@ -8,6 +6,7 @@ import { isArmed, isWatchedOn, needsAccount } from '../price-alerts-model';
 import { log, requireSymbols, session, terminal } from '../session';
 import type { ReadyPlan } from './plan';
 import { planOf, syntheticSources } from './plans';
+import { syntheticQuote, type PricePoint } from './quote';
 
 type QuoteListener = (price: number, time: number) => void;
 
@@ -31,7 +30,7 @@ function wantedSymbols(): string[] {
   return [...new Set([...session.get().watchedSymbols, ...listeners.keys(), ...alertedSymbols()])].filter(isSyntheticSymbol);
 }
 
-function priceOf(symbol: string): { price: number; time: number } | null {
+function priceOf(symbol: string): PricePoint | null {
   if (!isBrokerSymbol(symbol)) {
     const quote = feedSymbols.get().quotes[symbol];
     return quote ? { price: quote.bid, time: quote.time } : null;
@@ -40,29 +39,12 @@ function priceOf(symbol: string): { price: number; time: number } | null {
   return tick ? { price: quotePrice(tick), time: tick.time } : null;
 }
 
-// Prices more than the hold apart are not one moment: a market that closed on Friday must not make
-// a new price with one that is still trading.
-function quoteOf(symbol: string, plan: ReadyPlan): FeedQuote | null {
-  const prices = new Map<string, number>();
-  const times: number[] = [];
-  for (const name of plan.symbols) {
-    const quote = priceOf(name);
-    if (!quote || !(quote.price > 0)) return null;
-    prices.set(name, quote.price);
-    times.push(quote.time);
-  }
-  const time = Math.max(...times);
-  if (time - Math.min(...times) > HOLD_SECONDS * 1000) return null;
-  const value = evaluateFormula(plan.node, (name) => prices.get(name)!);
-  return Number.isFinite(value) ? { symbol, bid: value, ask: value, time } : null;
-}
-
 function flush(): void {
   flushTimer = undefined;
   const batch = new Map<string, FeedQuote>();
   for (const symbol of stale) {
     const plan = plans.get(symbol);
-    const quote = plan && quoteOf(symbol, plan);
+    const quote = plan && syntheticQuote(symbol, plan, priceOf);
     const previous = feedSymbols.get().quotes[symbol];
     if (quote && (previous?.bid !== quote.bid || previous.time !== quote.time)) batch.set(symbol, quote);
   }
