@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Restart to update installs every time on Linux.** With the `.deb` package, a copy that had been
+  restarted by an update could not ask for your password, so the next Restart to update came back on
+  the old version. If an install does fail, the Journal now says so.
+
 ## [2.6.0] - 2026-12-24
 
 ### Added

@@ -21,6 +21,7 @@ class FakeUpdater extends EventEmitter {
   isOffline = false;
   isSilent = false;
   isDownloadFailing = false;
+  isInstallFailing = false;
 
   async checkForUpdates() {
     this.checks += 1;
@@ -52,7 +53,7 @@ class FakeUpdater extends EventEmitter {
   install(isSilent: boolean, isForceRunAfter: boolean) {
     this.exitInstalls.push({ isSilent, isForceRunAfter });
     if (this.movedTo) this.emit('appimage-filename-updated', this.movedTo);
-    return true;
+    return !this.isInstallFailing;
   }
 
   // Like electron-updater, a version it already holds is reported again without another download.
@@ -68,12 +69,12 @@ class FakeUpdater extends EventEmitter {
       for (const percent of [30, 60, 100]) this.emit('download-progress', { percent });
       this.held = this.next ?? null;
     }
-    this.emit('update-downloaded', { version: this.next });
+    this.emit('update-downloaded', { version: this.next, downloadedFile: `/cache/${this.next}.deb` });
     return [];
   }
 }
 
-async function harness(options: { canInstall?: boolean; file?: string; next?: string | null; isConfirmed?: boolean; isInstalledAtExit?: boolean } = {}) {
+async function harness(options: { canInstall?: boolean; file?: string; next?: string | null; isConfirmed?: boolean; isInstalledAtExit?: boolean; failedVersion?: string; installOutside?: (file: string) => boolean } = {}) {
   const file = options.file ?? path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'openterm-updates-')), 'updates.json');
   const updater = new FakeUpdater();
   updater.next = options.next;
@@ -82,6 +83,7 @@ async function harness(options: { canInstall?: boolean; file?: string; next?: st
   const states: UpdateState[] = [];
   const confirmations: string[] = [];
   const relaunches: (string | null)[] = [];
+  const failures: (string | null)[] = [];
   let quits = 0;
   const service = new UpdateService({
     file,
@@ -89,14 +91,16 @@ async function harness(options: { canInstall?: boolean; file?: string; next?: st
     canInstall: options.canInstall ?? true,
     isPasswordAsked: false,
     isInstalledAtExit: options.isInstalledAtExit ?? false,
+    failedVersion: options.failedVersion ?? null,
+    installOutside: options.installOutside ?? null,
     quit: () => { quits += 1; },
-    relaunch: (execPath) => relaunches.push(execPath),
+    relaunch: (execPath, failedVersion) => { relaunches.push(execPath); failures.push(failedVersion); },
     send: (state) => states.push(state),
     journal: (message) => journal.push(message),
     openExternal: async (url) => { opened.push(url); },
     confirmRestart: async (version) => { confirmations.push(version); return options.isConfirmed ?? false; },
   });
-  return { file, service, updater, journal, opened, states, confirmations, relaunches, quits: () => quits };
+  return { file, service, updater, journal, opened, states, confirmations, relaunches, failures, quits: () => quits };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -170,6 +174,40 @@ test('a normal quit leaves the install to electron-updater and does not relaunch
   assert.deepEqual(updater.exitInstalls, []);
   assert.deepEqual(relaunches, []);
   service.shutdown();
+});
+
+test('a copy that cannot ask for the password installs outside, on a restart and on a normal quit', async () => {
+  for (const isRestart of [true, false]) {
+    const files: string[] = [];
+    const installOutside = (file: string) => { files.push(file); return true; };
+    const { service, updater, relaunches, failures } = await harness({ next: '0.6.0', isConfirmed: true, isInstalledAtExit: true, installOutside });
+    await service.init();
+    await settle();
+    if (isRestart) await service.handle('updates.install', {});
+    service.installAtExit();
+    assert.deepEqual(files, ['/cache/0.6.0.deb']);
+    assert.deepEqual(updater.exitInstalls, []);
+    assert.equal(updater.autoInstallOnAppQuit, false);
+    assert.deepEqual(relaunches, isRestart ? [null] : []);
+    assert.deepEqual(failures, isRestart ? [null] : []);
+    service.shutdown();
+  }
+});
+
+test('a restart whose install failed comes back and says so', async () => {
+  const { service, updater, failures } = await harness({ next: '0.6.0', isConfirmed: true, isInstalledAtExit: true });
+  updater.isInstallFailing = true;
+  await service.init();
+  await settle();
+  await service.handle('updates.install', {});
+  service.installAtExit();
+  assert.deepEqual(failures, ['0.6.0']);
+  service.shutdown();
+
+  const next = await harness({ failedVersion: '0.6.0' });
+  await next.service.init();
+  assert.ok(next.journal.some((line) => line.startsWith('OpenTerm 0.6.0 was not installed')));
+  next.service.shutdown();
 });
 
 test('refuses to install before an update is downloaded', async () => {

@@ -42,6 +42,7 @@ import { JournalingService } from './journaling';
 import { findConnectLink, protocolScheme } from './journaling-links';
 import { accountKey } from './journaling-store';
 import { autoUpdater, DebUpdater, type BaseUpdater } from 'electron-updater';
+import { findFailedVersion, installDebOutside, isPrivilegeBlocked, restartArgs, startAfterExit } from './linux-install';
 import { UpdateService } from './updater';
 import type { UpdateMethod, UpdateState } from '../shared/updates';
 import type { SyncMethod, SyncView } from '../shared/sync';
@@ -965,16 +966,19 @@ if (!app.requestSingleInstanceLock()) {
     archive().startTopUps();
     // Squirrel.Mac only installs signed builds, so macOS checks and links to the release page.
     const isMac = process.platform === 'darwin';
+    const isDeb = autoUpdater instanceof DebUpdater;
     updates = new UpdateService({
       file: path.join(app.getPath('userData'), 'updates.json'),
       // macOS gets a MacUpdater, which has no install(), but canInstall keeps every install path shut there.
       updater: autoUpdater as BaseUpdater,
       canInstall: !isMac,
-      isPasswordAsked: autoUpdater instanceof DebUpdater,
+      isPasswordAsked: isDeb,
       isInstalledAtExit: process.platform === 'linux',
+      failedVersion: findFailedVersion(process.argv),
+      installOutside: isDeb && isPrivilegeBlocked() ? installDebOutside : null,
       quit: () => app.quit(),
       // Inside an AppImage, execPath is in its mount, which is gone once this process exits.
-      relaunch: (execPath) => app.relaunch({ execPath: execPath ?? process.env.APPIMAGE ?? process.execPath }),
+      relaunch: (execPath, failedVersion) => startAfterExit(execPath ?? process.env.APPIMAGE ?? process.execPath, restartArgs(process.argv, failedVersion)),
       send: sendUpdate,
       journal: (message) => journal(message, 'Updates'),
       openExternal: (url) => shell.openExternal(url),
