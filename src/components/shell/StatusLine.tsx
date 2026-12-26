@@ -31,7 +31,9 @@ export function useConnection(): Connection {
   const title = link.url || 'Connection settings';
   if (!hasTradingAccount && !signIn) return { tone: 'off', text: 'Analysis only', meta: '', title: isWeb ? 'Charts come from the OpenTerm Feed and Hyperliquid.' : 'Charts come from the OpenTerm Feed and Hyperliquid. Connect a trading account to trade.' };
   if (signIn?.state === 'signing-in' || isOpen && status?.connectionState === 'authenticating') return { tone: 'wait', text: 'Signing in…', meta: '', title };
-  if (!isOpen) return { tone: link.state === 'connecting' ? 'wait' : 'bad', text: link.error ?? (link.state === 'connecting' ? 'Connecting…' : 'No connection'), meta: '', title };
+  // At rest because no account needs it, unlike a connection that was lost.
+  if (link.state === 'idle' && !signIn) return { tone: 'off', text: 'Login required', meta: '', title };
+  if (!isOpen && link.state !== 'idle') return { tone: link.state === 'connecting' ? 'wait' : 'bad', text: link.error ?? (link.state === 'connecting' ? 'Connecting…' : 'No connection'), meta: '', title };
   if (signIn?.state === 'failed') return { tone: 'bad', text: 'Sign-in failed', meta: '', title: `${signInName(signIn)}: ${signIn.error ?? 'sign-in failed'}` };
   if (status?.connectionState === 'login-required') return { tone: 'off', text: 'Login required', meta: '', title };
   if (status?.isConnected === false) return { tone: 'bad', text: 'Broker offline', meta: '', title };

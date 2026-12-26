@@ -32,7 +32,7 @@ import { isZoomStep } from '../shared/zoom';
 import { AutomationHost } from './automation-host';
 import type { AutomationEvent, AutomationMethod } from '../shared/automation';
 import { orderType } from '../shared/protocol';
-import { parseSettings } from './connection-settings';
+import { needsMt5Connection, parseSettings } from './connection-settings';
 import { BarArchive } from './bar-archive';
 import { BrokerDirectory } from './broker-directory';
 import { DeviceIdentity, navigatorPlatform } from './device-identity';
@@ -253,8 +253,19 @@ function journal(message: string, source = 'Terminal'): void {
   send('journal', entry);
 }
 
-async function applySettings(): Promise<void> {
+interface ConnectionNeed {
+  // The platform of the saved account about to log in by itself.
+  readonly automatic?: Platform;
+  // The user asked for this connection, so it opens whatever accounts are saved.
+  readonly isRequested?: boolean;
+}
+
+async function applySettings({ automatic, isRequested = false }: ConnectionNeed = {}): Promise<void> {
   direct.use(mt5);
+  if (!isRequested && !needsMt5Connection(accounts?.list() ?? [], automatic)) {
+    mt5.rest();
+    return;
+  }
   mt5.disconnect();
   try { await mt5.connect(settings.webEndpoint); }
   catch (error) { journal((error as Error).message, 'Network'); }
@@ -810,7 +821,7 @@ ipcMain.handle('settings:save', async (_event, next: ConnectionSettings) => chan
   leaveAccount();
   if (signIn?.state === 'failed') setSignIn(null);
   send('accountChanged', { id: null });
-  await applySettings();
+  await applySettings({ isRequested: true });
   return direct.state;
 }));
 
@@ -938,7 +949,7 @@ if (!app.requestSingleInstanceLock()) {
     if (automatic) setSignIn({ ...profileTarget(automatic), state: 'signing-in' });
     const announced = signIn;
     createWindow();
-    await applySettings();
+    await applySettings({ automatic: automatic?.platform });
     if (automatic) {
       try {
         await changeConnection(() => signingIn(profileTarget(automatic), () => {
