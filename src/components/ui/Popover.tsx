@@ -36,6 +36,12 @@ export function Popover({ anchor, label, width = 340, placement = 'below-start',
     });
   }, [anchor, placement, view, children]);
 
+  // Hidden until it is placed, and a hidden field cannot take focus, so `autoFocus` does nothing here.
+  const isPlaced = position !== null;
+  useEffect(() => {
+    if (isPlaced) box.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, [isPlaced]);
+
   useEffect(() => {
     const trigger = anchor.current;
     const onDown = (event: MouseEvent) => {

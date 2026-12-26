@@ -10,6 +10,19 @@ export const alertConditions = [
 
 export type AlertCondition = typeof alertConditions[number]['key'];
 
+// The drawing an alert watches and the prices it spans; both edges are the same on a line. The
+// alert's own price and condition hold the edge price would reach first, so a version of the app
+// that knows nothing of zones still fires it there.
+export interface AlertZone {
+  readonly low: number;
+  readonly high: number;
+  // The drawing's own text, such as "1H POI"; empty without one.
+  readonly label: string;
+  readonly drawingId: string;
+  // Price is between the edges, so the alert waits for it to leave first.
+  readonly isInside: boolean;
+}
+
 export interface PriceAlert {
   readonly id: string;
   readonly symbol: string;
@@ -20,6 +33,7 @@ export interface PriceAlert {
   readonly createdAt: number;
   readonly triggeredAt: number | null;
   readonly isEnabled: boolean;
+  readonly zone?: AlertZone;
 }
 
 export type AlertQuote = Pick<Tick, 'bid' | 'ask'>;
@@ -47,10 +61,16 @@ export function movedAlert(alert: PriceAlert, price: number, quote: AlertQuote |
 }
 
 export function evaluateAlert(alert: PriceAlert, tick: Tick, profileId: string | null): boolean {
-  if (!isArmed(alert) || !isWatchedOn(alert, profileId) || alert.symbol !== tick.symbol) return false;
+  if (alert.zone?.isInside || !isArmed(alert) || !isWatchedOn(alert, profileId) || alert.symbol !== tick.symbol) return false;
   const condition = conditionOf(alert.condition);
   const value = tick[condition.field];
   return Number.isFinite(value) && value > 0 && (condition.isAbove ? value >= alert.price : value <= alert.price);
+}
+
+function isAlertZone(value: unknown): value is AlertZone {
+  if (!value || typeof value !== 'object') return false;
+  const { low, high, label, isInside, drawingId } = value as AlertZone;
+  return typeof drawingId === 'string' && typeof label === 'string' && typeof isInside === 'boolean' && Number.isFinite(low) && low > 0 && Number.isFinite(high) && high >= low;
 }
 
 export function restoreAlerts(value: unknown): PriceAlert[] {
@@ -58,5 +78,6 @@ export function restoreAlerts(value: unknown): PriceAlert[] {
   return value.filter((item): item is PriceAlert => item && typeof item === 'object' &&
     typeof item.id === 'string' && typeof item.symbol === 'string' && typeof item.profileId === 'string' &&
     alertConditions.some((condition) => condition.key === item.condition) && Number.isFinite(item.price) && item.price > 0 &&
-    Number.isFinite(item.createdAt) && (item.triggeredAt === null || Number.isFinite(item.triggeredAt)) && typeof item.isEnabled === 'boolean');
+    Number.isFinite(item.createdAt) && (item.triggeredAt === null || Number.isFinite(item.triggeredAt)) && typeof item.isEnabled === 'boolean' &&
+    (item.zone === undefined || isAlertZone(item.zone)));
 }

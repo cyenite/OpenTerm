@@ -164,7 +164,8 @@ Signals for the same account execute one at a time, in the order they arrive.
 
 ## Notifications
 
-A source can report results to Discord, Slack or Telegram, or to any HTTPS endpoint as JSON.
+A source can report results to Discord, Slack or Telegram, or to any HTTPS endpoint as JSON. The same
+channels can carry [price alerts](trading.md#price-alerts).
 
 ```json
 { "event": "executed", "title": "...", "message": "...", "time": "2026-10-14T08:00:00.000Z", "source": "openterm" }

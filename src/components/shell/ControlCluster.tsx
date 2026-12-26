@@ -33,6 +33,7 @@ function viewItems(): MenuItem[] {
     { label: '', isSeparator: true },
     ...(mode === 'trade' ? [{ label: 'Drawing Toolbar', isChecked: state.isTradeDrawingToolbarShown, action: () => togglePanel('isTradeDrawingToolbarShown') }] : []),
     ...(mode === 'analysis' ? [{ label: 'Positions on Charts', isChecked: state.isAnalysisPositionsShown, action: toggleAnalysisPositions }] : []),
+    ...(mode === 'backtest' ? [] : [{ label: 'Sessions and Clock', isChecked: state.isClockBarShown, action: () => togglePanel('isClockBarShown') }]),
     { label: 'Data Window', shortcut: 'Ctrl+D', action: () => showSide('data') },
     { label: '', isSeparator: true },
     { label: 'Full Screen', shortcut: 'F11', action: toggleFullScreen },

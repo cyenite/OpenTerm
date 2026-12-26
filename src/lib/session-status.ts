@@ -1,4 +1,4 @@
-import { marketSessions, nextSessionOpen, type MarketSessionKey } from '../../src/lib/market-sessions';
+import { marketSessions, nextSessionOpen, type MarketSessionKey } from './market-sessions';
 
 export interface SessionBand {
   readonly start: number;
@@ -34,4 +34,18 @@ export function sessionStatuses(now: number): SessionStatus[] {
     const nextOpen = bands.find((band) => band.start > now)?.start ?? nextSessionOpen(session.key, now);
     return { key: session.key, label: session.label, isOpen: !!current, changeAt: current ? current.end : nextOpen, bands };
   });
+}
+
+// What a trader waits for: the open session that closes first, or the next to open when none is.
+export function nextSessionChange(statuses: readonly SessionStatus[]): SessionStatus {
+  const open = statuses.filter((status) => status.isOpen);
+  return (open.length ? open : statuses).reduce((first, status) => (status.changeAt < first.changeAt ? status : first));
+}
+
+// Rounded up, so a session with seconds to go never reads as over.
+export function timeLeft(ms: number): string {
+  const minutes = Math.max(0, Math.ceil(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }

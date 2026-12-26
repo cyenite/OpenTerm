@@ -8,8 +8,8 @@ export function DataWindow() {
   const { bar, digits } = state;
   const rows: [string, string][] = bar
     ? [
-        ['Date', formatTime(bar.time * 1000, state.hasSeconds).split(' ')[0]],
-        ['Time', formatTime(bar.time * 1000, state.hasSeconds).split(' ')[1]],
+        ['Date', formatTime(state.shownTime, state.hasSeconds).split(' ')[0]],
+        ['Time', formatTime(state.shownTime, state.hasSeconds).split(' ')[1]],
         ['Open', formatPrice(bar.open, digits)],
         ['High', formatPrice(bar.high, digits)],
         ['Low', formatPrice(bar.low, digits)],

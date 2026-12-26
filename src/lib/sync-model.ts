@@ -1,6 +1,7 @@
 import { restoreSettings } from '@meridian/charts/settings';
 import { markets, type Market } from '../../shared/protocol';
 import type { Json, SyncSourceChange } from '../../shared/sync';
+import { isChartTimeZone } from './chart-time-zone';
 import { drawingSyncs, isLayoutKey, layoutOf, layoutSyncs, restoreSizes, type LayoutKey, type SplitSizes } from './chart-layouts';
 import { migrateDrawing, type Drawing } from './chart-model';
 import { makeTab, workspaceColors, type ChartTab } from './chart-tabs';
@@ -163,6 +164,7 @@ export const templateRecord = (template: ChartTemplate): Json => toJson({ settin
 const workspacePreferenceChecks: Readonly<Record<string, (value: Json) => boolean>> = {
   theme: (value) => typeof value === 'string' && !!value,
   look: (value) => isObject(value),
+  chartTimeZone: (value) => isChartTimeZone(value),
   drawingSync: (value) => drawingSyncs.some((candidate) => candidate.key === value),
   isCrosshairSyncedByDefault: (value) => typeof value === 'boolean',
   replayMode: (value) => replayModes.some((candidate) => candidate.key === value),
@@ -178,6 +180,7 @@ export function workspacePreferences(state: WorkspaceState): Json {
   return toJson({
     theme: state.theme,
     look: toJson(state.look),
+    chartTimeZone: state.chartTimeZone,
     drawingSync: state.drawingSync,
     isCrosshairSyncedByDefault: state.isCrosshairSyncedByDefault,
     replayMode: state.replayMode,
@@ -207,6 +210,7 @@ function applyWorkspacePreferences(state: WorkspaceState, value: JsonObject): Pa
   const known = (key: string) => key in value && !!workspacePreferenceChecks[key];
   if (known('theme')) patch.theme = value.theme as string;
   if (known('look')) patch.look = restoreLook(value.look);
+  if (known('chartTimeZone')) patch.chartTimeZone = value.chartTimeZone as string;
   if (known('drawingSync')) patch.drawingSync = value.drawingSync as WorkspaceState['drawingSync'];
   if (known('isCrosshairSyncedByDefault')) patch.isCrosshairSyncedByDefault = value.isCrosshairSyncedByDefault as boolean;
   if (known('replayMode')) patch.replayMode = value.replayMode as WorkspaceState['replayMode'];

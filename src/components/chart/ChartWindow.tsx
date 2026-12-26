@@ -8,6 +8,7 @@ import { replayTradingHint, useIsReplayingChart } from '../../lib/replay-session
 import type { IndicatorConfig } from '../../lib/chart-model';
 import { priceAlerts } from '../../lib/price-alerts';
 import { isArmed, isWatchedOn } from '../../lib/price-alerts-model';
+import { drawingAlertActions } from '../../lib/zone-alerts';
 import { AlertOverlay } from './AlertOverlay';
 import { cursor } from '../../lib/cursor';
 import { tickBars } from '../../lib/mt5-provider';
@@ -34,6 +35,8 @@ import { SigningIn } from '../ui/SigningIn';
 import { pineScriptsReady } from '../../lib/pine/pine-scripts';
 import { activeBacktest, backtest, useIsBacktestingChart } from '../../lib/backtest/runtime';
 import { isOnBrokerClock, planOf, syntheticSources } from '../../lib/synthetics/plans';
+import { shownChartTime } from '../../lib/chart-time-zone';
+import { useChartTimeOffset } from '../../lib/chart-time';
 import { ChartStatus } from './ChartStatus';
 import { SyntheticStatus } from './SyntheticStatus';
 import { netOf } from '../../lib/backtest/stats';
@@ -115,6 +118,11 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   const digits = spec?.digits ?? listing?.digits ?? 5;
   const description = spec?.description ?? listing?.description;
   const clockOffsetMs = useStore(session, (state) => (hasBrokerClock ? (state.account?.utcOffsetSeconds ?? 0) * 1000 : 0));
+  // A backtest, its trade lists and its notes all speak the bars' own time, so its charts do too.
+  const zoneOffset = useChartTimeOffset(chart.symbol);
+  const timeOffset = isBacktesting ? null : zoneOffset;
+  const timeOffsetRef = useRef(timeOffset);
+  timeOffsetRef.current = timeOffset;
   const activeRef = useRef(isActive);
   activeRef.current = isActive;
   const liteRef = useRef(isLite);
@@ -210,7 +218,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       if (!sameSettings(settings, chartRef.current.settings)) updateChart(chartRef.current.id, { settings });
     });
     meridian.onHover((hover) => {
-      if (activeRef.current) cursor.set(hoverToCursor(hover, chartRef.current.symbol));
+      if (activeRef.current) cursor.set({ ...hoverToCursor(hover, chartRef.current.symbol), shownTime: hover.ohlc ? shownChartTime(hover.ohlc.time, timeOffsetRef.current, timeframeSeconds(chartRef.current.timeframe) * 1000) : 0 });
     });
     const stopLayoutSync = startLayoutSync(current.id, meridian);
     const detachReplay = attachReplay(current.id, meridian);
@@ -346,14 +354,16 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   useEffect(() => instance?.setVolume(chart.isVolumeShown), [instance, chart.isVolumeShown]);
   useEffect(() => instance?.setDigits(digits), [instance, digits]);
   useEffect(() => instance?.setClockOffset(clockOffsetMs), [instance, clockOffsetMs]);
+  useEffect(() => instance?.setTimeOffset(timeOffset), [instance, timeOffset]);
   // A replayed or backtested chart is not at the price an alert waits for.
   const isAlertMovable = !isReplaying && !isBacktesting;
   const alerts = useStore(priceAlerts, (state) => state.alerts.filter((alert) => alert.symbol === chart.symbol && isWatchedOn(alert, profileId) && isArmed(alert)));
   useEffect(() => {
-    const lines: MeridianPriceLine[] = alerts.map((alert) => ({ id: `alert-${alert.id}`, price: alert.price, color: theme.ui.warn, style: 'dashed', ...(isAlertMovable ? {} : { label: 'Alert' }) }));
+    const lines: MeridianPriceLine[] = alerts.filter((alert) => !alert.zone).map((alert) => ({ id: `alert-${alert.id}`, price: alert.price, color: theme.ui.warn, style: 'dashed', ...(isAlertMovable ? {} : { label: 'Alert' }) }));
     if (ask) lines.push({ id: 'ask', price: ask, color: theme.chart.askLine, style: 'dotted' });
     instance?.setPriceLines(lines);
   }, [instance, ask, theme, alerts, isAlertMovable]);
+  useEffect(() => instance?.setDrawingActions(isAlertMovable ? (drawing) => drawingAlertActions(chart.symbol, drawing) : null), [instance, chart.symbol, isAlertMovable, alerts]);
   useEffect(() => void requireSymbols([chart.symbol]), [chart.symbol]);
   // A backtest marks its trades on the bars they opened and closed in.
   useEffect(() => {

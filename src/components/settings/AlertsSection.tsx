@@ -1,13 +1,18 @@
 import { alertOptions, deliverTest } from '../../lib/alert-delivery';
+import { automationStore } from '../../lib/automation';
 import { journalingStore } from '../../lib/journaling';
 import { isWeb } from '../../lib/platform';
 import { useStore } from '../../lib/store';
+import { NotificationsEditor, type ChannelStart } from '../ui/NotificationsEditor';
 import { SwitchRow } from '../ui/SwitchRow';
+
+const alertChannel: ChannelStart = { kind: 'telegram', name: 'Telegram', events: ['alert'] };
 
 // Email shows only with a journaling connection whose platform says it can send alert emails.
 export function AlertsSection() {
   const { isSoundOn, isEmailOn, isNotificationOn } = useStore(alertOptions, (state) => state);
   const journal = useStore(journalingStore, (state) => state.view);
+  const channels = useStore(automationStore, (state) => state.webhooks);
   return (
     <>
       <h2 className="settings-title">Alerts</h2>
@@ -25,6 +30,12 @@ export function AlertsSection() {
           </div>
         </div>
       </div>
+      {!isWeb && channels && (
+        <section className="alert-channels" aria-label="Telegram and other channels">
+          <h3 className="cap">Telegram and other channels</h3>
+          <NotificationsEditor targets={channels.notifications} newChannel={alertChannel} lead="Every channel with Price alerts on gets a message when an alert fires. For Telegram, make a bot with @BotFather, send it a message, then enter its token and your chat id." />
+        </section>
+      )}
     </>
   );
 }

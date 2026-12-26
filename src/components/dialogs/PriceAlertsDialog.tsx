@@ -50,7 +50,7 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
     const watched = alertSymbols();
     const visible = symbol && !watched.includes(symbol) ? [symbol, ...watched] : watched;
     return <Dialog title="Price Alerts" width={650}>
-      <p className="is-muted">An alert fires once, while OpenTerm is running. A broker's symbol needs its account connected. Drag an alert's line on the chart to move it.</p>
+      <p className="is-muted">An alert fires once, while OpenTerm is running. A broker's symbol needs its account connected. Drag an alert's line on the chart to move it. To be told when price reaches a zone, select a rectangle on the chart and press its bell.</p>
       <form className="order-form" onSubmit={(event) => { event.preventDefault(); void this.save(); }}>
         <label className="form-line"><span>Symbol</span><select value={symbol} onChange={(event) => this.setState({ symbol: event.target.value })}>{visible.map((name) => <option key={name} value={name}>{feedSymbol(name)}</option>)}</select></label>
         <label className="form-line"><span>Condition</span><select value={condition} onChange={(event) => this.setState({ condition: event.target.value as AlertCondition })}>{alertConditions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
@@ -58,7 +58,7 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
         <button type="submit">Add alert</button>
       </form>
       {error && <p role="alert" className="is-loss">{error}</p>}
-      <div className="scroll" style={{ maxHeight: 260 }}><table className="grid"><thead><tr><th>Symbol</th><th>Condition</th><th>Price</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{alerts.map((alert) => <tr key={alert.id}><td>{feedSymbol(alert.symbol)}</td><td>{alertConditions.find((item) => item.key === alert.condition)?.label}</td><td>{alert.price}</td><td>{alert.triggeredAt ? 'Triggered' : isWatchedOn(alert, session.get().profileId) ? 'Armed' : 'Inactive account'}</td><td><button onClick={() => removeAlert(alert.id)}>Remove</button></td></tr>)}</tbody></table>{!alerts.length && <p>No price alerts.</p>}</div>
+      <div className="scroll" style={{ maxHeight: 260 }}><table className="grid"><thead><tr><th>Symbol</th><th>Condition</th><th>Price</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{alerts.map((alert) => <tr key={alert.id}><td>{feedSymbol(alert.symbol)}</td><td>{alert.zone ? alert.zone.label || (alert.zone.low === alert.zone.high ? 'Reaches a line' : 'Reaches a zone') : alertConditions.find((item) => item.key === alert.condition)?.label}</td><td>{alert.zone && alert.zone.low !== alert.zone.high ? `${alert.zone.low} - ${alert.zone.high}` : alert.price}</td><td>{alert.triggeredAt ? 'Triggered' : isWatchedOn(alert, session.get().profileId) ? 'Armed' : 'Inactive account'}</td><td><button onClick={() => removeAlert(alert.id)}>Remove</button></td></tr>)}</tbody></table>{!alerts.length && <p>No price alerts.</p>}</div>
       <div className="dialog-actions"><button onClick={() => { closeDialog(); openSettings('alerts'); }}>Alert settings</button><button onClick={closeDialog}>Close</button></div>
     </Dialog>;
   }

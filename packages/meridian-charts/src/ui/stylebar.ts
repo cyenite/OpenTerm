@@ -6,6 +6,14 @@ import { iconSvg } from './icons';
 import type { MenuEntry } from './menu';
 import { element } from './styles';
 
+// Something the host offers for a drawing, on its toolbar and in its menu.
+export interface DrawingAction {
+  readonly icon: string;
+  readonly label: string;
+  readonly isOn?: boolean;
+  readonly action: () => void;
+}
+
 export interface StyleBarActions {
   setStyle: (patch: Partial<DrawingStyle>) => void;
   templates: () => TemplateListActions;
@@ -59,7 +67,7 @@ export class StyleBar {
     this.bar.style.display = 'none';
   }
 
-  show(drawing: SerializedDrawing, options: { isFillable: boolean; hasText: boolean; lineWidths?: readonly number[] }): void {
+  show(drawing: SerializedDrawing, options: { isFillable: boolean; hasText: boolean; lineWidths?: readonly number[]; hostActions?: readonly DrawingAction[] }): void {
     // A colour picked in an open picker restyles the drawing, which shows the bar again; the
     // picker stays open, as in TradingView, and has already updated its own button.
     if (this.closePopup && this.drawingId === drawing.id) return;
@@ -96,6 +104,12 @@ export class StyleBar {
     const styleButton = this.button('Style', (self) => this.toggle(self, () => this.openList(self, lineStyles.map((option) => ({ label: option.label, sample: lineSample(option.value, 1), isOn: style.lineStyle === option.value, pick: () => this.actions.setStyle({ lineStyle: option.value }) })))));
     lineSample(style.lineStyle, 1)(styleButton);
     element('span', 'mc-stylebar-sep', this.bar);
+    for (const { icon, label, isOn, action } of options.hostActions ?? []) {
+      const button = this.button(label, action);
+      button.innerHTML = iconSvg(icon, 24);
+      button.classList.toggle('is-active', !!isOn);
+      button.setAttribute('aria-pressed', String(!!isOn));
+    }
     this.button('Settings', () => this.actions.openSettings()).innerHTML = iconSvg('settings', 24);
     this.button(drawing.locked ? 'Unlock' : 'Lock', () => this.actions.toggleLock()).innerHTML = iconSvg(drawing.locked ? 'lock' : 'unlock', 24);
     this.button('Remove', () => this.actions.remove()).innerHTML = iconSvg('trash', 24);
