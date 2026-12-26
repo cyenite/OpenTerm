@@ -8,6 +8,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Lighter when prices move fast.** The app takes in a trading account's prices once per screen update
+  instead of once per price, so busy markets keep the charts and lists smooth. Price alerts still check
+  every price, also while the window is hidden.
+- **Faster start.** Order tickets, dialogs, pages, the backtest and the AI agent's panel load just after
+  the first charts instead of before them.
+- **Less work while nothing moves.** Trade lines, backtest marks and the agent's levels follow the chart
+  only when it is drawn again, instead of checking their places on every screen update.
+- **No MetaTrader connection without a MetaTrader account.** OpenTerm no longer keeps a hidden browser page
+  open for MT5 when no MT5 account is saved, or when another platform's account logs in at start.
+- **Live synthetic symbols cost less.** A new price works out only the newest bar of a chart such as DXY.
+- **Price colour on the phone.** The price at the top of OpenTerm Charts turns green or red for a moment
+  and back, without the fade that kept the phone busy.
+
+### Fixed
+
+- **An alert's email named the price before the one that fired it.** It now names the price that reached the
+  alert.
+
 ## [2.6.0] - 2026-12-24
 
 ### Added
