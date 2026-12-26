@@ -1,4 +1,4 @@
-import type { BaseUpdater, UpdateInfo } from 'electron-updater';
+import type { BaseUpdater, UpdateDownloadedEvent, UpdateInfo } from 'electron-updater';
 import { releaseUrl, type UpdateMethod, type UpdateMethods, type UpdateSettings, type UpdateState } from '../shared/updates';
 import { JsonStore } from './json-store';
 
@@ -16,11 +16,15 @@ export interface UpdateServiceOptions {
   readonly canInstall: boolean;
   readonly isPasswordAsked: boolean;
   readonly isInstalledAtExit: boolean;
+  // The version a previous restart could not install, null on every other start.
+  readonly failedVersion: string | null;
+  // Installs the downloaded file without electron-updater, null when electron-updater can do it.
+  readonly installOutside: ((file: string) => boolean) | null;
   readonly quit: () => void;
   readonly send: (state: UpdateState) => void;
   readonly journal: (message: string) => void;
   readonly openExternal: (url: string) => Promise<void>;
-  readonly relaunch: (execPath: string | null) => void;
+  readonly relaunch: (execPath: string | null, failedVersion: string | null) => void;
   readonly confirmRestart: (version: string) => Promise<boolean>;
 }
 
@@ -33,6 +37,7 @@ function parseSettings(value: unknown): UpdateSettings {
 // update installs only when the user restarts for it or quits normally.
 export class UpdateService {
   private timer: ReturnType<typeof setInterval> | undefined;
+  private readyFile: string | null = null;
   private movedAppImage: string | null = null;
   private isInstalling = false;
   private isManualCheck = false;
@@ -64,6 +69,8 @@ export class UpdateService {
     updater.on('update-downloaded', (info) => this.onDownloaded(info));
     updater.on('error', (error) => this.onError(error));
     updater.on('appimage-filename-updated', (file) => { this.movedAppImage = file; });
+    const { failedVersion } = this.options;
+    if (failedVersion) this.options.journal(`OpenTerm ${failedVersion} was not installed, so this is still the previous version. Choose Restart to update to try again, or install it from ${releaseUrl(failedVersion)}.`);
     this.applyAutomatic(settings.isAutomatic);
     if (settings.isAutomatic) void this.check(false);
   }
@@ -132,10 +139,15 @@ export class UpdateService {
   // prompt, so they run once the windows are gone (quitAndInstall left a frozen window up). The app
   // comes back even when the install fails, on the old version, rather than staying closed.
   installAtExit(): void {
-    if (!this.isRestartPending) return;
+    const { updater, relaunch, installOutside } = this.options;
+    const isRestart = this.isRestartPending;
     this.isRestartPending = false;
-    this.options.updater.install(true, false);
-    this.options.relaunch(this.movedAppImage);
+    if (!isRestart && !(installOutside && this.readyFile)) return;
+    const isInstalled = installOutside && this.readyFile ? installOutside(this.readyFile) : updater.install(true, false);
+    // electron-updater's own quit handler runs next and would try the same file again.
+    this.readyFile = null;
+    updater.autoInstallOnAppQuit = false;
+    if (isRestart) relaunch(this.movedAppImage, isInstalled ? null : this.readyVersion);
   }
 
   async setAutomatic(isAutomatic: boolean): Promise<UpdateState> {
@@ -178,6 +190,7 @@ export class UpdateService {
   // electron-updater deletes the version it held when the next one fails to download.
   private follow(download: Promise<unknown>): void {
     const active = download.then(() => undefined, () => {
+      this.readyFile = null;
       this.readyVersion = null;
       if (this.state.phase === 'downloaded') this.set({ phase: 'available' });
     }).finally(() => { if (this.activeDownload === active) this.activeDownload = null; });
@@ -223,8 +236,9 @@ export class UpdateService {
     this.options.journal(`Downloading OpenTerm ${this.state.version}: ${quarter * 25}%.`);
   }
 
-  private onDownloaded(info: UpdateInfo): void {
+  private onDownloaded(info: UpdateDownloadedEvent): void {
     const isKnown = info.version === this.readyVersion;
+    this.readyFile = info.downloadedFile;
     this.readyVersion = info.version;
     if (this.state.phase === 'restarting') return;
     this.showReady();
