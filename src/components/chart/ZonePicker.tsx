@@ -50,7 +50,7 @@ export function ZonePicker({ anchor, placement, onClose }: ZonePickerProps) {
       <div onKeyDown={move}>
         <label className="inp zone-search">
           <Glyph name="search" size={14} />
-          <input className="plain" type="search" value={query} placeholder="Search time zones" aria-label="Search time zones" spellCheck={false} autoComplete="off" autoFocus onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && shown[0]) choose(shown[0].zone); }} />
+          <input className="plain" type="search" value={query} placeholder="Search time zones" aria-label="Search time zones" spellCheck={false} autoComplete="off" data-autofocus onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && shown[0]) choose(shown[0].zone); }} />
         </label>
         <div ref={list} className="zone-list scroll" role="listbox" aria-label="Time zones">
           {shown.map((choice) => (
