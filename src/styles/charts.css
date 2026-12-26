@@ -363,3 +363,24 @@
 .platform-web .drawing-rail .mc-rail { width: 48px; align-items: flex-start; padding-left: 4px; }
 .platform-web .drawing-rail .mc-arrow { right: -13px; }
 .platform-web .drawing-rail .mc-rail-sep { margin-left: 5px; }
+
+/* The strip under the charts: quiet, and never under the side panel. The charts end above it. */
+.chart-body.has-clock .chart-area { bottom: 26px; }
+.chart-body.has-clock :is(.replay-toolbar, .backtest-transport) { bottom: 70px; }
+.app:has(.chart-body.has-clock) .stage-notices { bottom: 66px; }
+.chart-clock-bar { position: absolute; z-index: var(--z-legend); left: var(--under, 0px); right: 0; bottom: 0; height: 26px; padding: 0 var(--space-8); display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); border-top: 1px solid var(--sep); font-size: 11.5px; color: var(--label2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.a5 .clock-item { display: inline-flex; align-items: center; gap: var(--space-8); height: 22px; min-height: 22px; padding: 0 var(--space-8); border-radius: calc(var(--radius-control) * var(--rs)); }
+.a5 .clock-item:is(:hover, [aria-expanded="true"]) { background: var(--fill); color: var(--label); }
+.clock-time { color: var(--label); font-weight: 600; }
+.clock-rule { width: 1px; height: 12px; background: var(--sep); }
+.session-dots { display: inline-flex; gap: 3px; }
+.session-dots .dot { width: 5px; height: 5px; }
+.session-line .dot { display: inline-block; margin-right: var(--space-8); }
+.session-line { font-variant-numeric: tabular-nums; }
+.a5 .zone-search { height: 32px; margin-bottom: var(--space-6); color: var(--label2); }
+.a5 .zone-search > input { height: 30px; color: var(--label); }
+.zone-search > input::-webkit-search-cancel-button { display: none; }
+.zone-list { position: relative; height: 288px; overflow-y: auto; }
+.zone-list > .row { width: 100%; }
+.zone-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a5 .zone-list > .is-on { background: var(--accent-soft); color: var(--accent-ink); }

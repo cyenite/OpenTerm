@@ -20,7 +20,8 @@ interface Drag {
 const LABEL_GAP = 18;
 
 // The handles of the armed alerts' lines: drag one to another price, or remove it with its cross.
-// The chart draws the lines themselves, so while one is dragged its old place stays in view.
+// The chart draws the lines themselves, so while one is dragged its old place stays in view. An
+// alert on a drawing has only its label, at the edge price reaches first, and moves with the drawing.
 export function AlertOverlay({ alerts, digits, controller }: AlertOverlayProps) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const linesRef = useRef<readonly OverlayLine[]>([]);
@@ -29,11 +30,11 @@ export function AlertOverlay({ alerts, digits, controller }: AlertOverlayProps) 
   const lines = alerts.map((alert): OverlayLine => ({
     id: alert.id,
     role: 'alert',
-    label: 'Alert',
+    label: !alert.zone ? 'Alert' : alert.zone.label ? `Alert: ${alert.zone.label}` : alert.zone.low === alert.zone.high ? 'Line alert' : 'Zone alert',
     price: drag?.id === alert.id ? drag.price : alert.price,
-    title: 'Drag to move this alert',
+    title: !alert.zone ? 'Drag to move this alert' : alert.zone.isInside ? 'Fires when price leaves the drawing and comes back. Move the drawing to move this alert.' : 'Fires when price reaches the drawing. Move the drawing to move this alert.',
     closeLabel: 'Remove alert',
-    isDraggable: true,
+    isDraggable: !alert.zone,
     onClose: () => removeAlert(alert.id),
   }));
   linesRef.current = lines;

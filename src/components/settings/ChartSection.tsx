@@ -1,7 +1,10 @@
+import { useRef, useState } from 'react';
 import { chartInstance } from '../../lib/chart-instances';
 import { confirmAction } from '../../lib/confirm';
 import { useStore } from '../../lib/store';
 import { activeChart, chartTypes, loadTemplate, openDialog, workspace } from '../../lib/workspace';
+import { zoneName } from '../../lib/chart-time-zone';
+import { ZonePicker } from '../chart/ZonePicker';
 import { Glyph } from '../ui/Glyph';
 
 const typeLabel = (type: string | undefined) => chartTypes.find((item) => item.key === type)?.label ?? 'Chart';
@@ -17,6 +20,20 @@ async function removeTemplate(name: string): Promise<void> {
   if (isConfirmed) workspace.set((state) => ({ templates: state.templates.filter((template) => template.name !== name) }));
 }
 
+function TimeZoneCard() {
+  const zone = useStore(workspace, (state) => state.chartTimeZone);
+  const button = useRef<HTMLButtonElement>(null);
+  const [isPicking, setIsPicking] = useState(false);
+  return (
+    <section className="card st-pad" aria-label="Time zone">
+      <div className="st-ttl">Time zone</div>
+      <p className="st-sub">Every chart prints its times in one zone. Broker time shows them as the broker sends them; data feeds send UTC. Trade lists, reports and backtests stay in broker time.</p>
+      <div className="st-row"><button ref={button} type="button" className="pill st-btn tap" aria-haspopup="dialog" aria-expanded={isPicking} onClick={() => setIsPicking((isOpen) => !isOpen)}>{zoneName(zone)}</button></div>
+      {isPicking && <ZonePicker anchor={button} placement="below-start" onClose={() => setIsPicking(false)} />}
+    </section>
+  );
+}
+
 // What new charts start with, and the saved chart templates. Everything else about a chart belongs
 // to that chart, in its own Chart Settings.
 export function ChartSection() {
@@ -28,7 +45,7 @@ export function ChartSection() {
   return (
     <>
       <h2 className="settings-title">Chart</h2>
-      <p className="settings-lead">Colours, scales and the status line belong to each chart: change them in its Chart Settings. Here are the settings new charts start with, and your chart templates.</p>
+      <p className="settings-lead">Colours, scales and the status line belong to each chart: change them in its Chart Settings. Here are the settings new charts start with, the time zone of every chart, and your chart templates.</p>
       <div className="settings-columns">
         <div className="settings-column">
           <section className="card st-pad" aria-label="New charts">
@@ -44,6 +61,7 @@ export function ChartSection() {
             <p className="st-sub">{chartName ? `The active chart is ${chartName}.` : 'No chart is open.'} Its Chart Settings hold its colours, grid, scales, status line and margins.</p>
             <div className="st-row"><button type="button" className="st-go tap" aria-disabled={!chart} onClick={() => { if (chart) openChartSettings(chart.id); }}>Open Chart Settings</button></div>
           </section>
+          <TimeZoneCard />
         </div>
         <section className="card st-tpl" aria-label="Templates">
           <div className="cap">Templates</div>

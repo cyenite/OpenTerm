@@ -1,6 +1,7 @@
 import { formatCountdown, formatCrosshairTime, formatDuration, formatPrice, formatValue, precisionOf } from './core/format';
 import { measuredLabel, PriceScale, type ScaleMode } from './core/price-scale';
 import { TimeScale } from './core/time-scale';
+import { shiftTime, unshiftTime, type TimeOffset } from './core/time-offset';
 import { timeTicks } from './core/time-ticks';
 import { barEnd, mergeDetail, nextReplayTime as replayTimeAfter, replayOpening, revealReplay } from './core/replay';
 import { isTimeframe, timeframeMs, timeUnits } from './core/timeframes';
@@ -15,12 +16,12 @@ import { isVisibleColor, paintMarkers, paintObjects, paintTables, type StudyView
 import { getStudy, resolveInputs, studyCaption } from './studies/registry';
 import { listThemes, readableTextOn, type MeridianTheme } from './themes';
 import type { Bar, DataProvider, DrawingPoint, DrawingStyle, DrawingTemplate, DrawingTemplateStore, InputValue, PriceStyle, SerializedDrawing, StudyBand, StudyDefinition, StudyOutput, StudyPlot, StudyRequest } from './types';
-import { askTemplateName, confirmRemove, fieldValues, openDialog, type Field, type TemplateListActions } from './ui/dialog';
+import { askTemplateName, confirmRemove, fieldValues, openDialog, type Field, type FieldValue, type FieldValues, type TemplateListActions } from './ui/dialog';
 import { Legend, type LegendEntry, type LegendValue } from './ui/legend';
 import { openMenu, separator, type MenuEntry } from './ui/menu';
 import { ObjectTree } from './ui/object-tree';
 import { ReplayBar } from './ui/replay-bar';
-import { StyleBar } from './ui/stylebar';
+import { StyleBar, type DrawingAction } from './ui/stylebar';
 import { ensureStyles, element, isTag } from './ui/styles';
 import { iconSvg } from './ui/icons';
 import { candleWidths } from './core/candles';
@@ -521,6 +522,8 @@ export class MeridianChart {
   private isAway = false;
   private isCrosshairFrame = false;
   private clockOffsetMs = 0;
+  private drawingActions: ((drawing: SerializedDrawing) => readonly DrawingAction[]) | null = null;
+  private timeOffset: TimeOffset | null = null;
   private generation = 0;
   private depth: number;
   private isPaging = false;
@@ -873,6 +876,29 @@ export class MeridianChart {
     if (this.clockOffsetMs === offsetMs) return;
     this.clockOffsetMs = offsetMs;
     this.invalidate();
+  }
+
+  // What the host adds to a drawing's toolbar and menu. Pass a new function when the answer may have
+  // changed: the toolbar in view is drawn again.
+  setDrawingActions(actionsFor: ((drawing: SerializedDrawing) => readonly DrawingAction[]) | null): void {
+    if (this.drawingActions === actionsFor) return;
+    this.drawingActions = actionsFor;
+    this.showSelection();
+  }
+
+  // Shows bar times in another time zone; null shows them as given. Only what is printed moves:
+  // bars, drawings and every time exchanged with the host keep the clock that stamped them.
+  setTimeOffset(offsetAt: TimeOffset | null): void {
+    if (this.timeOffset === offsetAt) return;
+    this.timeOffset = offsetAt;
+    this.invalidate();
+  }
+
+  // A daily or longer bar is a trading day, not an instant, so its date stays the same everywhere.
+  private readonly shownTime = (time: number): number => (this.timeOffset && this.interval < timeUnits.DAY ? shiftTime(time, this.timeOffset) : time);
+
+  private barTimeOf(shown: number): number {
+    return this.timeOffset && this.interval < timeUnits.DAY ? unshiftTime(shown, this.timeOffset) : shown;
   }
 
   // Fires when a click or a pan of the plot ends, with the opening time of the bar under the
@@ -2285,7 +2311,9 @@ export class MeridianChart {
     const definition = toolDefinitions.get(drawing.type);
     const isEditable = !drawing.locked && !this.isLocked;
     const templates = this.templateActions(drawing.id);
+    const hostActions = this.drawingActions?.(drawing) ?? [];
     return [
+      ...(hostActions.length ? [...hostActions.map(({ icon, label, action }) => ({ icon, label, action })), separator] : []),
       {
         label: 'Template',
         icon: 'template',
@@ -2988,7 +3016,7 @@ export class MeridianChart {
   private showSelection(): void {
     const drawing = this.selection.size === 1 ? this.selected() : undefined;
     const definition = drawing && toolDefinitions.get(drawing.type);
-    if (drawing) this.styleBar.show(drawing, { isFillable: !!definition?.isFillable, hasText: !!definition?.hasText, lineWidths: definition?.lineWidths });
+    if (drawing) this.styleBar.show(drawing, { isFillable: !!definition?.isFillable, hasText: !!definition?.hasText, lineWidths: definition?.lineWidths, hostActions: this.drawingActions?.(drawing) });
     else this.styleBar.hide();
     this.invalidate();
   }
@@ -3069,7 +3097,19 @@ export class MeridianChart {
     this.closeDialog?.();
     const before = this.snapshot();
     const original = structuredClone(drawing);
-    const valuesOf = (restyled: SerializedDrawing) => fieldValues(drawingFields(restyled, definition));
+    // The dialog reads and writes times as the axis prints them. A time left alone keeps its exact
+    // value: in the hour a clock change repeats, the printed one stands for two.
+    const fieldsOf = (shown: SerializedDrawing) => drawingFields({ ...shown, anchors: shown.anchors.map((anchor) => ({ ...anchor, time: this.shownTime(anchor.time) })) }, definition);
+    const valuesOf = (restyled: SerializedDrawing) => fieldValues(fieldsOf(restyled));
+    const withValues = (values: FieldValues) => {
+      const times = original.anchors.flatMap((anchor, index): [string, FieldValue][] => {
+        const key = `time:${index}`;
+        const time = Number(values[key]);
+        const isKept = Math.floor(time / 1000) === Math.floor(this.shownTime(anchor.time) / 1000);
+        return key in values ? [[key, isKept ? anchor.time : this.barTimeOf(time)]] : [];
+      });
+      return applyDrawingFields(original, definition, { ...values, ...Object.fromEntries(times) });
+    };
     const store = this.drawingTemplates;
     const put = (next: SerializedDrawing) => {
       this.drawingList = this.drawingList.map((candidate) => (candidate.id === id ? next : candidate));
@@ -3078,7 +3118,7 @@ export class MeridianChart {
     };
     this.closeDialog = openDialog(this.root, {
       title: drawingToolInfo.get(drawing.type)?.label ?? 'Drawing',
-      fields: drawingFields(drawing, definition),
+      fields: fieldsOf(drawing),
       focus,
       onDefaults: () => valuesOf(withTemplate(original, null, styleFor(drawing.type), definition)),
       templates: () => (store?.list(drawing.type) ?? []).map((template) => ({ label: template.name, values: valuesOf(withTemplate(original, template, styleFor(drawing.type), definition)) })),
@@ -3086,7 +3126,7 @@ export class MeridianChart {
         templateActions: {
           // Saving a template is choosing that look, so the tool's next drawing starts with it.
           save: (name, values) => {
-            const saved = applyDrawingFields(original, definition, values);
+            const saved = withValues(values);
             store.save(drawing.type, templateOf(saved, name));
             this.rememberLook(saved);
           },
@@ -3094,7 +3134,7 @@ export class MeridianChart {
         },
       } : {}),
       onChange: (values) => {
-        if (this.drawingList.some((candidate) => candidate.id === id)) put(applyDrawingFields(original, definition, values));
+        if (this.drawingList.some((candidate) => candidate.id === id)) put(withValues(values));
       },
       onCancel: () => {
         this.closeDialog = null;
@@ -3103,7 +3143,7 @@ export class MeridianChart {
       onApply: (values) => {
         this.closeDialog = null;
         if (!this.drawingList.some((candidate) => candidate.id === id)) return;
-        const next = applyDrawingFields(original, definition, values);
+        const next = withValues(values);
         this.checkpoint(before);
         put(next);
         this.rememberLook(next);
@@ -3388,7 +3428,7 @@ export class MeridianChart {
     }
     const current = this.barList[this.barList.length - 1];
     const left = replay.bars.length - this.barList.length;
-    const status = replay.isSelecting ? 'Select a bar' : left ? `${current ? formatCrosshairTime(current.time, this.interval) : ''} · ${left} bars left` : 'End of data';
+    const status = replay.isSelecting ? 'Select a bar' : left ? `${current ? formatCrosshairTime(this.shownTime(current.time), this.interval) : ''} · ${left} bars left` : 'End of data';
     this.replayBar.show({ isSelecting: replay.isSelecting, isPlaying: replay.isPlaying, status });
   }
 
@@ -3404,7 +3444,7 @@ export class MeridianChart {
       theme: { text: this.colors().text, background: ui.surfaceRaised, up: chart.up, down: chart.down, muted: ui.muted },
       formatPrice: (price) => formatPrice(price, this.precision),
       formatDuration,
-      formatTime: (time) => formatCrosshairTime(time, this.interval),
+      formatTime: (time) => formatCrosshairTime(this.shownTime(time), this.interval),
       timeToX: (time) => this.timeScale.timeToX(time),
       priceToY: (price) => scale.priceToY(price),
       bars: this.barList,
@@ -3606,7 +3646,7 @@ export class MeridianChart {
     this.settleRequestedView();
 
     const times = this.barList.map((bar) => bar.time);
-    const ticks = hasBars ? timeTicks(times, from, to, this.timeScale.spacing) : [];
+    const ticks = hasBars ? timeTicks(times, from, to, this.timeScale.spacing, undefined, this.shownTime) : [];
     const timeAxisTop = this.height - TIME_AXIS_HEIGHT;
 
     const scaleTicks = new Map(this.panes.map((pane) => [pane, pane.scale.ticks(this.formatter(pane))]));
@@ -4454,7 +4494,7 @@ export class MeridianChart {
   private timeTag(x: number, time: number): void {
     const ctx = this.context;
     const timeAxisTop = this.height - TIME_AXIS_HEIGHT;
-    const label = formatCrosshairTime(time, this.interval);
+    const label = formatCrosshairTime(this.shownTime(time), this.interval);
     ctx.font = this.scaleFont();
     const width = ctx.measureText(label).width + 16;
     const left = Math.max(0, Math.min(this.plotWidth - width, x - width / 2));

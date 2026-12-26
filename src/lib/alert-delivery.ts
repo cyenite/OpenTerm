@@ -1,7 +1,9 @@
 import type { PriceAlertEmail } from '../../shared/journaling';
 import { feedSymbol } from '../../shared/feeds';
 import { quoteOf } from './alert-commands';
+import { automation } from './automation';
 import { journaling, journalingStore } from './journaling';
+import { isWeb } from './platform';
 import { alertText, onAlertsFired } from './price-alerts';
 import { conditionOf, type PriceAlert } from './price-alerts-model';
 import { log, terminal } from './session';
@@ -69,6 +71,7 @@ export function deliverAlerts(alerts: readonly PriceAlert[]): void {
     catch (error) { report('The alert sound could not play')(error as Error); }
   }
   if (isNotificationOn) for (const alert of alerts) terminal.notify('Price alert', alertText(alert)).catch(report('The desktop notification could not be shown'));
+  if (!isWeb) automation.request('notifications.alerts', { messages: alerts.map(alertText) }).catch(report('The alert could not be sent to your channels'));
   if (isEmailOn && journalingStore.get().view?.canEmailAlerts) {
     for (const alert of alerts) journaling.request('journaling.emailAlert', emailOf(alert)).catch(report('The alert email could not be sent'));
   }

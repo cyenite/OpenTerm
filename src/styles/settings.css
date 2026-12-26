@@ -171,3 +171,6 @@ p.st-ban { margin-top: 12px; }
 .theme-shelf-count { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--label2); }
 .a5 .skin { min-width: 0; }
 .skin-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.alert-channels { margin-top: 24px; }
+.alert-channels > .cap { margin: 0 4px 8px; }

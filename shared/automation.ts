@@ -339,6 +339,7 @@ export const notificationEvents = [
   { key: 'copier', label: 'Copier failures' },
   { key: 'guard', label: 'Equity guard trips' },
   { key: 'manager', label: 'Trade manager actions' },
+  { key: 'alert', label: 'Price alerts' },
 ] as const;
 
 export type NotificationEvent = (typeof notificationEvents)[number]['key'];
@@ -456,6 +457,8 @@ export interface AutomationMethods {
   'webhooks.test': [{ sourceId: string; body: string }, SignalRecord];
   'notifications.save': [NotificationTarget[], boolean];
   'notifications.test': [NotificationTarget, boolean];
+  // Price alerts are checked in the window, which hands over the text of those that fired.
+  'notifications.alerts': [{ messages: string[] }, boolean];
 }
 
 export type AutomationMethod = keyof AutomationMethods;

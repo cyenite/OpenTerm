@@ -329,7 +329,7 @@ export function openDialog(host: HTMLElement, options: DialogOptions): () => voi
         input.type = 'datetime-local';
         input.step = '1';
         input.value = toLocalInput(field.value);
-        input.setAttribute('aria-label', `${label} (UTC)`);
+        input.setAttribute('aria-label', `${label} (chart time)`);
         controls.set(field.key, {
           read: () => (input.value ? Date.parse(`${input.value}Z`) : field.value),
           write: (value) => { input.value = toLocalInput(Number(value)); },

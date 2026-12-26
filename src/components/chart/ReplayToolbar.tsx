@@ -3,7 +3,10 @@ import { openMenuAt } from '../../lib/context-menu';
 import { cancelReplaySelection, exitReplay, replay, replayInterval, replayIntervals, setReplayInterval, setReplaySpeed, startReplay, startReplayAt, stepReplay, toggleReplayPlay } from '../../lib/replay';
 import { replaySpeeds } from '../../lib/replay-model';
 import { useStore } from '../../lib/store';
-import { workspace } from '../../lib/workspace';
+import { chartTimeOfShown, shownChartTime } from '../../lib/chart-time-zone';
+import { useChartTimeOffset } from '../../lib/chart-time';
+import { timeframeSeconds } from '../../lib/mt5-timeframes';
+import { activeChart, workspace } from '../../lib/workspace';
 import type { MenuItem } from '../MenuBar';
 import { ToolButton } from '../Toolbar';
 
@@ -12,7 +15,7 @@ const menuAbove = (event: React.MouseEvent<HTMLElement>, items: readonly MenuIte
   openMenuAt(box.left, box.top - 4, items);
 };
 
-// Chart times are broker times written as UTC, so the clock and the date field read them as UTC.
+// Takes a time as the charts print it, a wall clock written as UTC.
 const formatTime = (time: number) => new Date(time).toISOString().slice(0, 16).replace('T', ' ');
 
 // The layout's replay controls, under the charts as in TradingView: they drive every chart taking
@@ -20,13 +23,17 @@ const formatTime = (time: number) => new Date(time).toISOString().slice(0, 16).r
 export function ReplayToolbar() {
   const session = useStore(replay, (state) => state.session);
   const speed = useStore(workspace, (state) => state.replaySpeed);
+  const chart = useStore(workspace, activeChart);
+  const timeOffset = useChartTimeOffset(chart?.symbol ?? '');
   const [date, setDate] = useState<string | null>(null);
   if (!session) return null;
   const interval = replayInterval(session);
+  const chartInterval = chart ? timeframeSeconds(chart.timeframe) * 1000 : 0;
+  const shownTime = session.time === null ? null : shownChartTime(session.time, timeOffset, chartInterval);
   const isRunning = session.time !== null && !session.isSelecting;
   const starts: MenuItem[] = [
     { label: 'Select Bar', action: () => startReplay() },
-    { label: 'Select Date...', action: () => setDate(session.time === null ? '' : formatTime(session.time).replace(' ', 'T')) },
+    { label: 'Select Date...', action: () => setDate(shownTime === null ? '' : formatTime(shownTime).replace(' ', 'T')) },
     { label: 'First Available Date', action: () => startReplayAt('first') },
     { label: 'Random Bar', action: () => startReplayAt('random') },
   ];
@@ -38,10 +45,10 @@ export function ReplayToolbar() {
   ];
   const status = session.isSelecting
     ? `Click a bar on ${session.chartIds.length > 1 ? 'any chart' : 'the chart'} to start the replay${session.time === null ? '' : ', or press Escape to carry on'}`
-    : session.time === null ? '' : formatTime(session.time);
+    : shownTime === null ? '' : formatTime(shownTime);
   const goToDate = () => {
     const time = date ? Date.parse(`${date}Z`) : NaN;
-    if (Number.isFinite(time)) startReplayAt(time);
+    if (Number.isFinite(time)) startReplayAt(chartTimeOfShown(time, timeOffset, chartInterval));
     setDate(null);
   };
 

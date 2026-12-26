@@ -91,6 +91,21 @@ chart and with its templates; colours you leave unchanged follow the theme.
 When a tab shows several charts, the others mirror the crosshair at the same time (and price, on the
 same symbol). See [Chart layouts](#chart-layouts) for this and the other sync options.
 
+### Time zone, clock and sessions
+
+The strip under the charts shows the market sessions and the time in your charts' zone.
+
+- **Time zone:** click the clock and pick a city, **This computer**, **UTC** or **Broker time**. Search
+  by city, region or offset, such as "UTC+2". The choice covers every chart and is also in
+  **Settings → Chart**. **Broker time** shows times as the broker sends them: the server's clock on
+  MetaTrader 5, UTC on cTrader and on data feeds.
+- **Sessions:** the text names the open session that closes first, or the next one to open. Click it for
+  Sydney, Tokyo, London and New York with their opening and closing times.
+
+Only the times printed on charts, in the Data Window and in replays change. Daily and longer bars keep
+their date, and trade lists, reports and backtests stay in broker time. **View → Sessions and Clock**
+hides the strip; backtests do not show it.
+
 ### Chart tools
 
 - **Undo and redo** (Ctrl+Z and Ctrl+Y, or the arrows in the analysis top bar) step back through
@@ -450,7 +465,7 @@ Open positions and orders are drawn on the chart:
 | Entry (grey) | Side, volume and live floating profit, with a **×** to close the position |
 | Stop loss (red) | The loss if the stop is hit |
 | Take profit (green) | The profit if the target is hit |
-| Pending order (orange) | Order type and volume |
+| Pending order (orange) | Order type and volume, with a **×** to cancel the order |
 
 - **Move a stop loss or take profit:** drag its line. The value updates as you drag, and the change is
   sent as soon as you release, for positions and pending orders alike. A level on the wrong side of
@@ -459,8 +474,8 @@ Open positions and orders are drawn on the chart:
   **Cancel** to discard it.
 - **Add a missing stop or target:** a position without a stop loss or take profit shows **SL** or
   **TP** tabs on its entry line. Drag a tab up or down and release to set the level.
-- **Close from the chart:** click the **×** on the entry line. OpenTerm asks for confirmation unless
-  one-click trading is on.
+- **Close or cancel from the chart:** click the **×** on a position's entry line to close it, or on a
+  pending order's line to cancel it. OpenTerm asks for confirmation unless one-click trading is on.
 - **Focus one trade:** with several trades on a chart, point at a trade's label on the chart, or at
   its row in **Toolbox → Trade**, to see which stop and target belong to it. Its entry, stop loss and
   take profit stay bright with its ticket number, a red band runs from the entry to the stop and a
@@ -486,6 +501,13 @@ menu sets one at the price under the pointer. Active alerts show as dashed lines
 Drag a line, or its **Alert** label, to move the alert to another price; the cross on the label removes
 it. An alert moved past the current price waits for the price to come from the other side.
 
+To be told when price reaches a **zone**, select a rectangle on the chart and press the bell on its
+toolbar, or right-click it. Horizontal lines and rays have the bell too. The alert fires when the bid
+reaches the nearer edge, from above or below. If price is already inside, it waits for price to leave
+and come back. It follows the drawing when you move or resize it, keeps working past the rectangle's
+right side, and goes when you delete the drawing (undo brings both back). Text on the rectangle, such as
+"1H POI", is used as the alert's name.
+
 An alert fires once, while OpenTerm is running. A broker's symbol, or a synthetic one, needs the account
 it was set on to be connected. OpenTerm Feed and Hyperliquid symbols need no account.
 
@@ -496,6 +518,12 @@ it was set on to be connected. OpenTerm Feed and Hyperliquid symbols need no acc
 - **Sound:** a short chime.
 - **Email:** sent by Tradescribe to the address of your Tradescribe account. The switch shows only when
   [Journaling](connections.md) is connected and Tradescribe supports it.
+
+- **Telegram and other channels** (desktop app): messages to Telegram, Discord, Slack or any HTTPS
+  address. For Telegram, make a bot with @BotFather, send it a message, then enter the bot's token and
+  your chat id and press **Save channels**. A channel gets the events you turn on for it; channels made
+  for [signals](signal-api.md#notifications) are the same ones, so turn on **Price alerts** there if you
+  already have one.
 
 **Send a test alert** tries everything that is on. If no notification appears, check that the system
 allows notifications for OpenTerm and that Do Not Disturb is off.
