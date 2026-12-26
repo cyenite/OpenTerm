@@ -5,7 +5,7 @@ import { applyQuotes, dropQuote, feedSymbols, loadFeedSymbols, quoteComponents }
 import { quotePrice } from '../mt5-provider';
 import { checkPriceAlerts, priceAlerts } from '../price-alerts';
 import { isArmed, isWatchedOn, needsAccount } from '../price-alerts-model';
-import { log, requireSymbols, session, terminal } from '../session';
+import { flushTicks, log, requireSymbols, session, terminal } from '../session';
 import type { ReadyPlan } from './plan';
 import { planOf, syntheticSources } from './plans';
 
@@ -59,6 +59,7 @@ function quoteOf(symbol: string, plan: ReadyPlan): FeedQuote | null {
 
 function flush(): void {
   flushTimer = undefined;
+  flushTicks();
   const batch = new Map<string, FeedQuote>();
   for (const symbol of stale) {
     const plan = plans.get(symbol);
