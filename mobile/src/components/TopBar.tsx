@@ -25,7 +25,7 @@ interface Swipe {
 }
 
 const SWIPE_PX = 56;
-const FLASH_MS = 700;
+const FLASH_MS = 400;
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
@@ -83,7 +83,7 @@ interface LiveQuoteProps {
 
 function LiveQuote({ symbol }: LiveQuoteProps) {
   const { price, change, digits, percent } = useMarketPrice(symbol);
-  const [flash, setFlash] = useState<{ tone: 'flash-up' | 'flash-down'; serial: number } | null>(null);
+  const [flash, setFlash] = useState<'is-up' | 'is-down' | null>(null);
   const last = useRef(price);
   const tone = Number.isFinite(change) ? change < 0 ? 'is-down' : 'is-up' : '';
 
@@ -91,14 +91,16 @@ function LiveQuote({ symbol }: LiveQuoteProps) {
     const previous = last.current;
     last.current = price;
     if (!Number.isFinite(previous) || !Number.isFinite(price) || previous === price) return;
-    setFlash((current) => ({ tone: price > previous ? 'flash-up' : 'flash-down', serial: (current?.serial ?? 0) + 1 }));
+    // Held and removed rather than faded: a colour animation costs a style pass on every frame,
+    // and prices change often enough to keep one running all the time.
+    setFlash(price > previous ? 'is-up' : 'is-down');
     const timer = setTimeout(() => setFlash(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [price]);
 
   return (
     <div className="top-quote">
-      <b key={flash?.serial} className={flash ? `num ${flash.tone}` : 'num'}>{formatPrice(price, digits)}</b>
+      <b className={flash ? `num ${flash}` : 'num'}>{formatPrice(price, digits)}</b>
       <small className={`num ${tone}`}>{formatSigned(change, digits)} {formatPercent(percent)}</small>
     </div>
   );

@@ -123,6 +123,12 @@ export class Mt5WebLink extends EventEmitter {
     this.publishState({ state: 'closed' });
   }
 
+  // Left closed because nobody needs it, which is not the lost connection `closed` stands for.
+  rest(): void {
+    this.disconnect();
+    this.publishState({ url: '', state: 'idle', error: undefined });
+  }
+
   get loggedIn(): boolean { return this.isLoggedIn; }
 
   setPollInterval(milliseconds: number): void {
@@ -138,6 +144,7 @@ export class Mt5WebLink extends EventEmitter {
     const epoch = this.epoch;
     const started = performance.now();
     const guard = () => {
+      if (this.state.state === 'idle') throw new Error('Log in to a trading account first');
       if (epoch !== this.epoch || this.isStopped) throw new Error('Connection changed before the request could run');
     };
     const values = params as Record<string, any>;

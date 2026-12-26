@@ -10,7 +10,7 @@ import { pineSourceProblem, pineTimeframeOf } from '../pine/pine-script';
 import { pineOverrides } from '../pine/pine-inputs';
 import { addAlert } from '../alert-commands';
 import { needsAccount, type PriceAlert } from '../price-alerts-model';
-import { session } from '../session';
+import { flushTicks, session } from '../session';
 import { chartSymbols, feedSymbols, loadFeedSymbols } from '../feed-symbols';
 import { searchSymbols } from '../symbol-search';
 import { isReplayingChart, replay } from '../replay-session';
@@ -396,6 +396,7 @@ function createAlert(args: Args) {
   if (backtest.get().activeId) fail('Price alerts watch live prices on the real account, so they are not set during a backtest. Note the level in your report instead.');
   const chart = args.symbol === undefined ? chartFor(args) : null;
   const symbol = typeof args.symbol === 'string' ? args.symbol : chart?.symbol ?? fail('symbol is required.');
+  flushTicks();
   const { profileId, status, symbols, ticks } = session.get();
   if (!symbols[symbol] && !definitionOf(symbol) && !feedSymbols.get().symbols[symbol]) fail(`${symbol} is not a symbol of the logged-in account, a data feed or a synthetic.`);
   if (needsAccount(symbol) && (!profileId || !status?.isConnected)) fail('Alerts need a logged-in trading account; the user is not connected.');

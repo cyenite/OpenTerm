@@ -1,7 +1,8 @@
-import { useEffect, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type { MeridianChart } from '@meridian/charts';
 import { formatMoney, formatPrice } from '../../lib/format';
 import { hoverTrade, leaveTrade, togglePinnedTrade } from '../../lib/trade-focus';
+import { useChartGeometry } from './use-chart-geometry';
 
 // The draggable price lines the live trade overlay and the backtest overlay draw over a chart.
 
@@ -104,26 +105,11 @@ export interface LineGeometry {
   height: number;
 }
 
-// Price-to-pixel mapping changes with every scroll, zoom and autoscale, which the chart does not
-// announce, so the lines' positions are re-read each frame.
+const noLines: LineGeometry['ys'] = {};
+
 export function useLineGeometry(controller: MeridianChart | null, linesRef: RefObject<readonly OverlayLine[]>): LineGeometry {
-  const [geometry, setGeometry] = useState<LineGeometry>({ ys: {}, left: 0, width: 0, height: 0 });
-  useEffect(() => {
-    if (!controller) return;
-    let frame = 0;
-    let last = '';
-    const update = () => {
-      const box = controller.plotBox();
-      const ys: Record<string, number | null> = {};
-      for (const line of linesRef.current ?? []) ys[line.id] = controller.priceToY(line.price);
-      const key = JSON.stringify([ys, box]);
-      if (key !== last) { last = key; setGeometry({ ys, left: box.left, width: box.width, height: box.height }); }
-      frame = requestAnimationFrame(update);
-    };
-    frame = requestAnimationFrame(update);
-    return () => cancelAnimationFrame(frame);
-  }, [controller]);
-  return geometry;
+  const { left, width, height, placed } = useChartGeometry(controller, noLines, (chart) => Object.fromEntries((linesRef.current ?? []).map((line) => [line.id, chart.priceToY(line.price)])));
+  return { left, width, height, ys: placed };
 }
 
 // The tick-rounded price under a pointer, read from the chart the overlay sits on.
