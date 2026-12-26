@@ -2,6 +2,7 @@ import './lib/legacy-storage';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { loadPartsWhenIdle } from './lib/on-demand';
 import { startOnboarding } from './lib/onboarding';
 import { log, startSession } from './lib/session';
 import { startTradingAccess } from './lib/trading-access';
@@ -33,6 +34,10 @@ import { startTimeframeFavorites } from './lib/timeframe-favorites';
 import { startDrawingTools } from './lib/drawing-tools';
 import { startAgentTools } from './lib/agent/chart-tools';
 import { startAgent } from './lib/agent/agent';
+// They follow a restored replay from the start; loaded later, with the agent panel, they would take
+// the trades made before that for ones they had already kept.
+import './lib/playbook/teach';
+import './lib/playbook/shadow';
 import './styles/ds.css';
 import './styles/base.css';
 import './styles.css';
@@ -85,3 +90,4 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+void loadPartsWhenIdle();
