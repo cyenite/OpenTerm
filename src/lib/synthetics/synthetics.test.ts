@@ -107,6 +107,26 @@ test('an alert on a data feed market is quoted off screen, fires without an acco
   stop();
 });
 
+test('a zone alert set with price inside fires only on the way back, once', async () => {
+  const { updateAlerts, priceAlerts, session } = await loaded;
+  const { alertText, onAlertsFired } = await import('../price-alerts');
+  const fired: string[] = [];
+  const stop = onAlertsFired((alerts) => fired.push(...alerts.map(alertText)));
+  session.set({ profileId: null });
+  updateAlerts([{ id: 'zone', symbol: 'OPENTERM:AUDUSD', profileId: '', condition: 'bidAbove', price: 0.66, createdAt: Date.now(), triggeredAt: null, isEnabled: true, zone: { low: 0.65, high: 0.66, label: '1H POI', drawingId: 'box', isInside: true } }]);
+  const send = (bid: number) => emit('feedQuote', { symbol: 'OPENTERM:AUDUSD', bid, ask: bid + 0.0001, time: 0 });
+  send(0.655);
+  send(0.67);
+  assert.deepEqual(fired, []);
+  assert.equal(priceAlerts.get().alerts[0].zone?.isInside, false);
+  send(0.659);
+  send(0.658);
+  assert.deepEqual(fired, ['AUDUSD: 1H POI 0.65 - 0.66']);
+  updateAlerts([]);
+  session.set({ profileId: 'demo' });
+  stop();
+});
+
 test('prices from different sessions are not combined', async () => {
   const { chartProvider, feedSymbols } = await loaded;
   const stop = chartProvider.subscribeQuotes!('SYNTHETIC:DXY', () => undefined);

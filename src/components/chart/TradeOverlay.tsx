@@ -231,6 +231,11 @@ export function TradeOverlay({ chart: controller, symbol, digits, isReplaying, i
     if (!isOneClick && !isBacktesting && !view.confirm(`Close #${position.ticket} ${position.side} ${formatVolume(position.volume)} ${position.symbol}?`)) return;
     void venue.closePosition(position).then((result) => log(`close #${position.ticket} from chart: ${result.isSuccess ? 'done' : result.comment}`, 'Trades'));
   };
+  const cancelFromChart = (order: Order) => {
+    const summary = `#${order.ticket} ${orderType(order.type)!.label} ${formatVolume(order.volume)} ${order.symbol}`;
+    if (!isOneClick && !isBacktesting && !view.confirm(`Cancel order ${summary}?`)) return;
+    void venue.sendOrder({ action: 'remove', order: order.ticket }).then((result) => log(`cancel order #${order.ticket} from chart: ${result.isSuccess ? 'done' : result.comment}`, 'Trades'));
+  };
   const entryLine = (position: Position): OverlayLine => ({
     id: `pos-${position.ticket}-entry`, role: 'position', price: position.priceOpen, isDraggable: false,
     group: positionGroup(position.ticket), tag: `#${position.ticket}`,
@@ -250,6 +255,8 @@ export function TradeOverlay({ chart: controller, symbol, digits, isReplaying, i
       group: orderGroup(order.ticket), tag: `#${order.ticket}`,
       label: kind === 'price' ? `${isBacktesting ? 'SIM ' : ''}${definition.label} ${formatVolume(order.volume)}` : kind.toUpperCase(),
       title: `${isBacktesting ? 'Simulated backtest order' : 'Order'} #${order.ticket}`,
+      onClose: canTrade && kind === 'price' ? () => cancelFromChart(order) : undefined,
+      closeLabel: 'Cancel order',
       moneyAt: kind === 'price' || moneyPerUnit === null ? undefined : (value) => moneyAt(side, order.priceOpen, order.volume, value, moneyPerUnit),
       onDrop: (value) => {
         const error = validateDrag({ kind, side, price: value, reference: order.priceOpen });

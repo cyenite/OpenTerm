@@ -14,8 +14,9 @@ export interface TimeTick {
 const pad = (value: number) => (value < 10 ? `0${value}` : String(value));
 
 // Labels at round times, placed on the first bar at or after each boundary. Calendar labels
-// (day, month, year) replace clock labels where a bar starts a new period.
-export function timeTicks(times: readonly number[], from: number, to: number, pixelsPerBar: number, minGap = 90): TimeTick[] {
+// (day, month, year) replace clock labels where a bar starts a new period. `shown` gives the time a
+// bar is labelled with, in the time zone the host picked.
+export function timeTicks(times: readonly number[], from: number, to: number, pixelsPerBar: number, minGap = 90, shown = (time: number) => time): TimeTick[] {
   if (to < from || !times.length) return [];
   const barsPerLabel = Math.max(1, minGap / pixelsPerBar);
   const typical = times.length > 1 ? (times[Math.min(to, times.length - 1)] - times[Math.max(0, from)]) / Math.max(1, Math.min(to, times.length - 1) - Math.max(0, from)) : MINUTE;
@@ -24,8 +25,8 @@ export function timeTicks(times: readonly number[], from: number, to: number, pi
   const ticks: TimeTick[] = [];
   let lastIndex = -Infinity;
   for (let index = Math.max(1, from); index <= Math.min(to, times.length - 1); index++) {
-    const time = times[index];
-    const previous = times[index - 1];
+    const time = shown(times[index]);
+    const previous = shown(times[index - 1]);
     const date = new Date(time);
     const before = new Date(previous);
     const isNewYear = date.getUTCFullYear() !== before.getUTCFullYear();

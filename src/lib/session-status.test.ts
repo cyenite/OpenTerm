@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sessionStatuses, STRIP_AFTER_MS, STRIP_BEFORE_MS } from './sessions';
+import { nextSessionChange, sessionStatuses, STRIP_AFTER_MS, STRIP_BEFORE_MS, timeLeft } from './session-status';
 
 const iso = (time: number) => new Date(time).toISOString().slice(0, 16);
 const byKey = (now: number) => Object.fromEntries(sessionStatuses(now).map((status) => [status.key, status]));
@@ -34,4 +34,18 @@ test('bands stay inside the strip and skip the weekend', () => {
     }
   }
   assert.equal(sessionStatuses(now).find((status) => status.key === 'london')!.bands.length, 0);
+});
+
+test('the next change is the open session that closes first', () => {
+  // Wednesday 14:00 UTC: London closes at 17:00 and New York at 22:00.
+  assert.equal(nextSessionChange(sessionStatuses(Date.UTC(2026, 0, 14, 14))).key, 'london');
+  // Saturday: none is open, and Sydney opens first.
+  const weekend = nextSessionChange(sessionStatuses(Date.UTC(2026, 0, 17, 12)));
+  assert.deepEqual([weekend.key, weekend.isOpen], ['sydney', false]);
+});
+
+test('time left rounds up to the minute', () => {
+  assert.equal(timeLeft(20 * 60_000 + 1), '21m');
+  assert.equal(timeLeft(125 * 60_000), '2h 5m');
+  assert.equal(timeLeft(27 * 3_600_000), '1d 3h');
 });

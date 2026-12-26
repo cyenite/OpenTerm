@@ -9,7 +9,7 @@ import { openTimeframePrompt } from './timeframe-prompt';
 import { openSymbolPrompt } from './symbol-prompt';
 import { activeChart, closeChart, openChart, openDialog, openSettings, pages, setChartSymbol, setChartTimeframe, stepChart, toggleMaximized, updateActiveChart, workspace, type ChartType, type InspectorTab, type SideTab, type ToolboxTab, type WorkspaceState } from './workspace';
 
-type PanelFlag = 'isSideShown' | 'isMarketWatchShown' | 'isNavigatorShown' | 'isToolboxShown' | 'isDataWindowShown' | 'isStatusBarShown' | 'isChartBarShown' | 'isTradeAssistantShown' | 'isBacktestPanelShown' | 'isAgentPanelShown' | 'isTradeDrawingToolbarShown';
+type PanelFlag = 'isSideShown' | 'isMarketWatchShown' | 'isNavigatorShown' | 'isToolboxShown' | 'isDataWindowShown' | 'isStatusBarShown' | 'isClockBarShown' | 'isChartBarShown' | 'isTradeAssistantShown' | 'isBacktestPanelShown' | 'isAgentPanelShown' | 'isTradeDrawingToolbarShown';
 
 export function togglePanel(flag: PanelFlag): void {
   workspace.set((state) => ({ [flag]: !state[flag] }) as Partial<WorkspaceState>);

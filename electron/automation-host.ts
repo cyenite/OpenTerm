@@ -42,6 +42,9 @@ export interface SyncedWebhooks {
   readonly notifications: readonly NotificationTarget[];
 }
 
+// Telegram takes no more than 4096 characters in a message.
+const MAX_ALERT_TEXT = 3_500;
+
 function checkTargets(value: unknown): NotificationTarget[] {
   const targets = value as NotificationTarget[];
   if (!Array.isArray(targets) || targets.length > 20) throw new Error('At most 20 notification targets');
@@ -339,6 +342,12 @@ export class AutomationHost {
         this.notifications = targets;
         this.notifier.setTargets(targets);
         await this.persistSecrets();
+        return true;
+      }
+      case 'notifications.alerts': {
+        const { messages } = params as AutomationMethods['notifications.alerts'][0];
+        if (!Array.isArray(messages) || messages.some((message) => typeof message !== 'string')) throw new Error('Unreadable price alerts');
+        if (messages.length) this.notifier.notify('alert', messages.length > 1 ? 'Price alerts' : 'Price alert', messages.join('\n').slice(0, MAX_ALERT_TEXT));
         return true;
       }
       case 'notifications.test': {

@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Cancel a pending order from the chart.** The line of a Limit or Stop order has a cross, like a
+  position's. OpenTerm asks first unless One-Click Trading is on.
+- **A time zone for your charts.** Charts showed the times the broker sends, which is UTC on cTrader.
+  Pick any city, this computer's zone or UTC from the clock under the charts or in Settings, Chart.
+  Trade lists, reports and backtests stay in broker time.
+- **Clock and market sessions under the charts.** The time in your chart's zone, and which of Sydney,
+  Tokyo, London and New York are open and for how long. Hide it from the View menu.
+- **Alerts on zones.** Select a rectangle, or a horizontal line or ray, and press its bell: you are told
+  when price reaches it from either side. The alert moves with the drawing and goes when you delete it.
+- **Price alerts on Telegram,** Discord, Slack or any HTTPS address, in the desktop app. Add a channel
+  in Settings, Alerts, or turn on Price alerts for one you already have.
+
 ## [2.6.0] - 2026-12-24
 
 ### Added

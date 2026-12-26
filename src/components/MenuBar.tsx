@@ -133,6 +133,7 @@ export function useMenus(): { label: string; items: MenuItem[] }[] {
         ]),
         separator,
         ...unlessAnalysis([{ label: 'Drawing Toolbar', isChecked: state.isTradeDrawingToolbarShown, action: () => togglePanel('isTradeDrawingToolbarShown') }]),
+        { label: 'Sessions and Clock', isChecked: state.isClockBarShown, action: () => togglePanel('isClockBarShown') },
         { label: 'Full Screen', shortcut: 'F11', action: toggleFullScreen },
         { label: `Zoom (${Math.round(zoomFactor * 100)}%)`, items: zoomSteps.map((step) => ({ label: step.label, shortcut: step.shortcut, action: () => stepAppZoom(step.key) })) },
         separator,

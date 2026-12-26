@@ -1,3 +1,4 @@
+import { brokerZone, type ChartTimeZone } from './chart-time-zone';
 import { markets, type Market, type OrderTypeKey } from '../../shared/protocol';
 import { isWeb } from './platform';
 import { canTradeSymbol } from '../../shared/feeds';
@@ -218,6 +219,8 @@ export interface WorkspaceState {
   look: Look;
   depthSymbol: string | null;
   dialog: Dialog | null;
+  // Which clock the charts print their times in; see `chart-time-zone.ts`.
+  chartTimeZone: ChartTimeZone;
   drawingSync: DrawingSync;
   // Panel sides, dock widths, stacked panel shares and the Toolbox height.
   dock: DockLayout;
@@ -236,6 +239,8 @@ export interface WorkspaceState {
   isSideShown: boolean;
   isNavigatorShown: boolean;
   isStatusBarShown: boolean;
+  // The strip under the charts with the market sessions, the time zone and the clock.
+  isClockBarShown: boolean;
   isDataWindowShown: boolean;
   isChartBarShown: boolean;
   isMarketWatchShown: boolean;
@@ -315,6 +320,7 @@ function initialState(): WorkspaceState {
     dialog: null,
     drawingSync: 'layout',
     dock: structuredClone(defaultDockLayout),
+    chartTimeZone: brokerZone,
     replayMode: 'allCharts',
     replaySpeed: '1x',
     tabs: [tab],
@@ -327,6 +333,7 @@ function initialState(): WorkspaceState {
     isSideShown: true,
     isNavigatorShown: true,
     isStatusBarShown: true,
+    isClockBarShown: true,
     isDataWindowShown: false,
     isChartBarShown: true,
     isMarketWatchShown: true,

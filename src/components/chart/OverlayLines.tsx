@@ -80,7 +80,7 @@ export function LineHandle({ line, y, left, width, labelOffset, focus, edit, dig
         {line.ghosts?.map((ghost) => (
           <button key={ghost.kind} type="button" className={`overlay-ghost is-${ghost.kind}`} title={`Drag ${ghost.kind === 'tp' ? 'up or down' : 'away'} to set the ${ghost.kind === 'tp' ? 'take profit' : 'stop loss'}`} onPointerDown={(event) => onStartDrag(ghost.line, event)}>{ghost.kind.toUpperCase()}</button>
         ))}
-        {line.onClose && <button type="button" className="overlay-close" title={line.closeLabel ?? 'Close position'} aria-label={line.closeLabel ?? 'Close position'} onPointerDown={(event) => event.stopPropagation()} onClick={line.onClose}>×</button>}
+        {line.onClose && !(edit && !edit.isAuto) && <button type="button" className="overlay-close" title={line.closeLabel ?? 'Close position'} aria-label={line.closeLabel ?? 'Close position'} onPointerDown={(event) => event.stopPropagation()} onClick={line.onClose}>×</button>}
         {edit?.isAuto && (
           <span className="overlay-actions" role="status">
             {edit.error ? <em>{edit.error}</em> : edit.isSending ? <span className="spinner" aria-label="Sending" /> : null}

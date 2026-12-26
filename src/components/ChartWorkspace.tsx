@@ -11,6 +11,7 @@ import { useStore } from '../lib/store';
 import { activeTab, marketTabs, focusChart, focusTab, openChart, openTabCopy, resetTabSizes, setChartSymbol, setTabSizes, workspace, type ChartConfig } from '../lib/workspace';
 import { closeOtherWorkspaces, closeWorkspace, startWorkspace, workspaceName } from '../lib/workspaces';
 import { WorkspaceMenu } from './shell/WorkspaceMenu';
+import { ChartClockBar } from './chart/ChartClockBar';
 import { ChartWindow } from './chart/ChartWindow';
 import { DrawingRail } from './chart/DrawingRail';
 import { LayoutIcon } from './chart/LayoutIcon';
@@ -387,6 +388,8 @@ export function ChartWorkspace() {
   const body = useRef<HTMLDivElement>(null);
   const shownBefore = useRef<string | undefined>(undefined);
   const docked = tabs.filter((candidate) => !poppedIds.includes(candidate.id));
+  // A backtest runs on its own clock, so the time now and the sessions open now say nothing there.
+  const isClockBarShown = useStore(workspace, (state) => state.isClockBarShown && !state.isBacktestMode) && docked.length > 0;
   const tabId = dockedTabId(docked.map((candidate) => candidate.id), activeId, shownBefore.current);
   const tab = docked.find((candidate) => candidate.id === tabId);
   useEffect(() => { shownBefore.current = tabId; });
@@ -400,7 +403,7 @@ export function ChartWorkspace() {
         if (symbol) openChart(symbol);
       }}
     >
-      <div ref={body} className={`chart-body${isRailShown ? ' has-rail' : ''}`}>
+      <div ref={body} className={['chart-body', isRailShown && 'has-rail', isClockBarShown && 'has-clock'].filter(Boolean).join(' ')}>
         {isRailShown && docked.length > 0 && <DrawingRail overlay={body} />}
         <ChartLayout tabs={docked} tab={tab}>
           {!tabs.length && (
@@ -418,6 +421,7 @@ export function ChartWorkspace() {
             </div>
           )}
         </ChartLayout>
+        {isClockBarShown && <ChartClockBar />}
         {isBacktestMode && (replayPurpose === undefined || replayPurpose === 'backtest' && replayTabId === tab?.id) && <BacktestTransport />}
         {replayPurpose === 'replay' && replayTabId === tab?.id && <ReplayToolbar />}
       </div>
