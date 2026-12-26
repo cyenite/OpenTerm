@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-26
+
 ### Added
 
 - **Cancel a pending order from the chart.** The line of a Limit or Stop order has a cross, like a
@@ -1103,7 +1105,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/cyenite/OpenTerm/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/cyenite/OpenTerm/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/cyenite/OpenTerm/compare/v2.3.0...v2.4.0
