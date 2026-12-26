@@ -411,13 +411,13 @@ and not in the stores yet. All of them are analysis only: nothing in them places
 
 | | Desktop app | OpenTerm Charts on the web | On a phone: the web's phone layout, and the apps in testing |
 |---|---|---|---|
-| Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed |
+| Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed, and synthetic symbols worked out from it |
 | Charts | 86 studies, 82 drawing tools, layouts of up to 16 synced charts | The same studies, drawing tools and layouts | Built-in studies and drawing tools made for touch; one, two or four charts |
 | Pine Script indicators | Paste the code, or search and import TradingView community scripts | The same | Search and add TradingView community scripts |
 | Bar replay | Yes | Yes | Yes |
 | Price alerts | While the app runs: a system notification, a sound and, with a Tradescribe connection, an email | In the open tab, while it stays open | Kept on the server and sent as a push notification by the Android app; in a browser, while the page is open |
 | Economic calendar | This week's releases by impact and currency, also marked on the chart by the AI agent | The same calendar | Yes, with an optional reminder before events |
-| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | OpenTerm account: watchlists, drawings, favourite indicators and look, and the desktop's workspaces to view |
+| Sync layouts, drawings and settings | OpenTerm account, GitHub or a sync file | OpenTerm account | OpenTerm account: watchlists, drawings, favourite indicators and look, and the desktop's workspaces and synthetic symbols to view |
 | TradingView drawing sync | Yes | No | No |
 | Trading, risk-sized orders and Backtest mode | Yes | No | No |
 | Trade Copier, Signal API, prop firm guards, automation and journaling | Yes | No | No |

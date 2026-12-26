@@ -3,6 +3,7 @@ import { feedSymbols, loadFeedSymbols } from '../feed-symbols';
 import { session, signingIn } from '../session';
 import { Store } from '../store';
 import { customSynthetics, definitionOf } from './definitions';
+import { removedMessage } from './markets';
 import { planSynthetic, type ReadyPlan, type SyntheticPlan, type SyntheticSources } from './plan';
 
 type SymbolRecord = Readonly<Record<string, unknown>>;
@@ -61,7 +62,7 @@ export function planOf(symbol: string, sources = syntheticSources.get().sources)
   let plan = known.get(symbol);
   if (!plan) {
     const definition = definitionOf(symbol);
-    plan = definition ? planSynthetic(definition, sources) : { state: 'failed', at: null, message: `${feedSymbol(symbol)} is no longer one of your synthetic symbols.` };
+    plan = definition ? planSynthetic(definition, sources) : { state: 'failed', at: null, message: removedMessage(symbol) };
     known.set(symbol, plan);
   }
   return plan;

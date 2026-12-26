@@ -2,7 +2,6 @@ import { customColorList, drawingToolInfo, onCustomColorsChange, saveDrawingFavo
 import { parseRiskPreferences } from '../../shared/automation';
 import { markets, type Market } from '../../shared/protocol';
 import type { Json, RendererSyncKind } from '../../shared/sync';
-import { restoreSynthetic, type SyntheticDefinition } from '../../shared/synthetics';
 import { automation } from './automation';
 import { importedThemes, removeImportedTheme, saveImportedTheme } from './custom-themes';
 import { drawingTemplates, restoreDrawingLooks, restoreDrawingTemplates } from './drawing-templates';
@@ -20,7 +19,7 @@ import {
   applyPreferencesChange, applyWorkspaceChange, checkPreferences, checkSymbolDrawings, checkWorkspaceRecord, drawingMap, isObject, orderedMap, restoreDrawingMap,
   SINGLETON, toJson, watchlistsFromMap, workspacePreferences, workspaceRecords, type Records, type WorkspaceKind,
 } from './sync-model';
-import { checkPineScript, checkSingleton, fail, pineRecords, setSource, singletonValue, syncedPineScript, type RendererSource } from './sync-source-kit';
+import { checkPineScript, checkSingleton, fail, pineRecords, setSource, singletonValue, syncedPineScript, syncedSynthetic, syntheticRecords, type RendererSource } from './sync-source-kit';
 import { timeframeFavorites } from './timeframe-favorites';
 import { assistantPreferences, restoreAssistantPreferences } from './trade-assistant';
 import { restoreThemePatches } from './tradingview-model';
@@ -56,10 +55,6 @@ function looksFromMap(value: Json): Record<string, DrawingTemplate> {
   const looks = restoreDrawingLooks(value);
   if (Object.keys(looks).length !== Object.keys(value).length) fail('A drawing look is not readable.');
   return looks;
-}
-
-function syntheticRecord(name: string, value: Json): SyntheticDefinition {
-  return (isObject(value) ? restoreSynthetic({ ...value, name }) : null) ?? fail(`Synthetic symbol ${name} is not readable.`);
 }
 
 // Read again only when the list of scripts changes: every other edit also asks for a snapshot,
@@ -110,11 +105,11 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
     },
   },
   synthetic: {
-    snapshot: () => Object.fromEntries(customSynthetics.get().definitions.map(({ name, ...definition }) => [name, toJson(definition)])),
-    validate: (value, id) => void syntheticRecord(id, value),
+    snapshot: () => syntheticRecords(customSynthetics.get().definitions),
+    validate: (value, id) => void syncedSynthetic(id, value),
     apply: (change) => {
       removeSynthetics(change.deletes);
-      for (const [id, value] of Object.entries(change.upserts)) saveSynthetic(syntheticRecord(id, value));
+      for (const [id, value] of Object.entries(change.upserts)) saveSynthetic(syncedSynthetic(id, value));
     },
   },
   chart: workspaceSource('chart'),

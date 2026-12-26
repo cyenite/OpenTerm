@@ -1,10 +1,12 @@
 import { MeridianChart, type MeridianTheme, type PriceStyle } from '@meridian/charts';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { feedSymbol } from '../../../shared/feeds';
 import type { Timeframe } from '../../../shared/protocol';
 import { toChartTimeframe } from '../../../src/lib/mt5-timeframes';
+import { useStore } from '../../../src/lib/store';
 import type { ChartLook } from '../chart-options';
 import { communityReady, isCommunityType } from '../community';
-import { feed } from '../feed';
+import { feed, syntheticStamp, type MarketState } from '../feed';
 import { prefs } from '../prefs';
 import { DrawLoupe } from './DrawLoupe';
 
@@ -22,7 +24,7 @@ const HISTORY_BARS = 1000;
 
 const settingsOf = ({ isGridShown, scaleMode, ...rest }: ChartLook) => ({ ...rest, scaleMode, isVerticalGridShown: isGridShown, isHorizontalGridShown: isGridShown });
 
-const titleOf = (symbol: string, timeframe: Timeframe) => `${symbol} · ${timeframe}`;
+const titleOf = (symbol: string, timeframe: Timeframe) => `${feedSymbol(symbol)} · ${timeframe}`;
 
 // The chart engine in a box that fills the space it is given. The top bar shows the market and
 // the bar under the crosshair, so the chart's own legend keeps only the indicators. It is made once; later changes of
@@ -31,7 +33,9 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<MeridianChart | null>(null);
   const [shown, setShown] = useState<MeridianChart | null>(null);
-  const market = useRef(titleOf(symbol, timeframe));
+  const market = useRef(`${symbol},${timeframe}`);
+  const stamp = useStore(feed.state, useCallback((state: MarketState) => syntheticStamp(symbol, state), [symbol]));
+  const stamped = useRef<{ readonly stamp: string; readonly symbol: string } | null>(null);
 
   useEffect(() => {
     const created = new MeridianChart(box.current!, {
@@ -72,11 +76,19 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
   }, []);
 
   useEffect(() => {
-    const title = titleOf(symbol, timeframe);
-    if (title === market.current) return;
-    market.current = title;
-    void chart.current?.setMarket(symbol, toChartTimeframe(timeframe), title);
+    const key = `${symbol},${timeframe}`;
+    if (key === market.current) return;
+    market.current = key;
+    void chart.current?.setMarket(symbol, toChartTimeframe(timeframe), titleOf(symbol, timeframe));
   }, [symbol, timeframe]);
+
+  // A synthetic is worked out again when its formula changes, or arrives from sync after the chart.
+  useEffect(() => {
+    if (stamp === null) return;
+    const last = stamped.current;
+    stamped.current = { stamp, symbol };
+    if (last?.symbol === symbol && last.stamp !== stamp) void chart.current?.setMarket(symbol, toChartTimeframe(timeframe));
+  }, [symbol, stamp]);
 
   useEffect(() => chart.current?.setTheme(theme), [theme]);
 

@@ -7,10 +7,11 @@ import { confirmAction } from '../../lib/confirm';
 import { loadFeedSymbols } from '../../lib/feed-symbols';
 import { formatPrice } from '../../lib/format';
 import { useStore } from '../../lib/store';
-import { customSynthetics, dependentsOf, removeSynthetics, saveSynthetic, syntheticSymbol } from '../../lib/synthetics/definitions';
+import { customSynthetics, dependentsOf, removeSynthetics, saveSynthetic } from '../../lib/synthetics/definitions';
+import { syntheticSymbol } from '../../lib/synthetics/markets';
 import { planDraft, planSynthetic, type ReadyPlan, type SyntheticPlan } from '../../lib/synthetics/plan';
 import { syntheticSources } from '../../lib/synthetics/plans';
-import { latestValue } from '../../lib/synthetics/provider';
+import { syntheticCharts } from '../../lib/synthetics/provider';
 import { addToWatchlist, isWatched } from '../../lib/watchlists';
 import { closeDialog } from '../../lib/workspace';
 import { Dialog } from './Dialog';
@@ -42,7 +43,7 @@ function PlanSummary({ plan, digits, onValue }: PlanSummaryProps) {
     setError('');
     if (plan.state !== 'ready') return;
     let isCurrent = true;
-    latestValue(plan).then((latest) => {
+    syntheticCharts.latestValue(plan).then((latest) => {
       if (!isCurrent) return;
       if (latest === null) setError('Its symbols have no prices at the same time, or the result is not a number.');
       else {

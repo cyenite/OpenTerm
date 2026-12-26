@@ -13,15 +13,16 @@ import { accountUrl, appVersion, googleAppLink, googleReturnUrl } from './config
 import { drawings, replaceDrawings } from './drawings';
 import { isNativeApp } from './native';
 import { nativeFetch } from './native-fetch';
-import { prefs } from './prefs';
-import { applyDrawings, drawingRecords, phoneLookOf, preferenceRecords, watchlistsRecord, type PhoneLook } from './sync-records';
+import { defaultPrefs, prefs } from './prefs';
+import { adoptDrawings, applyDrawings, drawingRecords, phoneLookOf, preferenceRecords, signedOutDrawings, signedOutSymbol, watchlistsRecord, type PhoneLook } from './sync-records';
+import { forgetSynthetics, syntheticSource } from './synthetics';
 import { forgetSyncedWatchlists, savedWatchlists, watchlists } from './watchlists';
 import { viewedKinds } from './workspace-view';
 import { forgetWorkspaces, workspaceSource } from './workspaces';
 
 // Sync with an OpenTerm account: watchlists, drawings, favourite indicators with the community
-// scripts they name, the theme and candle colours, and the desktop's workspaces to look at. The
-// desktop's sync service runs in the app as it does in the web build.
+// scripts they name, the theme and candle colours, and the desktop's workspaces and synthetic
+// symbols to look at. The desktop's sync service runs in the app as it does in the web build.
 
 export interface SyncedState {
   // Records as they last came from sync, for the parts the phone does not keep itself: other
@@ -60,12 +61,21 @@ export const synced = new Store<SyncedState>(load());
 
 synced.subscribe(() => localStorage.setItem(KEY, JSON.stringify(synced.get())));
 
+const adopted = adoptDrawings({ bySymbol: drawings.get().bySymbol, others: synced.get().drawings });
+if (adopted) {
+  replaceDrawings(adopted.bySymbol);
+  synced.set({ drawings: adopted.others });
+}
+
 // Signing out forgets what came from the account and the phone cannot show, so it never reaches
 // another account signed in here later. The open list's markets and the drawings on the feed's stay.
 export function forgetSyncedRecords(): void {
   synced.set({ watchlists: {}, preferences: {}, drawings: {}, seenLook: null });
   forgetSyncedWatchlists();
   forgetWorkspaces();
+  forgetSynthetics();
+  replaceDrawings(signedOutDrawings(drawings.get().bySymbol));
+  prefs.set(({ symbol }) => ({ symbol: signedOutSymbol(symbol, defaultPrefs.symbol) }));
 }
 
 // Builds again only when an input changed, so the client sees the same object and skips the copy
@@ -84,6 +94,7 @@ const pineSnapshot = memo(() => [community.get().scripts] as const, ([scripts]) 
 
 const sources: Partial<Record<RendererSyncKind, RendererSource>> = {
   ...Object.fromEntries(viewedKinds.map((kind) => [kind, workspaceSource(kind)])),
+  synthetic: syntheticSource,
   pineScript: {
     snapshot: async () => {
       await communityReady;
@@ -160,7 +171,7 @@ const api = new WebSync({
   ...(isNativeApp ? { deviceName: `OpenTerm Charts on ${platformNames[Capacitor.getPlatform()] ?? 'a phone'}`, fetch: nativeFetch } : { space: 'phone' }),
   google: isNativeApp ? appGoogleRoute : pageGoogleRoute(),
   kinds,
-  viewedKinds,
+  viewedKinds: [...viewedKinds, 'synthetic'],
 });
 
 const client = createSyncClient(api, sources, [prefs, drawings, watchlists, indicatorFavorites, community]);
