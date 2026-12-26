@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { evaluateFormula, formulaSymbols, parseFormula } from './formula';
 import type { Bar } from './protocol';
-import { combineBars, detailTimeframe, HOLD_SECONDS, refineWicks } from './synthetic-bars';
+import { combineBars, detailTimeframe, HOLD_SECONDS, newestBar, refineWicks } from './synthetic-bars';
 import { builtInSynthetics, expandSynthetic, restoreSynthetics, syntheticNameProblem, type FormulaReference, type SyntheticDefinition } from './synthetics';
 
 const bar = (time: number, open: number, high: number, low: number, close: number): Bar => ({ time, open, high, low, close, volume: 7 });
@@ -120,4 +120,26 @@ test('saved definitions are checked, and unreadable ones left out', () => {
   assert.deepEqual(restoreSynthetics([good, { ...good, name: 'DXY' }, { ...good, name: 'lower' }, { ...good, name: 'BAD', formula: 'A *' }, { ...good, name: 'DIGITS', digits: 40 }, null]), [good]);
   assert.match(syntheticNameProblem('DXY')!, /built-in/);
   assert.equal(syntheticNameProblem('MY_PAIR.2'), null);
+});
+
+test('the newest bar alone is the last of all the bars, whatever is missing, held or closed', () => {
+  // A small generator with a fixed seed, so a failure can be run again.
+  let seed = 7;
+  const random = () => (seed = seed * 16_807 % 2_147_483_647) / 2_147_483_647;
+  for (const formula of ['A', 'A / B', 'A * B - C', 'ln(A - 1) * B']) {
+    const node = parseFormula(formula);
+    for (let round = 0; round < 300; round++) {
+      const components = Object.fromEntries(formulaSymbols(node).map((name) => {
+        const isClosed = random() < 0.2;
+        const times = Array.from({ length: 90 }, (_, index) => index * 60).filter((time) => random() < 0.6 && !(isClosed && time > 1_200));
+        return [name, times.map((time) => bar(time, 0.9 + random(), 2, 0.5, 0.9 + random()))];
+      }));
+      const wanted = combineBars(node, components).at(-1) ?? null;
+      assert.deepEqual(newestBar(node, components), wanted);
+      if (wanted) {
+        assert.deepEqual(newestBar(node, components, wanted.time), wanted);
+        assert.equal(newestBar(node, components, wanted.time + 1), null);
+      }
+    }
+  }
 });

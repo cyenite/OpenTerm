@@ -1,6 +1,6 @@
 import { formulaSymbols, type FormulaNode } from '../../../shared/formula';
 import type { Bar, Timeframe } from '../../../shared/protocol';
-import { combineBars, holdBars, type ComponentBars } from '../../../shared/synthetic-bars';
+import { holdBars, newestBar, type ComponentBars } from '../../../shared/synthetic-bars';
 
 // A synthetic's bar in progress, from its symbols' own live bars. Its high and low are the values
 // it really reached while watched, which the symbols' separate highs and lows cannot tell.
@@ -37,8 +37,8 @@ export class LiveSynthetic {
   private update(): Bar | null {
     const symbols = formulaSymbols(this.node);
     if (symbols.some((symbol) => !this.bars.get(symbol)?.length)) return null;
-    const next = combineBars(this.node, Object.fromEntries(this.bars)).at(-1);
-    if (!next || (this.bar && next.time < this.bar.time)) return null;
+    const next = newestBar(this.node, Object.fromEntries(this.bars), this.bar?.time);
+    if (!next) return null;
     this.bar = this.bar?.time === next.time && !this.isExact
       ? { ...next, high: Math.max(this.bar.high, next.open, next.close), low: Math.min(this.bar.low, next.open, next.close) }
       : next;
