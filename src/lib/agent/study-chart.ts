@@ -45,7 +45,7 @@ export async function withStudyChart<T>(chart: ChartConfig, timeframe: ChartTime
     historyBars: depth,
   });
   try {
-    await withTimeout(engine.ready(), LOAD_TIMEOUT_MS, `${chart.symbol} ${timeframe} bars are still loading; a broker chart needs a logged-in account.`);
+    await withTimeout(engine.refined(), LOAD_TIMEOUT_MS, `${chart.symbol} ${timeframe} bars are still loading; a broker chart needs a logged-in account.`);
     if (from !== null) await withTimeout(engine.loadHistoryTo(from, WARMUP), HISTORY_TIMEOUT_MS, `${chart.symbol} ${timeframe} history back to the start is still loading; ask for a shorter period.`);
     const session = replay.get().session;
     if (session?.time != null && isReplayingChart(session, chart.id)) {

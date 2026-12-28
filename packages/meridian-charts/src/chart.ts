@@ -15,7 +15,7 @@ import { shiftOutput } from './studies/output';
 import { isVisibleColor, paintMarkers, paintObjects, paintTables, type StudyView } from './studies/paint';
 import { getStudy, resolveInputs, studyCaption } from './studies/registry';
 import { listThemes, readableTextOn, type MeridianTheme } from './themes';
-import type { Bar, DataProvider, DrawingPoint, DrawingStyle, DrawingTemplate, DrawingTemplateStore, InputValue, PriceStyle, SerializedDrawing, StudyBand, StudyDefinition, StudyOutput, StudyPlot, StudyRequest } from './types';
+import type { Bar, BarRange, DataProvider, DrawingPoint, DrawingStyle, DrawingTemplate, DrawingTemplateStore, InputValue, PriceStyle, SerializedDrawing, StudyBand, StudyDefinition, StudyOutput, StudyPlot, StudyRequest } from './types';
 import { askTemplateName, confirmRemove, fieldValues, openDialog, type Field, type FieldValue, type FieldValues, type TemplateListActions } from './ui/dialog';
 import { Legend, type LegendEntry, type LegendValue } from './ui/legend';
 import { openMenu, separator, type MenuEntry } from './ui/menu';
@@ -25,7 +25,7 @@ import { StyleBar, type DrawingAction } from './ui/stylebar';
 import { ensureStyles, element, isTag } from './ui/styles';
 import { iconSvg } from './ui/icons';
 import { candleWidths } from './core/candles';
-import { foldPrice, mergeLiveBar, type LivePrice } from './core/live';
+import { foldPrice, mergeLiveBar, withWicks, type LivePrice } from './core/live';
 import { DrawingToolbar, type CursorMode, type MagnetMode } from './ui/toolbar';
 
 export interface MeridianChartOptions {
@@ -533,6 +533,8 @@ export class MeridianChart {
   private livePrice: LivePrice | null = null;
   private countdownTimer: ReturnType<typeof setInterval>;
   private readyPromise: Promise<void>;
+  // Settles once no draft bars are left on the chart.
+  private refining: Promise<unknown> = Promise.resolve();
   private closeDialog: (() => void) | null = null;
   private closeMenu: (() => void) | null = null;
   private seq = 0;
@@ -713,6 +715,13 @@ export class MeridianChart {
 
   ready(): Promise<void> {
     return this.readyPromise;
+  }
+
+  // Resolves once the loaded bars are exact, for work that calculates with them. A source may first
+  // give a draft to show (see `refineBars` of a DataProvider), and `ready` does not wait for more.
+  async refined(): Promise<void> {
+    await this.readyPromise;
+    await this.refining;
   }
 
   // ── Market and appearance ───────────────────────────────────────────────
@@ -951,7 +960,11 @@ export class MeridianChart {
   // time. Resolves with the earliest loaded bar's time.
   async loadHistoryTo(time: number, context = 300): Promise<number | null> {
     await this.readyPromise.catch(() => undefined);
-    if (this.replay) return this.pageReplayTo(time, context);
+    if (this.replay) {
+      const earliest = await this.pageReplayTo(time, context);
+      await this.refining;
+      return earliest;
+    }
     const generation = this.generation;
     for (let guard = 0; guard < 100; guard++) {
       if (generation !== this.generation || this.replay || !this.barList.length) break;
@@ -960,6 +973,7 @@ export class MeridianChart {
       if (this.isPaging) await new Promise((resolve) => setTimeout(resolve, 50));
       else await this.fetchOlder();
     }
+    await this.refining;
     return this.barList[0]?.time ?? null;
   }
 
@@ -1497,10 +1511,13 @@ export class MeridianChart {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.livePrice = null;
+    this.refining = Promise.resolve();
     this.recomputeStudies();
     this.invalidate();
+    const range: BarRange = { limit: this.depth, isDraft: !this.replay };
+    let bars: Bar[] = [];
     try {
-      const bars = await this.provider.getBars(this.symbol, this.timeframe, { limit: this.depth });
+      bars = await this.provider.getBars(this.symbol, this.timeframe, range);
       if (generation !== this.generation) return;
       this.replaceBars(bars);
       if (bars.length < this.depth) this.isHistoryExhausted = true;
@@ -1511,6 +1528,7 @@ export class MeridianChart {
     const offBars = this.provider.subscribe?.(this.symbol, this.timeframe, (bar) => { if (generation === this.generation) this.onLiveBar(bar); });
     const offQuotes = this.provider.subscribeQuotes?.(this.symbol, (price, time) => { if (generation === this.generation) this.onLivePrice({ price, time }); });
     this.unsubscribe = () => { offBars?.(); offQuotes?.(); };
+    this.refine(bars, range);
     if (this.digits === null && this.provider.getSymbolInfo) {
       const info = await this.provider.getSymbolInfo(this.symbol).catch(() => undefined);
       if (generation === this.generation && info?.tickSize && this.digits === null) {
@@ -1518,6 +1536,27 @@ export class MeridianChart {
         this.invalidate();
       }
     }
+  }
+
+  private refine(bars: readonly Bar[], range: BarRange): void {
+    const exact = range.isDraft && bars.length ? this.provider.refineBars?.(this.symbol, this.timeframe, bars, range) : null;
+    if (!exact) return;
+    const generation = this.generation;
+    const shown = exact.then((page) => { if (generation === this.generation) this.showExact(page); }).catch(() => undefined);
+    this.refining = Promise.all([this.refining, shown]);
+  }
+
+  private showExact(page: readonly Bar[]): void {
+    const replay = this.replay;
+    if (replay) replay.bars = withWicks(replay.bars, page);
+    if (replay && replay.time !== null) {
+      this.showReplay();
+      return;
+    }
+    this.barList = replay ? replay.bars : withWicks(this.barList, page);
+    this.updateDisplayBars();
+    this.recomputeStudies();
+    this.invalidate();
   }
 
   private replaceBars(bars: readonly Bar[]): void {
@@ -1591,7 +1630,8 @@ export class MeridianChart {
     this.isPaging = true;
     const generation = this.generation;
     const oldest = this.barList[0].time;
-    return this.provider.getBars(this.symbol, this.timeframe, { to: oldest, limit: Math.min(this.pageBars, this.maxBars - this.barList.length) })
+    const asked: BarRange = { to: oldest, limit: Math.min(this.pageBars, this.maxBars - this.barList.length), isDraft: true };
+    return this.provider.getBars(this.symbol, this.timeframe, asked)
       .then((page) => {
         if (generation !== this.generation) return;
         const older = page.filter((bar) => bar.time < oldest).sort((left, right) => left.time - right.time);
@@ -1608,6 +1648,7 @@ export class MeridianChart {
         this.updateDisplayBars();
         this.recomputeStudies();
         this.invalidate();
+        this.refine(older, asked);
       })
       .catch(() => { this.isHistoryExhausted = true; })
       .finally(() => { this.isPaging = false; });

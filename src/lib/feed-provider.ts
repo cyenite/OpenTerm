@@ -65,6 +65,11 @@ const webProvider: DataProvider = {
     return providerOf(source).getBars(source, timeframe, range);
   },
 
+  refineBars(ticker, timeframe, bars, range) {
+    const source = sourceOf(ticker);
+    return source ? providerOf(source).refineBars?.(source, timeframe, bars, range) ?? null : null;
+  },
+
   subscribe(ticker, timeframe, onBar) {
     const source = sourceOf(ticker);
     return source ? providerOf(source).subscribe!(source, timeframe, onBar) : () => {};
@@ -86,6 +91,7 @@ const webProvider: DataProvider = {
 // between the broker and a data feed like any other symbol change.
 export const chartProvider: DataProvider = isWeb ? webProvider : {
   getBars: (ticker, timeframe, range) => providerOf(ticker).getBars(ticker, timeframe, range),
+  refineBars: (ticker, timeframe, bars, range) => providerOf(ticker).refineBars?.(ticker, timeframe, bars, range) ?? null,
   subscribe: (ticker, timeframe, onBar) => providerOf(ticker).subscribe!(ticker, timeframe, onBar),
   subscribeQuotes: (ticker, onPrice) => providerOf(ticker).subscribeQuotes?.(ticker, onPrice) ?? (() => {}),
   getSymbolInfo: (ticker) => providerOf(ticker).getSymbolInfo!(ticker),

@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **DXY and other synthetic symbols open sooner.** Their candles appear as soon as they are known, and the
+  highs and lows are corrected a moment later. Before, the chart stayed empty until both were ready,
+  which could take 20 seconds.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

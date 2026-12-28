@@ -4,7 +4,8 @@ The chart engine and theme system shared by Meridian and OpenTerm. It has no run
 dependencies: charts are drawn on a canvas, and the toolbar, legend and dialogs are plain DOM.
 
 - **`MeridianChart`** (`chart.ts`): a chart fed by a `DataProvider` the host implements
-  (`getBars`, optional `subscribe` and `getSymbolInfo`). Candles, bars, line, area, baseline and
+  (`getBars`, optional `subscribe` and `getSymbolInfo`; `refineBars` when exact wicks take longer
+  than the bars, which `refined` waits for). Candles, bars, line, area, baseline and
   Heikin Ashi; studies on the price pane or in panes of their own; volume; crosshair; price and time
   axes with dragging; history paging; live bars; host price lines with labels; and projection
   (`priceToY`, `yToPrice`, `plotBox`) for HTML overlays such as draggable order lines, which
