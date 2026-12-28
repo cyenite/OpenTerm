@@ -187,7 +187,9 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     const saveIndicators = () => {
       if (isApplying) return;
       const indicators = meridian.indicators().map((indicator) => ({ id: indicator.id, kind: indicator.type, params: indicator.inputs }));
-      if (!sameIndicators(indicators, chartRef.current.indicators)) updateChart(chartRef.current.id, { indicators });
+      // Several changes can come before the next render, so this compares with the store, not `chartRef`.
+      const saved = workspace.get().charts.find((candidate) => candidate.id === chartRef.current.id);
+      if (saved && !sameIndicators(indicators, saved.indicators)) updateChart(saved.id, { indicators });
     };
     const saveDrawings = () => {
       if (isApplying) return;
