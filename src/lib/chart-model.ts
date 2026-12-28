@@ -16,7 +16,10 @@ export type Drawing = SerializedDrawing;
 
 interface Point { time: number; price: number }
 
-const mt5IndicatorKeys: ReadonlySet<string> = new Set(indicatorKinds.map((kind) => kind.key));
+// Several MT5 indicators share their name with a Meridian study ('rsi', 'macd'), but none share an
+// input name, and MT5 ones were always saved with all their inputs. OBV has no inputs in either form
+// and stays Meridian's.
+const mt5InputNames: ReadonlyMap<string, readonly string[]> = new Map(indicatorKinds.map((kind) => [kind.key, Object.keys(kind.defaults)]));
 
 // Study names that changed; settings carry over where the input names match.
 const renamedStudies: Readonly<Record<string, string>> = {
@@ -73,7 +76,8 @@ export function migrateIndicator(value: unknown): IndicatorConfig | null {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.kind !== 'string' || !value.kind || !isRecord(value.params)) return null;
   if (!Object.values(value.params).every(isInputValue)) return null;
   const params = value.params as Record<string, InputValue>;
-  const kind = mt5IndicatorKeys.has(value.kind) ? `mt5-${value.kind}` : renamedStudies[value.kind] ?? value.kind;
+  const isMt5 = mt5InputNames.get(value.kind)?.some((name) => name in params) ?? false;
+  const kind = isMt5 ? `mt5-${value.kind}` : renamedStudies[value.kind] ?? value.kind;
   return { id: value.id, kind, params };
 }
 

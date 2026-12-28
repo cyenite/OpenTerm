@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Built-in indicators keep their type and settings.** RSI, ATR, Stochastic, CCI, Momentum, Rate of Change,
+  OBV, MFI and MACD turned into their MT5 versions with default settings when the app was reopened. Charts
+  already changed this way keep the MT5 version, so remove it and add the built-in one again.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

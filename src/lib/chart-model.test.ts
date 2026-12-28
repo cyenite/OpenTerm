@@ -1,12 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getStudy, indicatorCatalogue } from '@meridian/charts';
 import { migrateDrawing, migrateDrawings, migrateIndicator, migrateIndicators } from './chart-model';
+import { indicatorKinds } from './indicators';
 
 test('MT5 indicators saved before Meridian become the matching MT5 studies', () => {
   assert.deepEqual(migrateIndicator({ id: 'a', kind: 'ichimoku', params: { tenkan: 9, kijun: 26, senkou: 52 } }), { id: 'a', kind: 'mt5-ichimoku', params: { tenkan: 9, kijun: 26, senkou: 52 } });
   assert.deepEqual(migrateIndicator({ id: 'b', kind: 'bollinger-bands', params: { length: 20, source: 'Close' } }), { id: 'b', kind: 'bollinger-bands', params: { length: 20, source: 'Close' } });
   assert.equal(migrateIndicator({ id: 'c', kind: 'rsi', params: { period: Infinity } }), null);
   assert.equal(migrateIndicators([{ id: 'd', kind: '', params: {} }]), null);
+});
+
+test('built-in studies keep their type and inputs, even those named like an MT5 indicator', () => {
+  for (const { type } of indicatorCatalogue()) {
+    const saved = { id: type, kind: type, params: Object.fromEntries(getStudy(type)!.inputs.map((input) => [input.key, input.default])) };
+    assert.deepEqual(migrateIndicator(saved), saved);
+    assert.equal(migrateIndicator({ ...saved, params: {} })?.kind, type);
+  }
+});
+
+test('every MT5 indicator with inputs still becomes its MT5 study, once', () => {
+  for (const { key, defaults } of indicatorKinds) {
+    if (!Object.keys(defaults).length) continue;
+    const migrated = migrateIndicator({ id: key, kind: key, params: defaults });
+    assert.deepEqual(migrated, { id: key, kind: `mt5-${key}`, params: defaults });
+    assert.deepEqual(migrateIndicator(migrated), migrated);
+  }
 });
 
 test('legacy drawings become Meridian drawings with millisecond anchors', () => {
