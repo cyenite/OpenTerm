@@ -1,4 +1,4 @@
-import type { InputValue, SerializedDrawing } from '@meridian/charts';
+import type { InputValue, MeridianIndicator, SerializedDrawing } from '@meridian/charts';
 import { indicatorKinds } from './indicators';
 
 // What a chart saves about its studies and drawings, in Meridian's own shapes. Charts saved by
@@ -10,6 +10,8 @@ export interface IndicatorConfig {
   // A Meridian study type, such as 'rsi' or 'mt5-ichimoku'.
   kind: string;
   params: Record<string, InputValue>;
+  // Set only while the study is hidden, so charts saved before it existed read the same.
+  isHidden?: true;
 }
 
 export type Drawing = SerializedDrawing;
@@ -78,7 +80,11 @@ export function migrateIndicator(value: unknown): IndicatorConfig | null {
   const params = value.params as Record<string, InputValue>;
   const isMt5 = mt5InputNames.get(value.kind)?.some((name) => name in params) ?? false;
   const kind = isMt5 ? `mt5-${value.kind}` : renamedStudies[value.kind] ?? value.kind;
-  return { id: value.id, kind, params };
+  return { id: value.id, kind, params, ...(value.isHidden === true ? { isHidden: true } : {}) };
+}
+
+export function indicatorConfig({ id, type, inputs, isVisible }: MeridianIndicator): IndicatorConfig {
+  return { id, kind: type, params: inputs, ...(isVisible ? {} : { isHidden: true }) };
 }
 
 const style = (type: string) => ({ lineColor: '#2962ff', lineWidth: type === 'fib-retracement' ? 1 : 2, lineStyle: 'solid' as const, ...(type === 'rectangle' ? { fillColor: '#2962ff', fillOpacity: 0.15 } : {}) });

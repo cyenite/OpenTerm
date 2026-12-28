@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getStudy, indicatorCatalogue } from '@meridian/charts';
-import { migrateDrawing, migrateDrawings, migrateIndicator, migrateIndicators } from './chart-model';
+import { indicatorConfig, migrateDrawing, migrateDrawings, migrateIndicator, migrateIndicators } from './chart-model';
 import { indicatorKinds } from './indicators';
 
 test('MT5 indicators saved before Meridian become the matching MT5 studies', () => {
@@ -26,6 +26,16 @@ test('every MT5 indicator with inputs still becomes its MT5 study, once', () => 
     assert.deepEqual(migrated, { id: key, kind: `mt5-${key}`, params: defaults });
     assert.deepEqual(migrateIndicator(migrated), migrated);
   }
+});
+
+test('a hidden indicator is saved and restored hidden, and a shown one saves no flag', () => {
+  const live = { id: 'study-1', type: 'bollinger-bands', title: 'Bollinger Bands', inputs: { length: 20 } };
+  const hidden = indicatorConfig({ ...live, isVisible: false });
+  const shown = indicatorConfig({ ...live, isVisible: true });
+  assert.deepEqual(hidden, { id: 'study-1', kind: 'bollinger-bands', params: { length: 20 }, isHidden: true });
+  assert.deepEqual(shown, { id: 'study-1', kind: 'bollinger-bands', params: { length: 20 } });
+  assert.deepEqual(migrateIndicators(JSON.parse(JSON.stringify([hidden, shown]))), [hidden, shown]);
+  assert.equal('isHidden' in migrateIndicator({ ...hidden, isHidden: 'yes' })!, false);
 });
 
 test('legacy drawings become Meridian drawings with millisecond anchors', () => {

@@ -7,6 +7,7 @@ import { chartLayouts, chartToggles, defaultChartLook, feedTimeframes, priceStyl
 export interface SavedIndicator {
   readonly type: string;
   readonly inputs: Record<string, InputValue>;
+  readonly isHidden?: boolean;
 }
 
 export type ThemeChoice = SkinKey | 'system';

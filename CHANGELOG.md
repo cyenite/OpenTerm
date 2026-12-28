@@ -10,6 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Hidden indicators stay hidden.** An indicator you hid with its eye button came back when the app was
+  reopened, or when the chart was rebuilt by a layout change. The same is fixed in OpenTerm Charts on
+  the web and on phones.
 - **Built-in indicators keep their type and settings.** RSI, ATR, Stochastic, CCI, Momentum, Rate of Change,
   OBV, MFI and MACD turned into their MT5 versions with default settings when the app was reopened. Charts
   already changed this way keep the MT5 version, so remove it and add the built-in one again.
