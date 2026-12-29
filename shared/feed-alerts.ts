@@ -1,15 +1,22 @@
 import { isNewsImpact, type NewsEvent, type NewsImpact } from './news';
 
 // Alerts kept by the OpenTerm Feed for one device, checked against its live prices and sent to the
-// phone by push. Shared by the feed server and the phone app.
+// phone or browser by push. Shared by the feed server, the phone app and the web app.
 
 export const alertConditions = [
-  { key: 'crosses', label: 'Crosses' },
+  { key: 'crosses', label: 'Crossing' },
   { key: 'above', label: 'Above' },
   { key: 'below', label: 'Below' },
 ] as const;
 
 export type AlertCondition = (typeof alertConditions)[number]['key'];
+
+export const conditionLabel = (condition: AlertCondition): string => alertConditions.find(({ key }) => key === condition)!.label;
+
+export interface AlertSpan {
+  readonly low: number;
+  readonly high: number;
+}
 
 export const devicePlatforms = ['android', 'ios', 'web'] as const;
 
@@ -25,6 +32,10 @@ export interface PriceAlert {
   readonly isEnabled: boolean;
   readonly createdAt: number;
   readonly triggeredAt: number | null;
+  // Watches the ask in place of the bid; left out for the bid, which older servers always use.
+  readonly side?: 'ask';
+  // The zone whose nearer edge `price` is, for the message; left out for a single level.
+  readonly zone?: AlertSpan;
 }
 
 export interface CalendarAlertRule {
@@ -41,7 +52,14 @@ export interface DeviceAlerts {
 
 export interface DeviceRegistration {
   readonly platform: DevicePlatform;
+  // The FCM or APNs token, or a browser's push subscription as JSON (`webPushToken`).
   readonly pushToken?: string;
+}
+
+// What a browser hands out for a push subscription: where to post, and the keys to encrypt with.
+export interface WebPushSubscription {
+  readonly endpoint: string;
+  readonly keys: { readonly p256dh: string; readonly auth: string };
 }
 
 export interface DeviceGrant {
@@ -69,17 +87,51 @@ export const feedRoutes = {
   calendar: 'calendar',
   devices: 'devices',
   alerts: 'alerts',
+  pushKey: 'push-key',
 } as const;
+
+// Sends the device a notification now, so its owner can see that they arrive.
+export const testRoute = (deviceId: string): string => `${feedRoutes.devices}/${encodeURIComponent(deviceId)}/test`;
+
+export const webPushToken = ({ endpoint, keys }: WebPushSubscription): string => JSON.stringify({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } });
+
+const isKeyText = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
+
+export function readWebPushToken(token: string): WebPushSubscription | undefined {
+  try {
+    const { endpoint, keys } = (JSON.parse(token) ?? {}) as Partial<WebPushSubscription>;
+    if (typeof endpoint !== 'string' || !isKeyText(keys?.p256dh) || !isKeyText(keys?.auth)) return undefined;
+    return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+  } catch {
+    return undefined;
+  }
+}
+
+// What a notification carries back when it is opened.
+export interface PushTarget {
+  readonly kind: 'price' | 'calendar' | 'test';
+  readonly symbol?: string;
+}
+
+const pushKinds: readonly PushTarget['kind'][] = ['price', 'calendar', 'test'];
+
+export function readPushTarget(value: unknown): PushTarget | undefined {
+  const { kind: name, symbol } = (value ?? {}) as { kind?: unknown; symbol?: unknown };
+  const kind = pushKinds.find((each) => each === name);
+  if (!kind) return undefined;
+  return { kind, ...(isSymbol(symbol) ? { symbol } : {}) };
+}
 
 export const authorization = (grant: DeviceGrant): string => `Bearer ${grant.deviceId}.${grant.secret}`;
 
-// A crossing needs the price on both sides of the level: the previous bid and this one.
-export function isAlertMet(alert: PriceAlert, previousBid: number | undefined, bid: number): boolean {
-  if (!alert.isEnabled || alert.triggeredAt !== null || !Number.isFinite(bid) || bid <= 0) return false;
-  if (alert.condition === 'above') return bid >= alert.price;
-  if (alert.condition === 'below') return bid <= alert.price;
-  if (previousBid === undefined) return false;
-  return (previousBid < alert.price && bid >= alert.price) || (previousBid > alert.price && bid <= alert.price);
+// Prices are of the side the alert watches. A crossing needs the price on both sides of the level:
+// the previous one and this one.
+export function isAlertMet(alert: PriceAlert, previous: number | undefined, price: number): boolean {
+  if (!alert.isEnabled || alert.triggeredAt !== null || !Number.isFinite(price) || price <= 0) return false;
+  if (alert.condition === 'above') return price >= alert.price;
+  if (alert.condition === 'below') return price <= alert.price;
+  if (previous === undefined) return false;
+  return (previous < alert.price && price >= alert.price) || (previous > alert.price && price <= alert.price);
 }
 
 const isCondition = (value: unknown): value is AlertCondition => alertConditions.some((condition) => condition.key === value);
@@ -90,6 +142,11 @@ const symbolPattern = new RegExp(`^[A-Za-z0-9#][A-Za-z0-9._#/&+ -]{0,${MAX_SYMBO
 const isSymbol = (value: unknown): value is string => typeof value === 'string' && symbolPattern.test(value);
 
 const isCurrency = (value: unknown): value is string => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
+
+const isSpan = (value: unknown): value is AlertSpan => {
+  const { low, high } = (value ?? {}) as Partial<AlertSpan>;
+  return Number.isFinite(low) && Number.isFinite(high) && low! > 0 && high! > low!;
+};
 
 const distinct = <T,>(values: readonly T[]): T[] => [...new Set(values)];
 
@@ -113,6 +170,8 @@ export function readDeviceAlerts(value: unknown): DeviceAlerts {
       isEnabled: alert.isEnabled !== false,
       createdAt: Number.isFinite(alert.createdAt) ? alert.createdAt! : 0,
       triggeredAt: Number.isFinite(alert.triggeredAt) ? alert.triggeredAt! : null,
+      ...(alert.side === 'ask' ? { side: 'ask' } : {}),
+      ...(isSpan(alert.zone) ? { zone: { low: alert.zone.low, high: alert.zone.high } } : {}),
     }];
   });
   const rule = (raw.calendar ?? {}) as Partial<CalendarAlertRule>;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySettingsFields, backgroundGradientOf, defaultSettings, restoreSettings, settingsFields, themeSettings, withThemeColors } from './settings';
+import { appearanceOf, applySettingsFields, backgroundGradientOf, defaultSettings, restoreSettings, settingsFields, themeSettings, withThemeColors } from './settings';
 import { createTheme, meridianDark } from './themes';
 import type { FieldValues } from './ui/dialog';
 
@@ -63,4 +63,12 @@ test('a chart switched to another theme drops its own colours and keeps the rest
   const custom = { ...themeSettings(defaultSettings, dusk), lastPriceLineColor: '#ff0000', scaleFontSize: 14, isVerticalGridShown: false };
   const switched = withThemeColors(custom);
   assert.deepEqual(switched, { ...defaultSettings, scaleFontSize: 14, isVerticalGridShown: false });
+});
+
+test('a chart\'s appearance is its colours and candle parts, not what it shows or how it scales', () => {
+  const appearance = appearanceOf({ ...defaultSettings, background: '#02111f', isWickVisible: false, scaleMode: 'log', isTitleShown: false });
+  assert.equal(appearance.background, '#02111f');
+  assert.equal(appearance.isWickVisible, false);
+  assert.ok(!('scaleMode' in appearance) && !('isTitleShown' in appearance));
+  assert.deepEqual(restoreSettings({ ...defaultSettings, ...appearanceOf(defaultSettings) }), defaultSettings);
 });

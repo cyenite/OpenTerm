@@ -1,26 +1,31 @@
+import { FeedDevice } from '../../src/lib/feed-device';
+import { registerPush } from '../../src/lib/push-registration';
+import type { PushRequest } from '../../src/lib/web-push';
+import type { PushAnswer, PushStatus } from '../../src/lib/push-status';
 import { Store } from '../../src/lib/store';
-import { authorization, emptyDeviceAlerts, feedRoutes, isAlertMet, readDeviceAlerts, type AlertCondition, type CalendarAlertRule, type DeviceAlerts, type DeviceGrant, type PriceAlert } from '../../shared/feed-alerts';
+import { alertMessage, type AlertMessage } from '../../shared/alert-message';
+import { emptyDeviceAlerts, isAlertMet, readDeviceAlerts, type AlertCondition, type CalendarAlertRule, type DeviceAlerts, type PriceAlert } from '../../shared/feed-alerts';
 import { feedUrl } from './config';
 import { feed, type Quote } from './feed';
-import { devicePlatform, pushToken } from './push';
-import { formatPrice } from './use-market';
+import { isNativeApp } from './native';
+import { devicePlatform, renewPush, requestPush, stopPush } from './push';
 
 export type AlertSync = 'local' | 'syncing' | 'synced' | 'offline' | 'unsupported';
 
 export interface AlertsState {
   readonly sync: AlertSync;
   readonly alerts: DeviceAlerts;
-  readonly hasPush: boolean;
+  readonly push: PushStatus;
   readonly fired: readonly FiredAlert[];
 }
 
-export interface FiredAlert {
+export interface FiredAlert extends AlertMessage {
   readonly id: string;
-  readonly title: string;
   readonly time: number;
 }
 
 const GRANT_KEY = 'openterm-charts.device';
+const PUSH_KEY = 'openterm-charts.push';
 const ALERTS_KEY = 'openterm-charts.alerts';
 const SAVE_DELAY_MS = 600;
 const POLL_MS = 60_000;
@@ -33,59 +38,55 @@ function readAlerts(): DeviceAlerts {
   }
 }
 
-function readGrant(): DeviceGrant | null {
-  try {
-    const raw = JSON.parse(localStorage.getItem(GRANT_KEY) ?? 'null') as Partial<DeviceGrant> | null;
-    return raw && typeof raw.deviceId === 'string' && typeof raw.secret === 'string' ? { deviceId: raw.deviceId, secret: raw.secret } : null;
-  } catch {
-    return null;
-  }
-}
-
-export const alertsState = new Store<AlertsState>({ sync: 'local', alerts: readAlerts(), hasPush: false, fired: [] });
+export const alertsState = new Store<AlertsState>({ sync: 'local', alerts: readAlerts(), push: 'off', fired: [] });
 
 alertsState.subscribe(() => localStorage.setItem(ALERTS_KEY, JSON.stringify(alertsState.get().alerts)));
 
-const route = (path: string) => new URL(path, feedUrl.endsWith('/') ? feedUrl : `${feedUrl}/`);
-
-let grant = readGrant();
+const device = new FeedDevice(feedUrl, GRANT_KEY);
 let saveTimer = 0;
 let pollTimer = 0;
 const lastBids = new Map<string, number>();
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  if (grant) headers.set('Authorization', authorization(grant));
-  if (init.body) headers.set('Content-Type', 'application/json');
-  return fetch(route(path), { ...init, headers });
-}
-
 const hasAnyAlert = ({ prices, calendar }: DeviceAlerts) => calendar.isEnabled || prices.some((alert) => alert.isEnabled && alert.triggeredAt === null);
 
-async function register(canAsk: boolean): Promise<boolean> {
-  const token = await pushToken(canAsk);
-  alertsState.set({ hasPush: !!token });
-  const registration = JSON.stringify({ platform: devicePlatform(), ...(token ? { pushToken: token } : {}) });
-  if (grant) {
-    const response = await request(`${feedRoutes.devices}/${encodeURIComponent(grant.deviceId)}`, { method: 'PUT', body: registration });
-    if (response.ok) return true;
-    if (response.status !== 401 && response.status !== 404) throw new Error(`Device update failed (${response.status})`);
-    grant = null;
-  }
-  const response = await request(feedRoutes.devices, { method: 'POST', body: registration });
-  if (response.status === 404) return false;
-  if (!response.ok) throw new Error(`Device registration failed (${response.status})`);
-  grant = await response.json() as DeviceGrant;
-  localStorage.setItem(GRANT_KEY, JSON.stringify(grant));
-  return true;
+const isPushWanted = (): boolean => localStorage.getItem(PUSH_KEY) !== 'off';
+
+let registering: Promise<unknown> = Promise.resolve();
+// A first subscription can take a minute. Whatever was asked for since then counts, not its answer.
+let turns = 0;
+
+// The permission question comes at once, as a browser answers it only while a press is handled. The
+// server is told in turn: two registrations side by side would make two devices.
+const requestFor = (turn: number): PushRequest => ({ publicKey: device.pushKey, onAllowed: () => { if (turn === turns) alertsState.set({ push: 'starting' }); } });
+
+async function register(canAsk: boolean): Promise<'kept' | 'unsupported' | 'overtaken'> {
+  const turn = ++turns;
+  const request = requestFor(turn);
+  const asked: PushAnswer = isPushWanted() ? await requestPush(canAsk, request) : { status: 'off' };
+  const registered = registering.then(async () => {
+    if (turn !== turns) return 'overtaken';
+    // A push service that cannot be reached now says nothing about the token the server has.
+    if (asked.status === 'failed' && device.isKnown) {
+      alertsState.set({ push: asked.status });
+      return 'kept';
+    }
+    try {
+      const { status, isKept } = await registerPush(device, devicePlatform(), asked, () => renewPush(request));
+      alertsState.set({ push: isKept || status !== 'on' ? status : 'page' });
+      return isKept ? 'kept' : 'unsupported';
+    } catch (error) {
+      alertsState.set({ push: asked.token ? 'failed' : asked.status });
+      throw error;
+    }
+  });
+  registering = registered.catch(() => undefined);
+  return registered;
 }
 
 // The server is the record for what fired while the app was closed; everything else here was
 // edited on this phone, so it is sent up and the server's copy comes back.
 async function pull(): Promise<void> {
-  const response = await request(feedRoutes.alerts);
-  if (!response.ok) throw new Error(`Alerts could not load (${response.status})`);
-  const remote = readDeviceAlerts(await response.json());
+  const remote = await device.load();
   const local = alertsState.get().alerts;
   const firedRemotely = new Map(remote.prices.filter((alert) => alert.triggeredAt !== null).map((alert) => [alert.id, alert.triggeredAt]));
   const merged: DeviceAlerts = {
@@ -97,10 +98,9 @@ async function pull(): Promise<void> {
 }
 
 async function push(): Promise<void> {
-  if (!grant) return;
+  if (!device.isKnown) return;
   alertsState.set({ sync: 'syncing' });
-  const response = await request(feedRoutes.alerts, { method: 'PUT', body: JSON.stringify(alertsState.get().alerts) });
-  if (!response.ok) throw new Error(`Alerts could not be saved (${response.status})`);
+  await device.save(alertsState.get().alerts);
   alertsState.set({ sync: 'synced' });
 }
 
@@ -109,28 +109,53 @@ function fail(error: unknown): void {
   alertsState.set({ sync: 'offline' });
 }
 
-export async function startAlerts(): Promise<void> {
-  feed.quotes.subscribe(() => check(feed.quotes.get().quotes));
-  if (!feedUrl) return;
+async function connect(canAsk: boolean): Promise<void> {
   try {
-    if (!await register(hasAnyAlert(alertsState.get().alerts))) {
+    const outcome = await register(canAsk);
+    if (outcome === 'overtaken') return;
+    if (outcome === 'unsupported') {
       alertsState.set({ sync: 'unsupported' });
       return;
     }
     await pull();
     window.clearInterval(pollTimer);
-    pollTimer = window.setInterval(() => void pull().catch(fail), POLL_MS);
+    pollTimer = window.setInterval(poll, POLL_MS);
   } catch (error) {
     fail(error);
   }
+}
+
+function poll(): void {
+  if (alertsState.get().push === 'failed') void connect(false);
+  else pull().catch(fail);
+}
+
+export async function startAlerts(): Promise<void> {
+  feed.quotes.subscribe(() => check(feed.quotes.get().quotes));
+  // A browser shows the question only after a press, so there it waits for the next alert.
+  if (feedUrl) await connect(isNativeApp && hasAnyAlert(alertsState.get().alerts));
+}
+
+// Once refused or turned off here, only this switch asks again.
+export async function setPush(isOn: boolean): Promise<void> {
+  if (!feedUrl) throw new Error('This build has no feed server.');
+  localStorage.setItem(PUSH_KEY, isOn ? 'on' : 'off');
+  await connect(isOn);
+  if (!isOn) await stopPush();
+}
+
+export async function sendTestPush(): Promise<void> {
+  if (await device.sendTest()) return;
+  await connect(false);
+  if (!await device.sendTest()) throw new Error('Notifications could not be renewed. Turn them off and on.');
 }
 
 // The first alert is when the app asks for notifications, not its first launch.
 let isAsking = false;
 
 function askForPush(): void {
-  const { sync, hasPush } = alertsState.get();
-  if (hasPush || isAsking || !grant || sync === 'unsupported') return;
+  const { push: status, sync } = alertsState.get();
+  if (status !== 'off' || isAsking || !isPushWanted() || !device.isKnown || sync === 'unsupported') return;
   isAsking = true;
   void register(true).catch(fail).finally(() => { isAsking = false; });
 }
@@ -176,26 +201,25 @@ export function setCalendarRule(patch: Partial<CalendarAlertRule>): void {
 
 export const alertSymbols = (alerts: DeviceAlerts): string[] => [...new Set(alerts.prices.filter((alert) => alert.isEnabled && alert.triggeredAt === null).map((alert) => alert.symbol))];
 
-export const alertTitle = (alert: Pick<PriceAlert, 'symbol' | 'condition' | 'price'>, price: string): string =>
-  `${alert.symbol} ${alert.condition === 'crosses' ? 'crosses' : alert.condition} ${price}`;
-
 // While the app is open it checks its own quotes too, so an alert fires on screen at once even
 // without push; the server checks the same alerts when the app is closed.
 function check(quotes: Readonly<Record<string, Quote>>): void {
   const { alerts, fired } = alertsState.get();
-  const met: PriceAlert[] = [];
+  const now = Date.now();
+  const met: FiredAlert[] = [];
   for (const alert of alerts.prices) {
     const quote = quotes[alert.symbol];
     if (!quote) continue;
-    if (isAlertMet(alert, lastBids.get(alert.symbol), quote.bid)) met.push(alert);
+    const previous = lastBids.get(alert.symbol);
+    if (!isAlertMet(alert, previous, quote.bid)) continue;
+    const { id, note, price: level, symbol, condition } = alert;
+    met.push({ id, time: now, ...alertMessage({ note, level, symbol, condition, previous, price: quote.bid, digits: feed.market(symbol)?.digits ?? 5, isAsk: false }) });
   }
   for (const [symbol, quote] of Object.entries(quotes)) lastBids.set(symbol, quote.bid);
   if (!met.length) return;
-  const now = Date.now();
   const ids = new Set(met.map((alert) => alert.id));
-  const digitsOf = (symbol: string) => feed.market(symbol)?.digits ?? 5;
   update({ ...alerts, prices: alerts.prices.map((alert) => ids.has(alert.id) && alert.isOnce ? { ...alert, triggeredAt: now } : alert) });
-  alertsState.set({ fired: [...fired, ...met.map((alert) => ({ id: alert.id, title: alertTitle(alert, formatPrice(alert.price, digitsOf(alert.symbol))), time: now }))] });
+  alertsState.set({ fired: [...fired, ...met] });
 }
 
 export function dismissFired(id: string): void {

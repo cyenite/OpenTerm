@@ -7,7 +7,7 @@ import { checkPreferences, drawingMap, watchlistsFromMap, workspacePreferences, 
 import { workspace as desktop } from '../../src/lib/workspace';
 import { pineRecords, syncedPineScript } from '../../src/lib/sync-source-kit';
 import {
-  adoptDrawings, applyDrawings, desktopSymbol, drawingMarket, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, signedOutDrawings, signedOutSymbol, signedOutWatchlists, starterWatchlists, watchlistsBefore, watchlistsRecord,
+  adoptDrawings, applyDrawings, desktopThemeId, desktopSymbol, drawingMarket, drawingRecords, marketFor, phoneLookOf, phoneSymbol, preferenceRecords, shownWatchlist, signedOutDrawings, signedOutSymbol, signedOutWatchlists, starterWatchlists, watchlistsBefore, watchlistsRecord,
 } from './sync-records';
 
 const line = (id: string, price: number): Drawing => migrateDrawing({
@@ -177,6 +177,16 @@ test('a theme the phone does not have stays until the phone picks another', () =
   assert.equal(preferenceRecords(imported, seen, seen), imported);
   assert.equal((preferenceRecords(imported, { skin: 'dark', up: 'green' }, seen).workspace as { theme: string }).theme, 'imported-theme');
   assert.equal((preferenceRecords(imported, { skin: 'nord', up: 'blue' }, seen).workspace as { theme: string }).theme, 'nord');
+});
+
+test('a desktop theme the phone does not offer paints its charts until the phone picks another', () => {
+  const themed = (theme: string): Records => ({ ...desktopPreferences, workspace: { ...(workspace as object), theme } });
+  const seen = { skin: 'dark', up: 'blue' } as const;
+  assert.equal(desktopThemeId(themed('dracula'), seen, seen), 'dracula');
+  assert.equal(desktopThemeId(themed('dracula'), { skin: 'nord', up: 'blue' }, seen), null);
+  assert.equal(desktopThemeId(themed('nord'), { skin: 'nord', up: 'blue' }, { skin: 'nord', up: 'blue' }), null);
+  assert.equal(desktopThemeId(themed('system'), seen, seen), null);
+  assert.equal(desktopThemeId({}, seen, null), null);
 });
 
 test('with no workspace record yet the phone sends only its theme', () => {

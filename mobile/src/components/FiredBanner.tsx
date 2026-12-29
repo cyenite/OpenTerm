@@ -28,7 +28,7 @@ export function FiredBanner({ onOpen }: FiredBannerProps) {
         <span className="fired-icon"><Icon name="bell" size={18} /></span>
         <span className="fired-copy">
           <b>{latest.title}</b>
-          <small>{fired.length > 1 ? `${fired.length - 1} more fired` : 'Alert fired just now'}</small>
+          <small>{fired.length > 1 ? `${fired.length - 1} more fired` : latest.body.split('\n').join(', ')}</small>
         </span>
       </button>
       <button className="icon-button tap" aria-label="Dismiss" onClick={() => dismissFired(latest.id)}><Icon name="close" size={16} /></button>

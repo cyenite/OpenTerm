@@ -9,6 +9,7 @@ import type { AutomationApi, AutomationMethod, AutomationMethods } from '../../s
 import type { JournalingApi } from '../../shared/journaling';
 import type { UpdateApi } from '../../shared/updates';
 import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, TerminalMethods } from '../../shared/protocol';
+import { showNotice } from '../lib/web-push';
 import { FeedCalendar } from './calendar';
 import { openBrowserSocket } from './socket';
 import { WebSync } from './sync';
@@ -88,12 +89,7 @@ const terminal: TerminalApi = {
   saveSettings: async () => { throw new DesktopOnlyError('Broker connections'); },
   zoom: async () => { throw new DesktopOnlyError('Interface zoom'); },
   windowAction: async () => undefined,
-  notify: async (title, body) => {
-    if (!('Notification' in window)) throw new Error('This browser has no notifications.');
-    if (Notification.permission !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in the browser.');
-    const notice = new Notification(title, { body, requireInteraction: true });
-    notice.onclick = () => { window.focus(); notice.close(); };
-  },
+  notify: showNotice,
   platform: 'web',
 };
 

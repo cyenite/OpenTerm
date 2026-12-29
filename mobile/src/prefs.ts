@@ -50,8 +50,10 @@ export interface Prefs {
   readonly indicatorSets: readonly IndicatorSet[];
   readonly hasSeenTour: boolean;
   readonly hasSeenWelcome: boolean;
-  // The desktop workspace whose drawings the chart shows.
+  // The desktop workspace the chart shows, and which of its rows: two of its charts can be on one
+  // market.
   readonly workspaceId: string | null;
+  readonly workspaceRowId: string | null;
 }
 
 const KEY = 'openterm-charts.prefs';
@@ -75,6 +77,7 @@ export const defaultPrefs: Prefs = {
   hasSeenTour: false,
   hasSeenWelcome: false,
   workspaceId: null,
+  workspaceRowId: null,
 };
 
 // Anything missing or of the wrong kind in what was saved takes its default.
@@ -110,6 +113,7 @@ function restore(value: unknown): Prefs {
     hasSeenTour: raw.hasSeenTour === true,
     hasSeenWelcome: raw.hasSeenWelcome === true,
     workspaceId: typeof raw.workspaceId === 'string' ? raw.workspaceId : null,
+    workspaceRowId: typeof raw.workspaceRowId === 'string' ? raw.workspaceRowId : null,
   };
 }
 

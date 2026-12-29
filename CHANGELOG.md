@@ -10,6 +10,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Push notifications in the browser.** Price alerts now reach you with the web app closed, in both the
+  full site and the phone layout, and so do the phone layout's calendar reminders. Turn them on in
+  **Settings > Alerts**, or **Menu > Notifications** on the phone layout, or say yes when you set your
+  first alert; a test button sends one through the whole route. On an iPhone or iPad, add OpenTerm to the
+  Home Screen first. On the full site, alerts on Hyperliquid and formula markets are still checked only
+  while the page is open.
+- **A notifications switch in the phone apps**, in the same place.
+- **Alerts say what happened.** Such as "EURUSD Crossing Up 1.08500" or "XAUUSD Entering 3,530.00 - 3,540.00",
+  with your note and the price now, the same in a push, on the page, on the desktop and in your channels.
+
 - **A walkthrough on the phone.** Ten short steps point at the real controls, say what each opens and how
   to use it, and move through the tabs as they go. The welcome screen starts it, people who already use
   the app are offered it once, and **Menu > Show me around** brings it back.
@@ -29,6 +39,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "Could not find the address". So did Exness-MT5Real16, -MT5Trial15 and -MT5Trial16. All six addresses are now built in.
 - **MEXAtlantic-Real is found.** MultiBank's address was listed only under MEXIntGroup-Real, but the server
   there now calls itself MEXAtlantic-Real. Both names now lead to it.
+- **Workspaces on the phone match the desktop.** Each chart of a workspace has its own row, so two charts
+  of one symbol no longer share their drawings, and opening one shows only what the desktop shows on it.
+- **A workspace's charts keep their colours on the phone.** The theme, background and candle colours come
+  from the desktop's chart, themes imported from TradingView included. The other tabs keep the phone's theme.
 
 ## [2.9.0] - 2026-12-29
 

@@ -3,11 +3,10 @@ import { feedSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import { feed } from '../feed';
 import type { Market } from '../markets';
-import { prefs, type Prefs } from '../prefs';
 import { useWatchedPrices } from '../use-market';
 import { useMarketNames } from '../watchlists';
-import { workspaceMarkets, type PhoneWorkspace, type WorkspaceMarket } from '../workspace-view';
-import { closeWorkspace, openWorkspace, useOpenWorkspace, useWorkspaces } from '../workspaces';
+import { workspaceRows, type PhoneWorkspace, type WorkspaceRow } from '../workspace-view';
+import { closeWorkspace, openWorkspace, useOpenRows, useOpenWorkspace, useWorkspaces } from '../workspaces';
 import { Icon } from './Icon';
 import { WatchRow } from './WatchRow';
 
@@ -15,14 +14,13 @@ interface WorkspacesPanelProps {
   readonly onDone: () => void;
 }
 
-const selectSymbol = (state: Prefs) => state.symbol;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
 
 const drawingText = (count: number) => count ? `${count} drawing${count === 1 ? '' : 's'}` : '';
 
-// The desktop's workspaces, each with every symbol it charts, was drawn on or lists. Every market
-// shows the drawings of all of them; opening a workspace on one shows that workspace's alone,
-// until All workspaces is chosen again.
+// The desktop's workspaces, each with its charts and every other symbol it was drawn on or lists.
+// Every market shows the drawings of all of them; opening one of a workspace's charts shows that
+// chart's alone, in its own colours, until All workspaces is chosen again.
 export function WorkspacesPanel({ onDone }: WorkspacesPanelProps) {
   const open = useOpenWorkspace();
   const workspaces = useWorkspaces();
@@ -65,8 +63,9 @@ interface WorkspaceItemProps {
 }
 
 function WorkspaceItem({ workspace, isOpen, isShown, onDone, onToggle }: WorkspaceItemProps) {
-  const listed = workspaceMarkets(workspace, useMarketNames());
-  const detail = [`${listed.length} symbol${listed.length === 1 ? '' : 's'}`, drawingText(workspace.drawingCount)].filter(Boolean).join(' · ');
+  const listed = workspaceRows(workspace, useMarketNames());
+  const symbolCount = new Set(listed.map((row) => row.market ?? feedSymbol(row.symbol))).size;
+  const detail = [`${symbolCount} symbol${symbolCount === 1 ? '' : 's'}`, drawingText(workspace.drawingCount)].filter(Boolean).join(' · ');
   return (
     <li>
       <button className="workspace-row tap" aria-expanded={isShown} aria-current={isOpen || undefined} onClick={onToggle}>
@@ -84,14 +83,14 @@ function WorkspaceItem({ workspace, isOpen, isShown, onDone, onToggle }: Workspa
 }
 
 interface WorkspaceMarketsProps {
-  readonly listed: readonly WorkspaceMarket[];
+  readonly listed: readonly WorkspaceRow[];
   readonly workspace: PhoneWorkspace;
   readonly isOpen: boolean;
   readonly onDone: () => void;
 }
 
 function WorkspaceMarkets({ listed, workspace, isOpen, onDone }: WorkspaceMarketsProps) {
-  const symbol = useStore(prefs, selectSymbol);
+  const { shown } = useOpenRows();
   const markets = useStore(feed.state, selectMarkets);
   const missing = listed.filter((item) => !item.market);
   useWatchedPrices(listed.flatMap((item) => item.market ?? []));
@@ -102,7 +101,7 @@ function WorkspaceMarkets({ listed, workspace, isOpen, onDone }: WorkspaceMarket
           const market = markets.find((candidate) => candidate.name === item.market);
           if (!market) return null;
           const note = [item.timeframe, drawingText(item.drawingCount)].filter(Boolean).join(' · ') || market.description;
-          return <WatchRow key={market.name} market={market} note={note} isOnChart={isOpen && market.name === symbol} onOpen={() => { openWorkspace(workspace, item); onDone(); }} />;
+          return <WatchRow key={item.id} market={market} note={note} isOnChart={isOpen && item.id === shown?.id} onOpen={() => { openWorkspace(workspace, item); onDone(); }} />;
         })}
       </ul>
       {!!missing.length && <p className="watch-missing">Not on the OpenTerm Feed: {missing.map((item) => `${feedSymbol(item.symbol)}${item.drawingCount ? ` (${drawingText(item.drawingCount)})` : ''}`).join(', ')}</p>}

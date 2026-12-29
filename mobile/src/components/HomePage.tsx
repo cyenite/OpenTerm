@@ -6,7 +6,7 @@ import { calendar, countdown } from '../calendar';
 import { formatPercent, formatPrice, useMarketPrice, useTopMoves } from '../use-market';
 import { useNow } from '../use-now';
 import { useMarketNames, useWatchlist } from '../watchlists';
-import { workspaceMarkets } from '../workspace-view';
+import { workspaceMarkets, workspaceRows } from '../workspace-view';
 import { useOpenWorkspace, useWorkspaces } from '../workspaces';
 import { BrandMark } from './BrandMark';
 import { FeedNotice } from './FeedNotice';
@@ -34,7 +34,7 @@ export function HomePage({ onOpen, onSearch, onCalendar, onWorkspaces }: HomePag
   const available = useMarketNames();
   const { names: watched } = useWatchlist();
   // Only markets the person follows: each one ranked costs a month of history from the feed.
-  const followed = useMemo(() => [...new Set([...watched, ...workspaces.flatMap((workspace) => workspaceMarkets(workspace, available).flatMap((item) => item.market ?? []))])], [watched, workspaces, available]);
+  const followed = useMemo(() => [...new Set([...watched, ...workspaces.flatMap((workspace) => workspaceMarkets(workspace, available))])], [watched, workspaces, available]);
   const moves = useTopMoves(followed, MOVES_SHOWN);
   const openId = useOpenWorkspace()?.id;
 
@@ -54,7 +54,7 @@ export function HomePage({ onOpen, onSearch, onCalendar, onWorkspaces }: HomePag
           <h2>Workspaces<button className="text-button tap" onClick={onWorkspaces}>See all</button></h2>
           <div className="move-strip">
             {workspaces.map((workspace) => {
-              const symbols = workspaceMarkets(workspace, available).map((item) => feedSymbol(item.market ?? item.symbol));
+              const symbols = [...new Set(workspaceRows(workspace, available).map((row) => feedSymbol(row.market ?? row.symbol)))];
               return (
                 <button key={workspace.id} className="workspace-card tap" aria-current={workspace.id === openId || undefined} style={{ borderColor: workspace.color }} onClick={onWorkspaces}>
                   <b>{workspace.name}</b>

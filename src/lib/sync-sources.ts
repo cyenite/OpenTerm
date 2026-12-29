@@ -19,10 +19,9 @@ import {
   applyPreferencesChange, applyWorkspaceChange, checkPreferences, checkSymbolDrawings, checkWorkspaceRecord, drawingMap, isObject, orderedMap, restoreDrawingMap,
   SINGLETON, toJson, watchlistsFromMap, workspacePreferences, workspaceRecords, type Records, type WorkspaceKind,
 } from './sync-model';
-import { checkPineScript, checkSingleton, fail, pineRecords, setSource, singletonValue, syncedPineScript, syncedSynthetic, syntheticRecords, type RendererSource } from './sync-source-kit';
+import { checkPineScript, checkSingleton, fail, pineRecords, setSource, singletonValue, syncedPineScript, syncedSynthetic, syncedTheme, syntheticRecords, themeRecords, type RendererSource } from './sync-source-kit';
 import { timeframeFavorites } from './timeframe-favorites';
 import { assistantPreferences, restoreAssistantPreferences } from './trade-assistant';
-import { restoreThemePatches } from './tradingview-model';
 import { savedWatchlists, setSavedWatchlists, watchlists } from './watchlists';
 import { markSyncedDrawings, workspace } from './workspace';
 
@@ -72,13 +71,11 @@ function readRiskTicket(market: Market): Json | undefined {
 
 export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
   theme: {
-    snapshot: () => Object.fromEntries(restoreThemePatches(importedThemes.get().themes).map((theme) => [theme.id, toJson(theme)])),
-    validate: (value, id) => {
-      if (restoreThemePatches([value])[0]?.id !== id) fail(`Theme ${id} is not readable.`);
-    },
+    snapshot: () => themeRecords(importedThemes.get().themes),
+    validate: (value, id) => void syncedTheme(id, value),
     apply: (change) => {
       change.deletes.forEach(removeImportedTheme);
-      for (const value of Object.values(change.upserts)) saveImportedTheme(restoreThemePatches([value])[0]);
+      for (const [id, value] of Object.entries(change.upserts)) saveImportedTheme(syncedTheme(id, value));
     },
   },
   pineScript: {

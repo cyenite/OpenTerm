@@ -595,6 +595,7 @@ export interface TerminalApi {
   // "maximise" restores a window that is already maximised or full screen.
   windowAction(action: WindowAction): Promise<void>;
   // A notification from the operating system, shown whatever window is in front.
-  notify(title: string, body: string): Promise<void>;
+  // In a browser a second notification with the same tag replaces the first.
+  notify(title: string, body: string, tag?: string): Promise<void>;
   platform: string;
 }

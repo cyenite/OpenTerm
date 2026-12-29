@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
@@ -29,6 +30,13 @@ function contentSecurity(servers: readonly string[]): Plugin {
   };
 }
 
+// The Android and iOS apps have push of their own and never start this worker.
+const pushWorker = (): Plugin => ({
+  name: 'openterm-phone-web-push',
+  apply: 'build',
+  writeBundle: ({ dir }) => appendFileSync(join(dir!, 'sw.js'), `\n${readFileSync(at('./src/web/push-worker.js'), 'utf8')}`),
+});
+
 // The feed's and the account server's addresses come from the build environment (repository
 // secrets in release builds, a gitignored .env.local in development), so they never sit in the
 // public source. `--mode web` builds the phone layout for phone browsers into the web app's /m/,
@@ -42,7 +50,7 @@ export default defineConfig(({ mode }) => {
   return {
     root: at('./mobile'),
     base: './',
-    plugins: [react(), ...(isWeb ? [contentSecurity([feedUrl, filesUrl, accountUrl])] : [])],
+    plugins: [react(), pushWorker(), ...(isWeb ? [contentSecurity([feedUrl, filesUrl, accountUrl])] : [])],
     define: {
       __FEED_URL__: JSON.stringify(feedUrl),
       __FEED_FILES_URL__: JSON.stringify(filesUrl),

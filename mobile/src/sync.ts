@@ -16,13 +16,14 @@ import { nativeFetch } from './native-fetch';
 import { defaultPrefs, prefs } from './prefs';
 import { adoptDrawings, applyDrawings, drawingRecords, phoneLookOf, preferenceRecords, signedOutDrawings, signedOutSymbol, watchlistsRecord, type PhoneLook } from './sync-records';
 import { forgetSynthetics, syntheticSource } from './synthetics';
+import { forgetThemes, themeSource } from './themes';
 import { forgetSyncedWatchlists, savedWatchlists, watchlists } from './watchlists';
 import { viewedKinds } from './workspace-view';
 import { forgetWorkspaces, workspaceSource } from './workspaces';
 
 // Sync with an OpenTerm account: watchlists, drawings, favourite indicators with the community
-// scripts they name, the theme and candle colours, and the desktop's workspaces and synthetic
-// symbols to look at. The desktop's sync service runs in the app as it does in the web build.
+// scripts they name, the theme and candle colours, and the desktop's workspaces, imported themes and
+// synthetic symbols to look at. The desktop's sync service runs in the app as it does in the web build.
 
 export interface SyncedState {
   // Records as they last came from sync, for the parts the phone does not keep itself: other
@@ -74,6 +75,7 @@ export function forgetSyncedRecords(): void {
   forgetSyncedWatchlists();
   forgetWorkspaces();
   forgetSynthetics();
+  forgetThemes();
   replaceDrawings(signedOutDrawings(drawings.get().bySymbol));
   prefs.set(({ symbol }) => ({ symbol: signedOutSymbol(symbol, defaultPrefs.symbol) }));
 }
@@ -94,6 +96,7 @@ const pineSnapshot = memo(() => [community.get().scripts] as const, ([scripts]) 
 
 const sources: Partial<Record<RendererSyncKind, RendererSource>> = {
   ...Object.fromEntries(viewedKinds.map((kind) => [kind, workspaceSource(kind)])),
+  theme: themeSource,
   synthetic: syntheticSource,
   pineScript: {
     snapshot: async () => {
@@ -171,7 +174,7 @@ const api = new WebSync({
   ...(isNativeApp ? { deviceName: `OpenTerm Charts on ${platformNames[Capacitor.getPlatform()] ?? 'a phone'}`, fetch: nativeFetch } : { space: 'phone' }),
   google: isNativeApp ? appGoogleRoute : pageGoogleRoute(),
   kinds,
-  viewedKinds: [...viewedKinds, 'synthetic'],
+  viewedKinds: [...viewedKinds, 'theme', 'synthetic'],
 });
 
 const client = createSyncClient(api, sources, [prefs, drawings, watchlists, indicatorFavorites, community]);
