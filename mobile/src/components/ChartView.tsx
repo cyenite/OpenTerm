@@ -34,7 +34,7 @@ const titleOf = (symbol: string, timeframe: Timeframe) => `${feedSymbol(symbol)}
 
 // The chart engine in a box that fills the space it is given. The top bar shows the market and
 // the bar under the crosshair, so the chart's own legend keeps only the indicators. It is made once; later changes of
-// market, theme and style are applied to it. Indicators added or removed are saved as they change.
+// market, theme and style are applied to it. Indicators added, hidden or removed are saved as they change.
 export function ChartView({ look, theme, symbol, timeframe, priceStyle, compared = notCompared, isPrimary = true, onChart }: ChartViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<MeridianChart | null>(null);

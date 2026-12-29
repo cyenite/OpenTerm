@@ -1,6 +1,6 @@
 import type { Bar, Timeframe } from '../../../shared/protocol';
 import { combineBars, holdBars } from '../../../shared/synthetic-bars';
-import { PAGE_BARS, syntheticHistory, type BarRequest, type ReadBars } from './history';
+import { PAGE_BARS, syntheticHistory, withDetail, type BarRequest, type ReadBars } from './history';
 import { LiveSynthetic } from './live';
 import type { ReadyPlan } from './plan';
 
@@ -35,15 +35,34 @@ export class SyntheticCharts {
   private readonly queue: (() => void)[] = [];
   private readonly reading = new Map<string, Promise<readonly Bar[]>>();
   private readonly lastBars = new Map<string, Bar>();
+  private readonly followed = new Map<string, Set<LiveSynthetic>>();
 
   constructor(private readonly source: SyntheticSource) {}
 
-  async bars(ticker: string, timeframe: Timeframe, limit: number, to?: number): Promise<Bar[]> {
+  // Bars to show at once, with estimated wicks until `refine`.
+  async draft(ticker: string, timeframe: Timeframe, limit: number, to?: number): Promise<Bar[]> {
     const { key, node, symbols } = await this.source.whenPlanned(ticker);
     const bars = await syntheticHistory(node, symbols, timeframe, limit, to, this.read);
     const last = bars.at(-1);
     if (to === undefined && last) this.lastBars.set(`${key}|${timeframe}`, last);
     return bars;
+  }
+
+  // The bars `draft` gave for the same `to`, with their wicks measured on finer bars.
+  async refine(ticker: string, timeframe: Timeframe, bars: readonly Bar[], to?: number): Promise<Bar[]> {
+    const { key, node, symbols } = await this.source.whenPlanned(ticker);
+    const exact = await withDetail(node, symbols, timeframe, bars, to, this.read);
+    const last = exact.at(-1);
+    if (to !== undefined || !last) return exact;
+    const chartKey = `${key}|${timeframe}`;
+    if (this.lastBars.get(chartKey)?.time === last.time) this.lastBars.set(chartKey, last);
+    // Live bars since the draft were worked out from its estimated wicks.
+    const newest = [...this.followed.get(chartKey) ?? []].reduce((bar, live) => live.refine(bar) ?? bar, last);
+    return [...exact.slice(0, -1), newest];
+  }
+
+  async bars(ticker: string, timeframe: Timeframe, limit: number, to?: number): Promise<Bar[]> {
+    return this.refine(ticker, timeframe, await this.draft(ticker, timeframe, limit, to), to);
   }
 
   // The newest bars for a watchlist row: no finer bars, so that a long list stays cheap.
@@ -61,7 +80,14 @@ export class SyntheticCharts {
     let isActive = true;
     void this.source.whenPlanned(ticker).then(async ({ key, node, symbols }) => {
       if (!isActive) return;
-      const live = new LiveSynthetic(node, timeframe, this.lastBars.get(`${key}|${timeframe}`) ?? null);
+      const chartKey = `${key}|${timeframe}`;
+      const live = new LiveSynthetic(node, timeframe, this.lastBars.get(chartKey) ?? null);
+      const followers = this.followed.get(chartKey) ?? new Set();
+      this.followed.set(chartKey, followers.add(live));
+      stops.push(() => {
+        followers.delete(live);
+        if (!followers.size && this.followed.get(chartKey) === followers) this.followed.delete(chartKey);
+      });
       const show = (bar: Bar | null) => { if (bar && isActive) onBar(bar); };
       for (const symbol of symbols) stops.push(this.source.follow(symbol, timeframe, (bar) => show(live.add(symbol, bar))));
       show(live.seed(await this.components(symbols, timeframe, Math.min(PAGE_BARS, holdBars(timeframe)))));

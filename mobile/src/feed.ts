@@ -39,6 +39,8 @@ const DAYS = 30;
 
 const toChartBar = (bar: Bar): ChartBar => ({ time: bar.time * 1000, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume });
 
+const fromChartBar = (bar: ChartBar): Bar => ({ ...bar, time: bar.time / 1000, volume: bar.volume ?? 0 });
+
 function timeframeOf(value: string): Timeframe {
   const timeframe = fromChartTimeframe(value);
   if (!timeframe || isSecondsTimeframe(timeframe)) throw new Error(`The OpenTerm Feed has no ${value} timeframe`);
@@ -131,9 +133,12 @@ export class MobileFeed {
       const to = range.to === undefined ? undefined : Math.ceil(range.to / 1000);
       const timeframe = timeframeOf(chartTimeframe);
       const count = Math.min(MAX_BARS, range.limit);
-      const bars = isSyntheticSymbol(symbol) ? await this.charts.bars(symbol, timeframe, count, to) : await feedBars(this.requireClient(), symbol, timeframe, count, to);
+      const bars = isSyntheticSymbol(symbol) ? await this.charts[range.isDraft ? 'draft' : 'bars'](symbol, timeframe, count, to) : await feedBars(this.requireClient(), symbol, timeframe, count, to);
       return bars.map(toChartBar);
     },
+    refineBars: (symbol, chartTimeframe, bars, { to }) => isSyntheticSymbol(symbol)
+      ? this.charts.refine(symbol, timeframeOf(chartTimeframe), bars.map(fromChartBar), to === undefined ? undefined : Math.ceil(to / 1000)).then((exact) => exact.map(toChartBar))
+      : null,
     subscribe: (symbol, chartTimeframe, onBar) => {
       const timeframe = timeframeOf(chartTimeframe);
       const send = (bar: Bar) => onBar(toChartBar(bar));

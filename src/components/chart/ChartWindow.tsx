@@ -5,7 +5,7 @@ import { attachDrawingTools } from '../../lib/drawing-tools';
 import { loadMarket, pressChart, startLayoutSync, wheelChart } from '../../lib/layout-sync';
 import { attachReplay, followReplay } from '../../lib/replay';
 import { replayTradingHint, useIsReplayingChart } from '../../lib/replay-session';
-import type { IndicatorConfig } from '../../lib/chart-model';
+import { indicatorConfig, type IndicatorConfig } from '../../lib/chart-model';
 import { priceAlerts } from '../../lib/price-alerts';
 import { isArmed, isWatchedOn } from '../../lib/price-alerts-model';
 import { drawingAlertActions } from '../../lib/zone-alerts';
@@ -51,6 +51,7 @@ interface ChartWindowProps {
 }
 
 const sameIndicators = (left: readonly IndicatorConfig[], right: readonly IndicatorConfig[]) => JSON.stringify(left) === JSON.stringify(right);
+const addSavedIndicator = (engine: MeridianChart, { kind, params, isHidden }: IndicatorConfig) => engine.addIndicator(kind, Object.keys(params).length ? params : undefined, { isVisible: !isHidden });
 const sameDrawings = (left: readonly SerializedDrawing[], right: readonly SerializedDrawing[]) => JSON.stringify(left) === JSON.stringify(right);
 const byId = (drawings: readonly SerializedDrawing[]) => [...drawings].sort((left, right) => left.id.localeCompare(right.id));
 // The chart lists its own and its symbol's drawings in whatever order edits leave them.
@@ -183,11 +184,13 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
     const unregister = registerChart(current.id, meridian);
 
     // Chart → workspace: what the user changed inside the chart (study settings, the legend's
-    // remove button, drawing and editing objects) is saved with the chart.
+    // hide and remove buttons, drawing and editing objects) is saved with the chart.
     const saveIndicators = () => {
       if (isApplying) return;
-      const indicators = meridian.indicators().map((indicator) => ({ id: indicator.id, kind: indicator.type, params: indicator.inputs }));
-      if (!sameIndicators(indicators, chartRef.current.indicators)) updateChart(chartRef.current.id, { indicators });
+      const indicators = meridian.indicators().map(indicatorConfig);
+      // Several changes can come before the next render, so this compares with the store, not `chartRef`.
+      const saved = workspace.get().charts.find((candidate) => candidate.id === chartRef.current.id);
+      if (saved && !sameIndicators(indicators, saved.indicators)) updateChart(saved.id, { indicators });
     };
     const saveDrawings = () => {
       if (isApplying) return;
@@ -236,7 +239,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
       if (isDisposed) return;
       // Saved studies are added afresh; the chart assigns their ids, written back below.
       for (const indicator of chartRef.current.indicators) {
-        if (!meridian.addIndicator(indicator.kind, Object.keys(indicator.params).length ? indicator.params : undefined)) {
+        if (!addSavedIndicator(meridian, indicator)) {
           log(`${chartRef.current.symbol}: the ${indicator.kind} study is no longer available and was removed.`, 'Charts');
         }
       }
@@ -280,13 +283,13 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   useEffect(() => {
     if (!instance) return;
     const live = instance.indicators();
-    const current = live.map((indicator) => ({ id: indicator.id, kind: indicator.type, params: indicator.inputs }));
-    if (sameIndicators(current, chart.indicators)) return;
+    if (sameIndicators(live.map(indicatorConfig), chart.indicators)) return;
     const wanted = new Set(chart.indicators.map((indicator) => indicator.id));
     for (const indicator of live) if (!wanted.has(indicator.id)) instance.removeIndicator(indicator.id);
     const present = new Set(live.map((indicator) => indicator.id));
     for (const indicator of chart.indicators) {
-      if (!present.has(indicator.id)) instance.addIndicator(indicator.kind, Object.keys(indicator.params).length ? indicator.params : undefined);
+      if (present.has(indicator.id)) instance.setIndicatorVisible(indicator.id, !indicator.isHidden);
+      else addSavedIndicator(instance, indicator);
     }
   }, [instance, chart.indicators]);
 

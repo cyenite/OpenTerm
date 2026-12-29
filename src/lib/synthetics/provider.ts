@@ -1,4 +1,4 @@
-import type { DataProvider } from '@meridian/charts';
+import type { Bar as ChartBar, DataProvider } from '@meridian/charts';
 import { feedSymbol, isBrokerSymbol } from '../../../shared/feeds';
 import type { Bar, Timeframe } from '../../../shared/protocol';
 import { dataFeedProvider } from '../feed-provider';
@@ -13,6 +13,8 @@ import { whenPlanned } from './plans';
 import { onSyntheticQuote } from './quotes';
 
 const SOURCE = 'Synthetic';
+
+const fromChartBar = (bar: ChartBar): Bar => ({ ...bar, time: bar.time / 1000, volume: bar.volume ?? 0 });
 
 const problemKey = (symbol: string, timeframe: string) => `${symbol}|${timeframe}`;
 
@@ -40,7 +42,7 @@ async function readSource(symbol: string, timeframe: Timeframe, { to, count }: B
     return terminal.request('rates.get', { symbol, timeframe, count });
   }
   const bars = await mt5Provider.getBars(symbol, toChartTimeframe(timeframe), { limit: count, to: to * 1000 });
-  return bars.map((bar) => ({ ...bar, time: bar.time / 1000, volume: bar.volume ?? 0 }));
+  return bars.map(fromChartBar);
 }
 
 export const syntheticCharts = new SyntheticCharts({
@@ -55,7 +57,7 @@ export const syntheticProvider: DataProvider = {
     const timeframe = timeframeOf(ticker, chartTimeframe);
     const isFirst = range.to === undefined;
     try {
-      const bars = await syntheticCharts.bars(ticker, timeframe, range.limit, isFirst ? undefined : Math.ceil(range.to! / 1000));
+      const bars = await syntheticCharts[range.isDraft ? 'draft' : 'bars'](ticker, timeframe, range.limit, isFirst ? undefined : Math.ceil(range.to! / 1000));
       if (isFirst) setProblem(ticker, timeframe, bars.length ? null : `The symbols in ${feedSymbol(ticker)} have no ${timeframe} bars at the same times, so there is nothing to work out.`);
       return bars.map(toChartBar);
     } catch (error) {
@@ -64,6 +66,11 @@ export const syntheticProvider: DataProvider = {
       log(`${feedSymbol(ticker)},${timeframe}: history could not be worked out: ${message}`, SOURCE);
       throw error;
     }
+  },
+
+  async refineBars(ticker, chartTimeframe, bars, { to }) {
+    const exact = await syntheticCharts.refine(ticker, timeframeOf(ticker, chartTimeframe), bars.map(fromChartBar), to === undefined ? undefined : Math.ceil(to / 1000));
+    return exact.map(toChartBar);
   },
 
   subscribe(ticker, chartTimeframe, onBar) {

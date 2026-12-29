@@ -16,6 +16,9 @@ export type InputValue = number | string | boolean;
 export interface BarRange {
   to?: number;
   limit: number;
+  // The chart shows the bars at once and asks `refineBars` for exact ones after, so wicks that take
+  // longer to work out may be estimates.
+  isDraft?: boolean;
 }
 
 export interface SymbolInfo {
@@ -28,6 +31,8 @@ export interface SymbolInfo {
 // '1D', '1W' and 'M' (month).
 export interface DataProvider {
   getBars(symbol: string, timeframe: string, range: BarRange): Promise<Bar[]>;
+  // The exact form of bars `getBars` gave as a draft for the same range; null when they already are.
+  refineBars?(symbol: string, timeframe: string, bars: readonly Bar[], range: BarRange): Promise<Bar[]> | null;
   // Streams the bar in progress (and each new bar) for the symbol and timeframe.
   subscribe?(symbol: string, timeframe: string, onBar: (bar: Bar) => void): () => void;
   // Streams quotes (epoch ms, in the bars' time base) that move the bar in progress between bars.
