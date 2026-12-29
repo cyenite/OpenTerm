@@ -5,7 +5,7 @@ const css = `
 .mc-root { position: absolute; inset: 0; overflow: hidden; font: 13px var(--mc-font); color: var(--mc-text); user-select: none; -webkit-user-select: none; }
 .mc-root * { box-sizing: border-box; }
 .mc-main { position: absolute; top: 0; right: 0; bottom: 0; outline: none; }
-.mc-canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+.mc-canvas { position: absolute; inset: 0; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .mc-overlay { pointer-events: none; }
 
 .mc-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; background: var(--mc-surface); border-right: 1px solid var(--mc-border); overflow-y: auto; overflow-x: visible; scrollbar-width: none; z-index: 4; }

@@ -1,50 +1,58 @@
 import type { MeridianChart, MeridianTheme } from '@meridian/charts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { feedSymbol } from '../../../shared/feeds';
+import type { PriceAlert } from '../../../shared/feed-alerts';
+import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
+import type { NewsEvent } from '../../../shared/news';
 import { useStore } from '../../../src/lib/store';
 import { alertsState } from '../alerts';
 import { onBack } from '../back';
-import { calendar, countdown, nextEventFor } from '../calendar';
-import { useNow } from '../use-now';
-import { onPushOpened } from '../push';
-import { shareChart } from '../share-chart';
-import { synced, type SyncedState } from '../sync';
-import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
-import { useMarketNames, useWatchlist } from '../watchlists';
-import { workspaceDrawings, type WorkspaceRecords } from '../workspace-view';
-import { useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
+import { calendar, nextEventFor } from '../calendar';
 import { showDrawings } from '../chart-drawings';
 import { chartLayouts, timeframeLabel } from '../chart-options';
 import { drawings, saveDrawings } from '../drawings';
 import { feed } from '../feed';
-import type { PriceAlert } from '../../../shared/feed-alerts';
-import type { NewsEvent } from '../../../shared/news';
 import type { Market } from '../markets';
 import { prefs, type Prefs } from '../prefs';
-import { AlertsSheet } from './AlertsSheet';
-import { BottomBar, type DockTool } from './BottomBar';
-import { CalendarSheet } from './CalendarSheet';
+import { shareChart } from '../share-chart';
+import { synced, type SyncedState } from '../sync';
+import { useDrawingCount } from '../use-chart';
+import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
+import { useNow } from '../use-now';
+import { useMarketNames, useWatchlist } from '../watchlists';
+import { workspaceDrawings, workspaceMarkets, type WorkspaceRecords } from '../workspace-view';
+import { useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
+import { AlertsPanel } from './AlertsPanel';
+import { ChartOverlay } from './ChartOverlay';
 import { ChartTypeSheet } from './ChartTypeSheet';
 import { ChartView } from './ChartView';
-import { DrawBar } from './DrawBar';
+import { CommandRow, type ChartTool } from './CommandRow';
+import { DrawDock } from './DrawDock';
 import { DrawToolsSheet } from './DrawToolsSheet';
 import { FeedNotice, SyntheticNotice } from './FeedNotice';
-import { FiredBanner } from './FiredBanner';
 import { IndicatorSheet } from './IndicatorSheet';
+import { MarketStats } from './MarketStats';
 import { MiniChart } from './MiniChart';
 import { MoreSheet } from './MoreSheet';
+import { ObjectsSheet } from './ObjectsSheet';
 import { ReplayBar } from './ReplayBar';
-import { SymbolInfoSheet } from './SymbolInfoSheet';
+import { SessionsCard } from './SessionsCard';
+import { SessionTray } from './SessionTray';
+import { Sheet } from './Sheet';
 import { TimeframeSheet } from './TimeframeSheet';
 import { TopBar, type Crosshair } from './TopBar';
 
 interface ChartScreenProps {
   readonly theme: MeridianTheme;
+  // Another tab is open over the chart.
+  readonly isCovered: boolean;
+  readonly isExpanded: boolean;
+  readonly onExpand: (isExpanded: boolean) => void;
   readonly onMarkets: () => void;
-  readonly onSettings: () => void;
+  readonly onCalendar: () => void;
+  readonly onWorkspaces: () => void;
 }
 
-type ChartSheet = Exclude<DockTool, 'draw'> | 'drawTools' | 'type' | 'frames' | 'info' | null;
+type ChartSheet = Exclude<ChartTool, 'draw'> | 'drawTools' | 'frames' | 'market' | 'alert' | 'type' | null;
 
 const selectChart = (state: Prefs) => state;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
@@ -54,8 +62,8 @@ const selectRevision = (state: { revision: number }) => state.revision;
 const selectRecords = (state: { records: WorkspaceRecords }) => state.records;
 const selectDrawings = (state: SyncedState) => state.drawings;
 
-// The home screen: the chart edge to edge between a flat top bar and the controls under it.
-export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) {
+// The chart edge to edge under its market, with the session tray and the controls on a panel below.
+export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets, onCalendar, onWorkspaces }: ChartScreenProps) {
   const [sheet, setSheet] = useState<ChartSheet>(null);
   const [shareError, setShareError] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
@@ -63,11 +71,11 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
   const [isReplaying, setIsReplaying] = useState(false);
   const [chart, setChart] = useState<MeridianChart | null>(null);
   const [crosshair, setCrosshair] = useState<Crosshair | null>(null);
-  const { symbol, layout, chartLook, timeframe, priceStyle, indicators, pinnedFrames } = useStore(prefs, selectChart);
+  const [alertPrice, setAlertPrice] = useState<number>();
+  const { symbol, layout, chartLook, timeframe, priceStyle, holdAction, indicators, pinnedFrames } = useStore(prefs, selectChart);
   const price = useMarketPrice(symbol);
-  const cellCount = chartLayouts.find((option) => option.key === layout)!.count;
+  const { rows, columns } = chartLayouts.find((option) => option.key === layout)!;
   const { names: watchlist } = useWatchlist();
-  const others = watchlist.filter((name) => name !== symbol).slice(0, cellCount - 1);
   const markets = useStore(feed.state, selectMarkets);
   const market = markets.find((candidate) => candidate.name === symbol);
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -84,6 +92,15 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
   const available = useMarketNames();
   // With no workspace chosen, a drawing made in any of them shows on its market.
   const viewedDrawings = useMemo(() => workspaceDrawings(workspaceRecords, brokerDrawings, workspace ? [workspace] : allWorkspaces, symbol, available), [workspace, allWorkspaces, workspaceRecords, brokerDrawings, symbol, available]);
+
+  const viewedIds = useMemo(() => new Set(viewedDrawings.map((drawing) => drawing.id)), [viewedDrawings]);
+  const drawingCount = useDrawingCount(chart);
+  // Stepping through markets stays inside the open workspace, over every symbol it has.
+  const listed = useMemo(() => {
+    const own = workspace ? workspaceMarkets(workspace, available).flatMap((item) => item.market ?? []) : [];
+    return own.length ? own : watchlist;
+  }, [workspace, available, watchlist]);
+  const others = listed.filter((name) => name !== symbol).slice(0, rows * columns - 1);
 
   useEffect(() => {
     if (!chart) return;
@@ -110,11 +127,6 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
 
   const stopReplay = useCallback(() => setIsReplaying(false), []);
 
-  useEffect(() => onPushOpened((data) => {
-    if (data.kind === 'price' && data.symbol) prefs.set({ symbol: data.symbol });
-    setSheet(data.kind === 'calendar' ? 'calendar' : 'alerts');
-  }), []);
-
   useEffect(() => isReplaying ? onBack(stopReplay) : undefined, [isReplaying, stopReplay]);
 
   const startReplay = () => {
@@ -139,65 +151,84 @@ export function ChartScreen({ theme, onMarkets, onSettings }: ChartScreenProps) 
 
   useEffect(() => chart?.onHover((hover) => setCrosshair(hover.time !== null && hover.ohlc ? { time: hover.ohlc.time, bar: hover.ohlc } : null)), [chart]);
 
-  // Steps through the watchlist in its own order, wrapping at either end. A market on the chart
-  // that is not in the watchlist steps to the watchlist's first or last.
+  // Steps through the list in its own order, wrapping at either end. A market on the chart that is
+  // not in the list steps to its first or last.
   const swipe = useCallback((step: 1 | -1) => {
-    if (!watchlist.length) return;
-    const at = watchlist.indexOf(symbol);
-    const next = at < 0 ? step === 1 ? 0 : watchlist.length - 1 : (at + step + watchlist.length) % watchlist.length;
-    prefs.set({ symbol: watchlist[next] });
-  }, [symbol, watchlist]);
+    if (!listed.length) return;
+    const at = listed.indexOf(symbol);
+    const next = at < 0 ? step === 1 ? 0 : listed.length - 1 : (at + step + listed.length) % listed.length;
+    prefs.set({ symbol: listed[next] });
+  }, [symbol, listed]);
 
-  const activeTool = sheet === 'indicators' || sheet === 'alerts' || sheet === 'calendar' || sheet === 'more' ? sheet : null;
+  useEffect(() => isExpanded && !isCovered ? onBack(() => onExpand(false)) : undefined, [isExpanded, isCovered, onExpand]);
 
-  const pickTool = (tool: DockTool) => {
-    if (tool === 'draw') {
-      if (chart && !isReplaying) setIsDrawing(true);
-      return;
-    }
-    setSheet(sheet === tool ? null : tool);
+  const pickTool = (tool: ChartTool) => {
+    if (tool !== 'draw') return setSheet(tool);
+    if (isDrawing) stopDrawing();
+    else setIsDrawing(true);
+  };
+
+  const openAlert = (price: number) => {
+    setAlertPrice(price);
+    setSheet('alert');
   };
 
   return (
-    <main className="chart-screen">
-      <TopBar symbol={symbol} description={[workspace?.name, market?.description].filter(Boolean).join(' · ')} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
+    <main className="chart-screen" inert={isCovered}>
+      <TopBar symbol={symbol} description={[workspace?.name, market?.description].filter(Boolean).join(' · ')} mark={workspace?.color} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
       <FeedNotice />
       <SyntheticNotice symbol={symbol} />
-      {sheet !== 'alerts' && <FiredBanner onOpen={() => setSheet('alerts')} />}
-      {next && !isReplaying && (
-        <button className={next.isSoon ? 'event-chip tap is-soon' : 'event-chip tap'} data-impact={next.event.impact} onClick={() => setSheet('calendar')}>
-          <span className="impact-dot" data-impact={next.event.impact} />
-          <span className="event-chip-title">{next.event.title}</span>
-          <span className="event-chip-time num">{next.event.currency} in {countdown(next.event.time - now)}</span>
-        </button>
-      )}
-      <div className="chart-stage" data-layout={layout}>
+      <div className="chart-stage" style={{ gridTemplate: `repeat(${rows}, minmax(0, 1fr)) / repeat(${columns}, minmax(0, 1fr))` }}>
         <div className="chart-cell is-primary">
           <ChartView look={chartLook} theme={theme} symbol={symbol} timeframe={timeframe} priceStyle={priceStyle} onChart={setChart} />
+          {chart && <ChartOverlay chart={chart} canAlert={!isDrawing && !isReplaying && !isSyntheticSymbol(symbol)} isExpanded={isExpanded} holdAction={holdAction} onAlert={openAlert} onShrink={() => onExpand(false)} />}
         </div>
         {others.map((name) => <MiniChart key={name} look={chartLook} theme={theme} symbol={name} timeframe={timeframe} priceStyle={priceStyle} />)}
       </div>
-      <BottomBar
-        timeframe={timeframe}
-        priceStyle={priceStyle}
-        pinnedFrames={pinnedFrames}
-        badges={{ indicators: indicators.length, alerts: activeAlerts.length }}
-        activeTool={activeTool}
-        replacement={chart && isReplaying ? <ReplayBar chart={chart} onDone={stopReplay} /> : chart && isDrawing ? <DrawBar chart={chart} onAllTools={() => setSheet('drawTools')} onDone={stopDrawing} /> : undefined}
-        hasEventSoon={!!next?.isSoon}
-        onTool={pickTool}
-        onFrames={() => setSheet('frames')}
-        onChartType={() => setSheet('type')}
-        onTimeframe={(picked) => prefs.set({ timeframe: picked })}
-      />
+      <section className="control-panel" aria-label="Chart controls">
+        {chart && isReplaying ? <ReplayBar chart={chart} onDone={stopReplay} />
+          : chart && isDrawing ? <DrawDock chart={chart} holdAction={holdAction} onAllTools={() => setSheet('drawTools')} onDone={stopDrawing} />
+          : <SessionTray next={next} onOpen={() => setSheet('market')} />}
+        <CommandRow
+          timeframe={timeframe}
+          priceStyle={priceStyle}
+          pinnedFrames={pinnedFrames}
+          badges={{ indicators: indicators.length, objects: drawingCount }}
+          activeTool={isDrawing ? 'draw' : null}
+          canDraw={!!chart && !isReplaying}
+          onTool={pickTool}
+          onFrames={() => setSheet('frames')}
+          onChartType={() => setSheet('type')}
+          onTimeframe={(picked) => prefs.set({ timeframe: picked })}
+        />
+      </section>
       {sheet === 'type' && <ChartTypeSheet value={priceStyle} onPick={(picked) => prefs.set({ priceStyle: picked })} onClose={closeSheet} />}
       {sheet === 'frames' && <TimeframeSheet value={timeframe} pinned={pinnedFrames} onPick={(picked) => prefs.set({ timeframe: picked })} onPinned={(pinned) => prefs.set({ pinnedFrames: pinned })} onClose={closeSheet} />}
       {sheet === 'indicators' && chart && <IndicatorSheet chart={chart} onClose={closeSheet} />}
       {sheet === 'drawTools' && chart && <DrawToolsSheet chart={chart} onClose={closeSheet} />}
-      {sheet === 'calendar' && <CalendarSheet onClose={closeSheet} />}
-      {sheet === 'alerts' && <AlertsSheet symbol={symbol} onClose={closeSheet} />}
-      {sheet === 'more' && <MoreSheet error={shareError} isSharing={isSharing} onInfo={() => setSheet('info')} onShare={() => void share()} onReplay={startReplay} onAccount={() => { closeSheet(); onSettings(); }} onClose={() => { setShareError(''); closeSheet(); }} />}
-      {sheet === 'info' && <SymbolInfoSheet symbol={symbol} onClose={closeSheet} />}
+      {sheet === 'objects' && chart && <ObjectsSheet chart={chart} viewedIds={viewedIds} onIndicators={() => setSheet('indicators')} onClose={closeSheet} />}
+      {sheet === 'alert' && <Sheet title="New alert" isTall onClose={closeSheet}><AlertsPanel symbol={symbol} startPrice={alertPrice} /></Sheet>}
+      {sheet === 'market' && (
+        <Sheet title={feedSymbol(symbol)} isTall onClose={closeSheet}>
+          <MarketStats symbol={symbol} />
+          <section className="sheet-section">
+            <h3>Market sessions</h3>
+            <SessionsCard />
+          </section>
+        </Sheet>
+      )}
+      {sheet === 'more' && (
+        <MoreSheet
+          error={shareError}
+          isSharing={isSharing}
+          onShare={() => void share()}
+          onReplay={startReplay}
+          onExpand={() => { closeSheet(); onExpand(true); }}
+          onCalendar={() => { closeSheet(); onCalendar(); }}
+          onWorkspaces={() => { closeSheet(); onWorkspaces(); }}
+          onClose={() => { setShareError(''); closeSheet(); }}
+        />
+      )}
     </main>
   );
 }

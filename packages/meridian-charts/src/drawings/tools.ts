@@ -1834,6 +1834,14 @@ const definitions: ToolDefinition[] = [
 
 export const toolDefinitions: ReadonlyMap<string, ToolDefinition> = new Map(definitions.map((definition) => [definition.type, definition]));
 
+// How a tool is drawn: a set number of points, points until a double click, or one stroke.
+export type ToolPlacement = 'points' | 'path' | 'stroke';
+
+export function toolPlacement(type: string): ToolPlacement {
+  const anchors = toolDefinitions.get(type)?.anchors;
+  return anchors === 'free' ? 'stroke' : anchors === 'multi' ? 'path' : 'points';
+}
+
 export const defaultStyle: DrawingStyle = { lineColor: '#2962ff', lineWidth: 2, lineStyle: 'solid', fillOpacity: 0.15 };
 
 export function styleFor(type: string): DrawingStyle {

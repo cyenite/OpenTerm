@@ -208,6 +208,7 @@ test('a background fill lets the mouse through to the chart; only its outline pi
     .ellipse(100, 100, 50, 50, { width: 2, fill: '#2962ff', isBackground: true }).shapes;
   assert.equal(hitShape(fill, { x: 200, y: 100 }, 5, measure), false, 'inside');
   assert.equal(hitShape(fill, { x: 200, y: 1 }, 5, measure), false, 'on its edge, which is not drawn');
+  assert.equal(hitShape(fill, { x: 200, y: 100 }, 5, measure, true), true, 'inside, for a finger on a selected drawing');
   assert.equal(hitShape(outline, { x: 100, y: 100 }, 5, measure), false, 'inside the circle');
   assert.equal(hitShape(outline, { x: 150, y: 100 }, 5, measure), true, 'on the circle');
 });

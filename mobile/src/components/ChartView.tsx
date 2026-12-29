@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { feedSymbol } from '../../../shared/feeds';
 import type { Timeframe } from '../../../shared/protocol';
 import { toChartTimeframe } from '../../../src/lib/mt5-timeframes';
+import { chartTimeOffset, localZone } from '../../../src/lib/chart-time-zone';
 import { useStore } from '../../../src/lib/store';
 import type { ChartLook } from '../chart-options';
 import { communityReady, isCommunityType } from '../community';
@@ -22,7 +23,7 @@ interface ChartViewProps {
 
 const HISTORY_BARS = 1000;
 
-const settingsOf = ({ isGridShown, scaleMode, ...rest }: ChartLook) => ({ ...rest, scaleMode, isVerticalGridShown: isGridShown, isHorizontalGridShown: isGridShown });
+const settingsOf = ({ isGridShown, isVolumeShown: _, scaleMode, ...rest }: ChartLook) => ({ ...rest, scaleMode, isVerticalGridShown: isGridShown, isHorizontalGridShown: isGridShown });
 
 const titleOf = (symbol: string, timeframe: Timeframe) => `${feedSymbol(symbol)} · ${timeframe}`;
 
@@ -47,10 +48,12 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
       watermark: '',
       priceStyle,
       historyBars: HISTORY_BARS,
-      isVolumeShown: false,
+      isVolumeShown: look.isVolumeShown,
       isDrawingToolbarShown: false,
       settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false, ...settingsOf(look) },
     });
+    // The feed's bars are in UTC; the header, the sessions and the calendar are all in local time.
+    created.setTimeOffset(chartTimeOffset(localZone, null));
     let isGone = false;
     let stop: () => void = () => undefined;
     const restore = () => {
@@ -94,7 +97,10 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, isPrimar
 
   useEffect(() => chart.current?.setPriceStyle(priceStyle), [priceStyle]);
 
-  useEffect(() => chart.current?.setSettings(settingsOf(look)), [look]);
+  useEffect(() => {
+    chart.current?.setSettings(settingsOf(look));
+    chart.current?.setVolume(look.isVolumeShown);
+  }, [look]);
 
   return <div className="chart-box" ref={box}>{shown && <DrawLoupe chart={shown} />}</div>;
 }

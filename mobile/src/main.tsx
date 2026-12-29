@@ -3,6 +3,8 @@ import '../../src/web/node/buffer';
 import '@fontsource-variable/inter';
 import { createRoot } from 'react-dom/client';
 import './app.css';
+import './shell.css';
+import './chart.css';
 import './indicators.css';
 import { startIndicatorFavorites } from '../../src/lib/indicator-favorites';
 import { startAlerts } from './alerts';

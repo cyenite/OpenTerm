@@ -6,7 +6,7 @@ interface DrawLoupeProps {
   readonly chart: MeridianChart;
 }
 
-// While a finger places or drags a drawing's point, the chart around that point shows magnified
+// While a finger draws a stroke or drags a drawing's handle, the chart around that point shows magnified
 // clear of the hand. It copies the chart's own canvases after each frame, so it shows exactly
 // what was drawn, magnet included.
 export function DrawLoupe({ chart }: DrawLoupeProps) {

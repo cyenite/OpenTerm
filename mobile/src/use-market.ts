@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../src/lib/store';
 import { feed, type DayHistory } from './feed';
-import { planKeyOf, type Market } from './markets';
+import { topMoves, type MarketMove, planKeyOf, type Market } from './markets';
 
 export interface MarketPrice {
   readonly price: number;
@@ -31,6 +31,33 @@ const signOf = (value: number) => value >= 0 ? '+' : MINUS;
 export const formatSigned = (value: number, digits: number) => Number.isFinite(value) ? `${signOf(value)}${formatPrice(Math.abs(value), digits)}` : '';
 
 export const formatPercent = (value: number) => Number.isFinite(value) ? `${signOf(value)}${Math.abs(value).toFixed(2)}%` : '';
+
+// Keeps live prices coming for markets a screen lists that the app does not already watch.
+export function useWatchedPrices(names: readonly string[]): void {
+  const markets = useStore(feed.state, useCallback((state: { markets: readonly Market[] }) => state.markets, []));
+  const key = names.join(' ');
+  useEffect(() => feed.watch(key.split(' ').filter(Boolean)), [key, markets]);
+}
+
+// The markets that moved most since their last daily close, either way. It waits for the prices
+// and daily bars it has, so the list fills in as they arrive.
+export function useTopMoves(names: readonly string[], count: number): MarketMove[] {
+  const [previous, setPrevious] = useState<Readonly<Record<string, number>>>({});
+  const quotes = useStore(feed.quotes, useCallback((state: { quotes: Readonly<Record<string, { bid: number }>> }) => state.quotes, []));
+  const key = names.join(' ');
+
+  useWatchedPrices(names);
+
+  useEffect(() => {
+    let isCurrent = true;
+    for (const name of key.split(' ').filter(Boolean)) {
+      feed.dayHistory(name).then(({ previousClose }) => isCurrent && setPrevious((held) => ({ ...held, [name]: previousClose }))).catch(() => undefined);
+    }
+    return () => { isCurrent = false; };
+  }, [key]);
+
+  return topMoves(names, quotes, previous, count);
+}
 
 // A market's price now and its change since the last daily close. The quote comes from whoever
 // watches the market (the watchlist or the chart); the closes are read once per session.

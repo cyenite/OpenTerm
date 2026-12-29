@@ -2,16 +2,21 @@ import { useState } from 'react';
 import { feedSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import { feed } from '../feed';
-import { marketGroups, problemOf, type Market, type MarketGroup } from '../markets';
+import { marketGroups, type Market, type MarketGroup } from '../markets';
+import { prefs, type Prefs } from '../prefs';
+import { useWatchedPrices } from '../use-market';
 import { toggleWatched, useWatchlist } from '../watchlists';
-import { Icon } from './Icon';
+import { WatchRow } from './WatchRow';
 
 interface MarketSearchProps {
   readonly query: string;
   readonly onOpen: (name: string) => void;
 }
 
-const MAX_RESULTS = 80;
+// Each row reads a month of days and its live price, so a list stops where scrolling would not.
+const MAX_RESULTS = 40;
+const SECTION_ROWS = 4;
+const selectSymbol = (state: Prefs) => state.symbol;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
 
 // Names that start with the query come first, then names and descriptions that contain it.
@@ -23,19 +28,26 @@ function rank(market: Market, query: string): number {
   return market.description.toLowerCase().includes(query) ? 2 : -1;
 }
 
-// Every market the feed has and every synthetic, filtered by the search field and a section; the star adds a market
-// to the open watchlist or takes it off.
+// Every market the feed has and every synthetic. With nothing typed each section shows its first
+// few and opens in full; typing searches them all. The star adds a market to the open watchlist.
 export function MarketSearch({ query, onOpen }: MarketSearchProps) {
   const [group, setGroup] = useState<MarketGroup | 'all'>('all');
+  const symbol = useStore(prefs, selectSymbol);
   const markets = useStore(feed.state, selectMarkets);
-  const { list, names } = useWatchlist();
+  const { names } = useWatchlist();
   const needle = query.trim().toLowerCase();
-  const results = markets
+  const found = markets
     .filter((market) => group === 'all' || market.group === group)
     .map((market) => ({ market, score: rank(market, needle) }))
     .filter((entry) => entry.score >= 0)
     .sort((left, right) => left.score - right.score)
-    .slice(0, MAX_RESULTS);
+    .map((entry) => entry.market);
+  const isPreview = !needle && group === 'all';
+  const sections = isPreview
+    ? marketGroups.map((item) => ({ ...item, total: found.filter((market) => market.group === item.key).length, rows: found.filter((market) => market.group === item.key).slice(0, SECTION_ROWS) })).filter((section) => section.total)
+    : [{ key: 'found', label: '', total: found.length, rows: found.slice(0, MAX_RESULTS) }];
+
+  useWatchedPrices(sections.flatMap((section) => section.rows.map((market) => market.name)));
 
   return (
     <>
@@ -45,24 +57,15 @@ export function MarketSearch({ query, onOpen }: MarketSearchProps) {
           <button key={item.key} className={group === item.key ? 'chip is-on' : 'chip'} onClick={() => setGroup(item.key)}>{item.label}</button>
         ))}
       </nav>
-      <ul className="search-results">
-        {results.map(({ market }) => {
-          const name = feedSymbol(market.name);
-          const isWatched = names.includes(market.name);
-          return (
-            <li key={market.name} className="search-row">
-              <button className="search-open tap" onClick={() => onOpen(market.name)}>
-                <b>{name}</b>
-                <small>{market.synthetic ? `Synthetic · ${problemOf(market) ?? market.description}` : market.description}</small>
-              </button>
-              <button className={isWatched ? 'icon-button tap is-on' : 'icon-button tap'} aria-pressed={isWatched} aria-label={isWatched ? `Remove ${name} from ${list.name}` : `Add ${name} to ${list.name}`} onClick={() => toggleWatched(market.name)}>
-                <Icon name="star" isFilled={isWatched} />
-              </button>
-            </li>
-          );
-        })}
-        {!results.length && <li className="empty"><p>No market matches "{query}".</p></li>}
-      </ul>
+      {sections.map((section) => (
+        <section key={section.key} className="watch-group">
+          {section.label && <h2>{section.label} <span>{section.total}</span></h2>}
+          <ul>{section.rows.map((market) => <WatchRow key={market.name} market={market} isOnChart={market.name === symbol} isWatched={names.includes(market.name)} onOpen={onOpen} onWatch={toggleWatched} />)}</ul>
+          {isPreview && section.total > section.rows.length && <button className="text-button tap" onClick={() => setGroup(section.key as MarketGroup)}>All {section.total} in {section.label.toLowerCase()}</button>}
+          {!isPreview && section.total > section.rows.length && <p className="watch-missing">The first {section.rows.length} of {section.total}. Type to narrow it down.</p>}
+        </section>
+      ))}
+      {!found.length && <p className="empty">No market matches "{query}".</p>}
     </>
   );
 }

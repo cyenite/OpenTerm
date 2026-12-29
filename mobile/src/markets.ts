@@ -75,3 +75,16 @@ export function syntheticMarketsOf(listed: readonly Market[], definitions: reado
 
 // The first watchlist. A name the feed does not list is not shown.
 export const starterNames = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD', 'XAGUSD', 'US500', 'USTEC', 'DE40', 'XTIUSD', 'BTCUSD', 'ETHUSD'];
+
+export interface MarketMove {
+  readonly name: string;
+  readonly percent: number;
+}
+
+export function topMoves(names: readonly string[], quotes: Readonly<Record<string, { bid: number }>>, previous: Readonly<Record<string, number>>, count: number): MarketMove[] {
+  return names
+    .map((name) => ({ name, percent: (quotes[name]?.bid - previous[name]) / previous[name] * 100 }))
+    .filter((move) => Number.isFinite(move.percent))
+    .sort((left, right) => Math.abs(right.percent) - Math.abs(left.percent))
+    .slice(0, count);
+}

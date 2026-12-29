@@ -140,10 +140,10 @@ function textBox(shape: Extract<Shape, { kind: 'text' }>, measure: (text: string
 
 export { textBox };
 
-export function hitShape(shape: Shape, p: Pt, tolerance: number, measure: (text: string, size: number, bold: boolean) => number): boolean {
+export function hitShape(shape: Shape, p: Pt, tolerance: number, measure: (text: string, size: number, bold: boolean) => number, canHitFill = false): boolean {
   const style: ShapeStyle = shape.kind === 'text' ? {} : shape.style;
-  if (style.isBackground && !style.width) return false;
-  const isSolid = !!style.fill && !style.isBackground;
+  if (style.isBackground && !style.width && !canHitFill) return false;
+  const isSolid = !!style.fill && (canHitFill || !style.isBackground);
   switch (shape.kind) {
     case 'line':
       return segmentDistance(p, shape.a, shape.b) <= tolerance + (shape.style.width ?? 1) / 2;

@@ -1,5 +1,4 @@
 import { useCallback } from 'react';
-import { feedSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import type { NewsEvent } from '../../../shared/news';
 import { calendar, currenciesOf, impactLabel } from '../calendar';
@@ -7,18 +6,17 @@ import { feed, type Quote } from '../feed';
 import { marketGroups } from '../markets';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
 import { useNow } from '../use-now';
-import { Sheet } from './Sheet';
 
-interface SymbolInfoSheetProps {
+interface MarketStatsProps {
   readonly symbol: string;
-  readonly onClose: () => void;
 }
 
 const eventFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const selectEvents = (state: { events: readonly NewsEvent[] }) => state.events;
 const EVENTS_SHOWN = 4;
 
-export function SymbolInfoSheet({ symbol, onClose }: SymbolInfoSheetProps) {
+// A market's quote, range and coming events.
+export function MarketStats({ symbol }: MarketStatsProps) {
   const now = useNow(60_000);
   const market = feed.market(symbol);
   const synthetic = market?.synthetic;
@@ -37,7 +35,7 @@ export function SymbolInfoSheet({ symbol, onClose }: SymbolInfoSheetProps) {
   const group = marketGroups.find((entry) => entry.key === market?.group)?.label;
 
   return (
-    <Sheet title={feedSymbol(symbol)} isTall onClose={onClose}>
+    <>
       <p className="info-description">{market?.description ?? ''}{group ? `, ${group.toLowerCase()}` : ''}</p>
       <div className="quote-board">
         <div><span>{synthetic ? 'Price' : 'Bid'}</span><b className="num">{quote ? formatPrice(quote.bid, digits) : '-'}</b></div>
@@ -75,7 +73,7 @@ export function SymbolInfoSheet({ symbol, onClose }: SymbolInfoSheetProps) {
           ) : <p className="sheet-hint">No medium or high impact events this week.</p>}
         </section>
       )}
-    </Sheet>
+    </>
   );
 }
 

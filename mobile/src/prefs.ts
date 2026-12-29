@@ -1,4 +1,4 @@
-import type { InputValue, PriceStyle } from '@meridian/charts';
+import type { HoldAction, InputValue, PriceStyle } from '@meridian/charts';
 import { candlePalettes, skins, type CandlePalette, type SkinKey } from '../../src/lib/look';
 import { Store } from '../../src/lib/store';
 import type { Timeframe } from '../../shared/protocol';
@@ -18,6 +18,7 @@ export interface Prefs {
   readonly layout: ChartLayout;
   readonly chartLook: ChartLook;
   readonly timeframe: Timeframe;
+  readonly holdAction: HoldAction;
   readonly priceStyle: PriceStyle;
   readonly pinnedFrames: readonly Timeframe[];
   readonly indicators: readonly SavedIndicator[];
@@ -35,6 +36,7 @@ export const defaultPrefs: Prefs = {
   layout: 'single',
   chartLook: defaultChartLook,
   timeframe: 'M15',
+  holdAction: 'crosshair',
   priceStyle: 'candles',
   pinnedFrames: stripTimeframes,
   indicators: [{ type: 'ema', inputs: { length: 21 } }, { type: 'ema', inputs: { length: 50 } }],
@@ -60,6 +62,7 @@ function restore(value: unknown): Prefs {
       scaleMode: scaleModes.some((mode) => mode.key === look.scaleMode) ? look.scaleMode as ChartLook['scaleMode'] : defaultChartLook.scaleMode,
     },
     timeframe: feedTimeframes.some((period) => period.key === raw.timeframe) ? raw.timeframe as Timeframe : defaultPrefs.timeframe,
+    holdAction: raw.holdAction === 'line' ? 'line' : defaultPrefs.holdAction,
     priceStyle: priceStyles.some((style) => style.key === raw.priceStyle) ? raw.priceStyle as PriceStyle : defaultPrefs.priceStyle,
     pinnedFrames: pinned ? feedTimeframes.filter((period) => pinned.includes(period.key)).map((period) => period.key) : defaultPrefs.pinnedFrames,
     indicators: isIndicators(raw.indicators) ? raw.indicators : defaultPrefs.indicators,

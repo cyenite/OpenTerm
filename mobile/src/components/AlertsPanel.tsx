@@ -9,11 +9,11 @@ import { isNativeApp } from '../native';
 import { formatPrice } from '../use-market';
 import { Segmented } from './Controls';
 import { Icon } from './Icon';
-import { Sheet } from './Sheet';
 
-interface AlertsSheetProps {
+interface AlertsPanelProps {
   readonly symbol: string;
-  readonly onClose: () => void;
+  // Where a new alert starts; the market's price without one.
+  readonly startPrice?: number;
 }
 
 const repeats = [
@@ -40,7 +40,7 @@ const pushHint = !isNativeApp ? 'In a browser they show while this page is open.
   : hasPushBuild ? 'Allow notifications to get them with the app closed.'
   : 'Notifications are off in this build.';
 
-export function AlertsSheet({ symbol, onClose }: AlertsSheetProps) {
+export function AlertsPanel({ symbol, startPrice }: AlertsPanelProps) {
   const quotes = useStore(feed.quotes, selectQuotes);
   const { alerts, sync, hasPush, fired: firedNow } = useStore(alertsState, (state) => state);
   const digits = feed.market(symbol)?.digits ?? 5;
@@ -49,7 +49,7 @@ export function AlertsSheet({ symbol, onClose }: AlertsSheetProps) {
   const [error, setError] = useState('');
   const [isOnce, setIsOnce] = useState(true);
   const [condition, setCondition] = useState<AlertCondition>('crosses');
-  const [price, setPrice] = useState(() => bid ? bid.toFixed(digits) : '');
+  const [price, setPrice] = useState(() => (startPrice ?? bid)?.toFixed(digits) ?? '');
   const active = alerts.prices.filter((alert) => alert.triggeredAt === null);
   const fired = alerts.prices.filter((alert) => alert.triggeredAt !== null).sort((left, right) => right.triggeredAt! - left.triggeredAt!);
 
@@ -73,7 +73,7 @@ export function AlertsSheet({ symbol, onClose }: AlertsSheetProps) {
   };
 
   return (
-    <Sheet title="Alerts" isTall onClose={onClose}>
+    <>
       {isSyntheticSymbol(symbol) ? <p className="sheet-hint">Alerts on {feedSymbol(symbol)} are not available on the phone: it is worked out here, and the feed server that checks alerts does not know it. Set them in OpenTerm on your computer.</p> : <section className="alert-composer">
         <div className="composer-head">
           <span className="composer-symbol">{symbol}</span>
@@ -113,7 +113,7 @@ export function AlertsSheet({ symbol, onClose }: AlertsSheetProps) {
           ))}
         </section>
       )}
-    </Sheet>
+    </>
   );
 }
 
