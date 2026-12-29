@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-30
+
 ### Added
 
 - **Push notifications in the browser.** Price alerts now reach you with the web app closed, in both the
@@ -19,7 +21,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A notifications switch in the phone apps**, in the same place.
 - **Alerts say what happened.** Such as "EURUSD Crossing Up 1.08500" or "XAUUSD Entering 3,530.00 - 3,540.00",
   with your note and the price now, the same in a push, on the page, on the desktop and in your channels.
-
 - **A walkthrough on the phone.** Ten short steps point at the real controls, say what each opens and how
   to use it, and move through the tabs as they go. The welcome screen starts it, people who already use
   the app are offered it once, and **Menu > Show me around** brings it back.
@@ -1209,7 +1210,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/cyenite/OpenTerm/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/cyenite/OpenTerm/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/cyenite/OpenTerm/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/cyenite/OpenTerm/compare/v2.6.0...v2.7.0
