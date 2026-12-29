@@ -12,6 +12,7 @@ import { AccountSection } from './AccountSection';
 import { ChartLookControls } from './ChartLookControls';
 import { Icon } from './Icon';
 import { MenuRow } from './MenuRow';
+import { NotificationSettings } from './NotificationSettings';
 import { Page } from './Page';
 
 const selectPrefs = (state: Prefs) => state;
@@ -37,6 +38,8 @@ export function MenuPage({ onZone, onCalendar }: MenuPageProps) {
   return (
     <Page title="Menu">
       <AccountSection />
+
+      <NotificationSettings />
 
       <section className="settings-group">
         <h2>Help</h2>

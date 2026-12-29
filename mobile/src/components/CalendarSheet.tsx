@@ -31,7 +31,7 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
   const now = useNow(1000);
   const filter = useStore(calendarFilter, (state) => state);
   const { events, error, isLoading } = useStore(calendar, (state) => state);
-  const { alerts, hasPush } = useStore(alertsState, (state) => state);
+  const { push, alerts } = useStore(alertsState, (state) => state);
   const { names } = useWatchlist();
   const myCurrencies = useMemo(() => [...new Set(names.flatMap(currenciesOf))], [names]);
   const shown = eventsInRange(events, filter, now);
@@ -101,7 +101,7 @@ export function CalendarSheet({ onClose }: CalendarSheetProps) {
             </div>
           )}
         </div>
-        {rule.isEnabled && !hasPush && <p className="sheet-hint cal-note">Push notifications aren't set up for this build yet, so these reach the phone once they are.</p>}
+        {rule.isEnabled && push !== 'on' && <p className="sheet-hint cal-note">Reminders arrive as push notifications, which are not on for this device. Turn them on in Menu, Notifications.</p>}
       </section>
     </Sheet>
   );

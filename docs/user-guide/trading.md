@@ -546,6 +546,15 @@ it was set on to be connected. OpenTerm Feed and Hyperliquid symbols need no acc
 **Send a test alert** tries everything that is on. If no notification appears, check that the system
 allows notifications for OpenTerm and that Do Not Disturb is off.
 
+**In a browser,** alerts arrive as push notifications, also with the page closed. Turn on **Push
+notifications** in **Settings → Alerts**, or in **Menu → Notifications** on the phone layout, or say yes
+when the browser asks at your first alert. The full site and the phone layout are turned on separately.
+
+- On an iPhone or iPad, first add OpenTerm to the Home Screen from the Share menu, and open it there.
+- On the full site, alerts on Hyperliquid and synthetic symbols, and on a zone price is already inside,
+  are checked only while the page is open.
+- If the switch says notifications are blocked, allow them in the browser's settings for the site.
+
 ## History
 
 **Toolbox → History** lists deals for the selected period, with total profit and deposits. Right-click

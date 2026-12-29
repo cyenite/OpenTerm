@@ -10,6 +10,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Push notifications in the browser.** Price alerts now reach you with the web app closed, in both the
+  full site and the phone layout, and so do the phone layout's calendar reminders. Turn them on in
+  **Settings > Alerts**, or **Menu > Notifications** on the phone layout, or say yes when you set your
+  first alert; a test button sends one through the whole route. On an iPhone or iPad, add OpenTerm to the
+  Home Screen first. On the full site, alerts on Hyperliquid and formula markets are still checked only
+  while the page is open.
+- **A notifications switch in the phone apps**, in the same place.
+
 - **A walkthrough on the phone.** Ten short steps point at the real controls, say what each opens and how
   to use it, and move through the tabs as they go. The welcome screen starts it, people who already use
   the app are offered it once, and **Menu > Show me around** brings it back.

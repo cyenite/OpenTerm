@@ -17,8 +17,8 @@ Issues tagged `roadmap` track each item; comment there before starting work on o
    also for copier analytics.
 6. **Indicators and objects.** The rest of the MT5 indicator catalogue, object styling, editable
    Fibonacci levels, direct dragging of drawn objects, and custom indicators.
-7. **Alerts and notifications.** Price alerts that keep working while OpenTerm is closed, and push
-   notifications.
+7. **Alerts and notifications.** Price alerts from the desktop app that keep working while it is closed.
+   The web app and the Android app already send push notifications.
 8. **Execution modes and market data.** Request execution with requotes, exchange Time & Sales, tick
    history export, and custom symbols.
 9. **Signed releases.** Code-signed and notarised installers for Windows and macOS. Automatic

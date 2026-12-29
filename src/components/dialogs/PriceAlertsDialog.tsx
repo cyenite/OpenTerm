@@ -3,6 +3,7 @@ import { feedSymbol, isBrokerSymbol } from '../../../shared/feeds';
 import { addAlert, removeAlert } from '../../lib/alert-commands';
 import { alertConditions, isWatchedOn, needsAccount, type AlertCondition, type PriceAlert } from '../../lib/price-alerts-model';
 import { priceAlerts } from '../../lib/price-alerts';
+import { isWeb } from '../../lib/platform';
 import { requireSymbols, session } from '../../lib/session';
 import { definitionOf } from '../../lib/synthetics/definitions';
 import { currentWatchedSpecs } from '../../lib/watchlists';
@@ -50,7 +51,7 @@ export class PriceAlertsDialog extends Component<Record<string, never>, AlertsSt
     const watched = alertSymbols();
     const visible = symbol && !watched.includes(symbol) ? [symbol, ...watched] : watched;
     return <Dialog title="Price Alerts" width={650}>
-      <p className="is-muted">An alert fires once, while OpenTerm is running. A broker's symbol needs its account connected. Drag an alert's line on the chart to move it. To be told when price reaches a zone, select a rectangle on the chart and press its bell.</p>
+      <p className="is-muted">{isWeb ? 'An alert fires once. To get it with this page closed, turn on push notifications in Settings, Alerts.' : 'An alert fires once, while OpenTerm is running. A broker\'s symbol needs its account connected.'} Drag an alert's line on the chart to move it. To be told when price reaches a zone, select a rectangle on the chart and press its bell.</p>
       <form className="order-form" onSubmit={(event) => { event.preventDefault(); void this.save(); }}>
         <label className="form-line"><span>Symbol</span><select value={symbol} onChange={(event) => this.setState({ symbol: event.target.value })}>{visible.map((name) => <option key={name} value={name}>{feedSymbol(name)}</option>)}</select></label>
         <label className="form-line"><span>Condition</span><select value={condition} onChange={(event) => this.setState({ condition: event.target.value as AlertCondition })}>{alertConditions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>

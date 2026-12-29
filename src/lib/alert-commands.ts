@@ -1,3 +1,4 @@
+import { askForAlertPush } from './alert-push';
 import { feedSymbols } from './feed-symbols';
 import { pricedSymbol } from './web-markets';
 import { isWeb } from './platform';
@@ -16,8 +17,7 @@ export function quoteOf(symbol: string): AlertQuote | undefined {
 export function addAlert(symbol: string, price: number, condition: AlertCondition = conditionFor('bid', price, quoteOf(symbol))): PriceAlert {
   const profileId = alertOwner(symbol, session.get().profileId);
   if (profileId === null) throw new Error('Connect to a saved trading account first.');
-  // A browser lets a page ask only while the person is doing something in it.
-  if (isWeb && 'Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+  if (isWeb) askForAlertPush();
   const alert: PriceAlert = { id: crypto.randomUUID(), profileId, symbol, condition, price, createdAt: Date.now(), triggeredAt: null, isEnabled: true };
   updateAlerts([...priceAlerts.get().alerts, alert]);
   return alert;
