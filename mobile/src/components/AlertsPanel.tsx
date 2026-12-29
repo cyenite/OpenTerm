@@ -3,11 +3,9 @@ import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
 import type { PriceAlert } from '../../../shared/feed-alerts';
 import { alertsState, changePriceAlert, clearFired, removePriceAlert, type AlertSync } from '../alerts';
-import { hasPush as hasPushBuild } from '../config';
 import { drawingAlerts } from '../drawing-alerts';
 import type { DrawingLink } from '../drawing-alerts-model';
 import { feed } from '../feed';
-import { isNativeApp } from '../native';
 import { formatPrice } from '../use-market';
 import { AlertComposer, type AlertStart } from './AlertComposer';
 import { Icon } from './Icon';
@@ -32,14 +30,9 @@ const selectLinks = (state: { links: readonly DrawingLink[] }) => state.links;
 const selectQuotes = (state: { quotes: Readonly<Record<string, { bid: number }>> }) => state.quotes;
 
 // New alerts start from the market on the chart; every alert, on every market, is listed under.
-// Without a token the alerts still fire, but only show while the app is open.
-const pushHint = !isNativeApp ? 'In a browser they show while this page is open.'
-  : hasPushBuild ? 'Allow notifications to get them with the app closed.'
-  : 'Notifications are off in this build.';
-
 export function AlertsPanel({ symbol, start, onCreated }: AlertsPanelProps) {
   const quotes = useStore(feed.quotes, selectQuotes);
-  const { alerts, sync, hasPush, fired: firedNow } = useStore(alertsState, (state) => state);
+  const { push, sync, alerts, fired: firedNow } = useStore(alertsState, (state) => state);
   const links = useStore(drawingAlerts, selectLinks);
   const [editedId, setEditedId] = useState<string | null>(null);
   const active = alerts.prices.filter((alert) => alert.triggeredAt === null);
@@ -51,7 +44,7 @@ export function AlertsPanel({ symbol, start, onCreated }: AlertsPanelProps) {
   return (
     <>
       {edited ? <AlertComposer key={edited.id} symbol={edited.symbol} alert={edited} onDone={() => setEditedId(null)} /> : isSyntheticSymbol(symbol) ? <p className="sheet-hint">Alerts on {feedSymbol(symbol)} are not available on the phone: it is worked out here, and the feed server that checks alerts does not know it. Set them in OpenTerm on your computer.</p> : <AlertComposer symbol={symbol} start={start} onDone={onCreated} />}
-      <p className="sheet-hint sync-line">{syncText[sync]}{sync === 'synced' && !hasPush ? ` ${pushHint}` : ''}</p>
+      <p className="sheet-hint sync-line">{syncText[sync]}{sync === 'synced' && push !== 'on' ? ' They show while OpenTerm is open. To get them when it is closed, turn on push notifications in Menu.' : ''}</p>
       <section className="sheet-section">
         <h3>Active</h3>
         {active.length ? active.map((alert) => <AlertRow key={alert.id} alert={alert} bid={quotes[alert.symbol]?.bid} hasDrawing={links.some((link) => link.alertId === alert.id)} onEdit={() => setEditedId(alert.id)} />) : <p className="sheet-hint">Alerts you create show here until they fire.</p>}

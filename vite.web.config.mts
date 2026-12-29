@@ -80,7 +80,7 @@ self.addEventListener('fetch', (event) => {
   })));
 });
 `;
-    writeFileSync(join(dir, 'sw.js'), source);
+    writeFileSync(join(dir, 'sw.js'), `${source}\n${readFileSync(join(root, 'push-worker.js'), 'utf8')}`);
   },
 });
 

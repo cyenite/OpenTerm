@@ -73,10 +73,10 @@ export function App() {
 
   useEffect(() => pickedTab === 'chart' ? undefined : onBack(showChart), [pickedTab, showChart]);
 
-  useEffect(() => onPushOpened((data) => {
+  useEffect(() => onPushOpened(({ kind, symbol: opened }) => {
     endTour();
-    if (data.kind === 'price' && data.symbol) prefs.set({ symbol: data.symbol });
-    if (data.kind === 'calendar') setPanel('calendar');
+    if (kind === 'price' && opened) prefs.set({ symbol: opened });
+    if (kind === 'calendar') setPanel('calendar');
     else setTab('alerts');
   }), []);
 
