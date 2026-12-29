@@ -57,7 +57,7 @@ the server name you choose:
 
 1. **Search.** The server list comes from MetaQuotes' public directory of about 2,800 MT5 servers. It
    is downloaded once and refreshed weekly.
-2. **Known addresses.** OpenTerm ships with verified addresses for about 290 servers, listed below.
+2. **Known addresses.** OpenTerm ships with verified addresses for about 560 servers, listed below.
    Each broker server has its own web address, so a server is only ever sent to the address that
    serves it.
 3. **Previous logins.** An address that has logged in successfully for a server is remembered.
@@ -67,34 +67,40 @@ the server name you choose:
 
 ### Brokers with verified addresses
 
-Checked on 27 and 28 October 2026: each address lists its server and completes the MT5 connection.
+Checked in October and December 2026: each address names the server, and all but those behind a
+Cloudflare check completed the MT5 connection. That does not test a login, and a listing here is not a recommendation of
+the broker.
 
 | Broker | Servers |
 | --- | --- |
 | Admirals | AdmiralsGroup-Demo, AdmiralsGroup-Live |
+| AvaTrade | Ava-Demo 1-MT5, Ava-Real 1-MT5 |
 | Axi | Axi-US50-Demo, Axi-US50-Live to Axi-US54-Live, Axi-US88-Live, Axi-UK55-Live |
-| BlackBull Markets | BlackBullMarkets-Live |
+| BlackBull Markets | BlackBullMarkets-Demo, -Live |
 | Blueberry Markets | BlueberryMarkets-Demo, -Live, -Live02, BlueberryMarketsV-Live3 |
+| Capital.com | Capital.com-Demo, Capital.com-Live |
+| CMC Markets | CMCMarkets-MT5-DEMO, CMCMarkets-MT5-LIVE |
 | Deriv | Deriv-Demo, DerivSVG-Server, -02, -03, DerivBVI-Server, -02, -03 |
 | Equiti (EGMLabs) | EGMLabsLtd-Demo, -Live, -Live 2 |
-| Exness | Exness-MT5Real to Exness-MT5Real51 and Exness-MT5Trial to Exness-MT5Trial17 (the ones Exness offers on the web) |
+| Exness | Exness-MT5Real to Exness-MT5Real51 and Exness-MT5Trial to Exness-MT5Trial17 (the ones Exness offers on the web); ExnessKE-MT5Real9, -MT5Real10, -MT5Real21 (Kenya) |
 | FBS | FBS-Demo, FBS-Real, FBS-Real-1 to FBS-Real-18, FBSInc-Real-11 to -18 |
-| FP Markets | FPMarketsKE-Demo, FPMarketsKE-Live (Kenya), FPMarketsSC-Demo, FPMarketsSC-Live, FirstPrudentialMarketsCY-Live |
+| FP Markets | FPMarketsKE-Demo, FPMarketsKE-Live (Kenya), FPMarketsSC-Demo, FPMarketsSC-Live, FirstPrudentialMarketsCY-Live, FPMarkets-Live |
 | FTMO | FTMO-Demo, FTMO-Server, FTMO-Server2 to FTMO-Server5 |
 | FundedNext | FundedNext-Server |
-| FundingPips | FundingPips-Prime, -SIM1, -Trial |
+| FundingPips | FundingPips-Prime, -SIM, -SIM1, -Trial, FundingPips2-SIM |
 | Fusion Markets | FusionMarkets-Demo, -Live |
 | FxPro | FxPro-MT5 |
-| HFM | HFMarketsKE-Demo2, -Live2, -Live10, -Live11, -Live15, -Live20; HFMarketsSC-Demo2, -Live1 to -Live5, -Live7 to -Live11, -Live20 |
-| IC Markets | ICMarketsSC-Demo, -Demo02, -MT5, -MT5-2, -MT5-3, -MT5-4, -MT5-6; ICMarketsKE-Demo, ICMarketsKE-MT5-7 |
+| HFM | HFMarketsGlobal-Demo, -Demo4, -Live1, -Live3 to -Live5, -Live7 to -Live22; HFMarketsKE-Demo2, -Live2, -Live10, -Live11, -Live15, -Live20, -Live21 (Kenya); HFMarketsSA-Demo, -Demo2, -Live1, -Live2, -Live4, -Live8, -Live10, -Live11, -Live13 to -Live15, -Live20, -Live21 (South Africa); HFMarketsSC-Demo, -Demo2, -Live1 to -Live5, -Live7 to -Live11, -Live13, -Live14, -Live16, -Live17, -Live20 (Seychelles) |
+| IC Markets | ICMarketsSC-Demo, -Demo02, -MT5, -MT5-2, -MT5-3, -MT5-4, -MT5-6, -MT5-Demo03; ICMarketsKE-Demo, -Demo02, -MT5-7 |
 | IG | IG-DEMO, IG-LIVE |
-| Infinox | InfinoxLimited-MT5Live, InfinoxCapitalLimited-MT5Live |
-| INGOT Brokers | INGOTSC-Demo2, INGOTSC-Server |
-| IUX | IUXMarkets-Live to -Live5 |
+| Infinox | InfinoxLimited-MT5Demo, -MT5Live, InfinoxCapitalLimited-MT5Live |
+| INGOT Brokers | INGOTSC-Demo2, INGOTSC-Server, INGOTSC-Server2 |
+| IUX | IUXMarkets-Demo, -Live to -Live5 |
 | JustMarkets | JustMarkets-Demo, -Demo2, -Demo3, -Demo6, -Live, -Live2, -Live3, -Live6, -Live7 |
+| JMarkets | JMarkets-Demo, -Demo2, -Live, -Live2, -Live3, -Live6 |
 | MetaQuotes | MetaQuotes-Demo |
 | Moneta Markets | MonetaMarkets-Demo, MonetaMarkets-Live |
-| MultiBank (MEX) | MEXIntGroup-Real, MEXMarkets-Real-3 |
+| MultiBank (MEX) | MEXAtlantic-Real, MEXIntGroup-Real, MEXMarkets-Real-3 |
 | OANDA | OANDA-Demo-1, OANDA-Live-1, OANDA-Prop Trader; OANDA_UK-Demo-1, -Live-1 (UK); OANDA_AU-Demo-1, -Live-1 (Australia); OANDA_SG-Demo-1, -Live-1 (Singapore) |
 | Pepperstone | Pepperstone-Demo, Pepperstone-MT5-Live01, PepperstoneUK-Demo, PepperstoneUK-Live |
 | PU Prime | PUPrime-Demo, PUPrime-Live, -Live2, -Live 4 to -Live 7, PUPrimeTrading-Live |
@@ -106,21 +112,67 @@ Checked on 27 and 28 October 2026: each address lists its server and completes t
 | Tickmill | Tickmill-Demo, Tickmill-Live, TickmillUK-Demo, TickmillUK-Live, TickmillEU-Demo, TickmillEU-Live |
 | Ultima Markets | UltimaMarkets-Demo, -Live 1, -Live 2, UltimaMarketsUK-Live |
 | Valetax | ValetaxIntl-Live2 |
-| Vantage | VantageMarkets-Demo, -Live, -Live 3 to -Live 8, -Live 10, -Live 11, -Live 13, -Live 14, -Live 15, -Live 19, -Live 21; VantageGlobalPrimeAU-Demo, -Live; VantageMarketsMU-Demo, -Live; VantageMarketsFutures-Demo, -Live |
+| Vantage | VantageMarkets-Demo, -Live, -Live 3 to -Live 8, -Live 10, -Live 11, -Live 13, -Live 14, -Live 15, -Live 19, -Live 21; VantageGlobalPrimeAU-Demo, -Live; VantageMarketsMU-Demo, -Demo2, -Live, -Live2; VantageMarketsFutures-Demo, -Live |
 | VT Markets | VTMarkets-Live, -Live 2, -Live 3, -Live 5 to -Live 9, VTMarketsLtd-Live 4 |
-| XM | XM.COM-MT5, XMMena-MT5; XMGlobal-MT5, XMGlobal-MT5 2, XMGlobal-MT5 4 to 20; XMGlobalKE-MT5 2, 4, 16 (Kenya); XMZA-MT5 2, 4 to 16 |
+| XM | XM.COM-MT5, XMMena-MT5; XMGlobal-MT5, XMGlobal-MT5 2, XMGlobal-MT5 4 to 22; XMTrading-MT5, XMTrading-MT5 2, 3; XMGlobalKE-MT5 2, 4, 16 (Kenya); XMZA-MT5 2, 4 to 16 |
 
-The5ers, FxPro and JustMarkets put a Cloudflare check in front of their terminals, so the first login
-may open a window where you confirm you are not a robot. FBS's own web page sends all of its
-FBS-Real servers to one address that names only FBS-Real, so the login dialog says the address does
-not list your server; the login itself confirms it.
+These brokers and prop firms have verified addresses for the servers named here:
+
+1xTrade-Server, 4xCube-MT5, 8iTrade-Server, 9XMarkets-Server, A2BMarkets-Live, AbselMarkets-Server,
+AccuindexLimited-Live, AccuindexLimited-Trial, AdvancedMarkets-Demo, Afterprime-Ltd,
+AmanaCapital-Live, AmberMarkets-Server, AngelskyGlobal-Server, APCPrime-Demo, ArayFX-Server,
+ArtemisiaMarkets-Trade, AtlasFunded-Server, Aurenex-Live, AUTTrading-LEARN TO TRADE,
+AvexaMarkets-Server, BabilFinancial-LIVE, BanexCapital-Live, BaseMarkets-Server, BBSMarkets-Trade,
+Bitdelta-Limited, BlackwellGlobal-Live, BladeMarkets-MT5, BlueSuisse-Global, BrightFunded-Server,
+CapitalxtendLLC-MU, Capitaria-All, CGInvest-Server, Cloackx-Trade, CombatCapitalMarkets-Server,
+ConnectFinancials-Server, DamanMarkets-Live, Dexafex-Live, DominionMarkets-Live, DTMFX-Live,
+DuhaniCapital-Server, DupoinInternational-Real, Duramarkets-Server, E8Markets-Server,
+EdmoraMarkets-Live, EMSBrokers-Server, ErranteSC-Live, ErranteTrading-Live, EXCAPrime-Live,
+Exelium-Live, Exfor-Demo, Exfor-Live, ExoraPrime-Server, FeneFX-Server, FHXmarkets-Trade,
+FIBOGroup-MT5 Server, FNmarketsMU-Server, FortressFX-Trade, FortunePrime-Live2, FPTrading-Live,
+FreshForex-MT5, Fundedelite-Server, FundedFirm-Live, FunderPro-Live01, FundingTradersGroup-Server,
+FxbellgainLtd-Server, FXNXGlobal-Trade, GCCBrokers-Live, GetLeveraged-Trade, GiivaaCapital-Server,
+Ginox-Live, GlobalPrime-Demo, GlobalTrendMarkets-Server, GOFX-Real, GrandCapital-Demo,
+GSSecurities-Server, HedgeHoodMU-1, HYCM-Live, InvidiaTrade-Live, KnightMarkets-Server,
+KudoFunded-Server, KumoMarkets-Server, LandPrime-Live, LegionFunding-Trade, Leverate-Live,
+Liirat-Live, LondonTradingIndex-Live, Luramic-Demo, Luramic-Trade, MajestyFX-Trade,
+Marketsall-Server, MarketsVox-Live, MaxifyFX-Live, MilelePrime-Trade, Monaxa-Demo, Monaxa-MT5,
+MoneyplantFX-Server, MOTCapital-Demo-1, MOTCapital-Live-1, MyntFX-Server, NavionFx-Server,
+Neomaaa-global, Neomarkets-Live, NexQCapital-Server, NextTrade-Live, NexusFintradeInt-Trade,
+NomoTrade-Trade, NordFX-Real, NovagateFunding-Live, NTWMarkets-MT5, NYSMarketsLtd-trade,
+OEXNLimited-MT5, OneFunded-Trade, OnEquity-Server, OneRoyal-Demo, OneRoyal-Server,
+OrbisSecurities-MT5 Live, OrientFinance-Server, OroCapitalGroup-Server, OWMarkets-Server,
+PineXCapital-Server, Pipcy-Trade, Pipwise-Live, PITX-Trade, Poxprime-Server, PPDExchange-Live,
+PremierMarkets-Server, PrimeXCapitalLtd-Server, PropXPLtd-Server, PXBTTrading-1,
+QorvaMarkets-Server, QuantTekel-Server, QureCapitalMarkets-Server, RCGMarkets-Real, Rewalt-Server,
+RinxoLtd-Server, RocketX-Live, ryumount-Ltd, RZRFunded-MT5, Scopeprime-Live-4, ScoreCM-Live,
+SkyrissSecurities-Trade, SohaFX-Server, SpaceMarkets-Live, SpiceProp-Trade, SthirixCapital-Server,
+StoicFX-Trade, STPTrading-Server, StrategicBroking-Server, SwitchMarkets-Live, TabTrade-Live,
+TargetFX-Live, tastyfx-DEMO, tastyfx-LIVE, Tattvam-Live, Thaurus-Server, ThePropTrade-Server,
+TibiGlobe-Live, TickblueGlobal-Live, TIOMarkets-Demo1, TIOMarkets-Live1, TitanFX-MT5-01,
+TitanFX-MT5-Demo, TNFX-Live, TopwealthTrading-Live, Trade245Global-Live, TradeQuo-Server,
+TradeSmart-Server01, TRDX-Server, Tredava-Live, Trendifyfx-Trade, UEXOGlobal-Trade, Valutrades-Live,
+Varchev-Server, VesperSecurities-Live01, VidaMarkets-Live, Vittaverse-Server, VOGMarkets-Live,
+VPFX-Live, VPFXCapitalMarkets-Server, VR19Capital-Live, VSCapital-Server, WeGetFunded-Server,
+Wisuno-MT5, WSFmarkets-Server, xChief-MT5, Xellion-Live, XESunCapital-1, YumePrime-Trade, YWO-Trade,
+Zaurix-Server, Zenexofx-Trade.
+
+AvaTrade, EXCA Prime, The5ers, FxPro and JustMarkets put a Cloudflare check in front of their terminals, so the first login
+may open a window where you confirm you are not a robot. The address of ExnessKE-MT5Real9 names
+Exness-MT5Real9, so the login dialog says it does not list your server; the login itself confirms
+it. FBS's own web page sends all of its FBS-Real servers to one address that names only FBS-Real, so
+the same applies there.
 
 Some servers have no MT5 web terminal that OpenTerm could find, because the broker offers MT5 on
 desktop and mobile only, only its own web platform, or a terminal whose certificate has expired: for
-example ExnessKE, FXTM, Octa, Eightcap, FXPesa (EGM Securities), AvaTrade, Alpari, ThinkMarkets,
-TMGM, Doo Prime, ACY, Windsor, Pepperstone's regional servers other than the ones above, and a few
+example ExnessKE's Real4 and Trial servers, FXTM, Octa, FXPesa (EGM Securities),
+Alpari, ThinkMarkets, TMGM, Doo Prime, ACY, Windsor, Pepperstone's regional servers other than the ones above, and a few
 numbered servers of the brokers listed (Vantage Live 2, 9, 12 and 17, for instance). If your broker
 gives you an MT5 web address for one of these, enter it under **Advanced**.
+
+A few more servers have a working terminal, but OpenTerm could not tie its domain to the broker. Eightcap
+Global, TopFX, OQtima, Fintokei, Coinexx, FXIFY and FXON are examples. OpenTerm finds these through
+discovery and asks you to approve the address first.
 
 ### Approving an unverified address
 
