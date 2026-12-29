@@ -128,6 +128,7 @@ export interface MeridianIndicator {
   type: string;
   title: string;
   inputs: Record<string, InputValue>;
+  isVisible: boolean;
 }
 
 export interface ReadoutRow {
@@ -1307,7 +1308,7 @@ export class MeridianChart {
   // ── Studies ─────────────────────────────────────────────────────────────
 
   indicators(): MeridianIndicator[] {
-    return this.studies.map((study) => ({ id: study.id, type: study.definition.type, title: study.definition.title, inputs: { ...study.inputs } }));
+    return this.studies.map((study) => ({ id: study.id, type: study.definition.type, title: study.definition.title, inputs: { ...study.inputs }, isVisible: study.isVisible }));
   }
 
   // A study's latest plots: values[i] belongs to bars()[i] for the first `bars` bars. A study the
@@ -1318,13 +1319,13 @@ export class MeridianChart {
     return { bars: study.definition.computeAsync ? study.outputBars : this.barList.length, plots: study.output.plots.map((plot) => ({ title: plot.title, values: plot.values })) };
   }
 
-  addIndicator(type: string, inputs?: Record<string, InputValue>): MeridianIndicator | null {
+  addIndicator(type: string, inputs?: Record<string, InputValue>, { isVisible = true }: { isVisible?: boolean } = {}): MeridianIndicator | null {
     if (!getStudy(type)) return null;
     this.checkpoint();
-    const study = this.addStudy(type, inputs, `study-${++this.seq}`, true)!;
+    const study = this.addStudy(type, inputs, `study-${++this.seq}`, isVisible)!;
     this.emit('indicators');
     this.resize();
-    return { id: study.id, type, title: study.definition.title, inputs: { ...study.inputs } };
+    return { id: study.id, type, title: study.definition.title, inputs: { ...study.inputs }, isVisible };
   }
 
   removeIndicator(id: string): void {
@@ -1369,13 +1370,18 @@ export class MeridianChart {
     this.resize();
   }
 
-  private toggleStudy(id: string): void {
+  setIndicatorVisible(id: string, isVisible: boolean): void {
     const study = this.studies.find((candidate) => candidate.id === id);
-    if (!study) return;
+    if (!study || study.isVisible === isVisible) return;
     this.checkpoint();
-    study.isVisible = !study.isVisible;
+    study.isVisible = isVisible;
     this.emit('indicators');
     this.invalidate();
+  }
+
+  private toggleStudy(id: string): void {
+    const study = this.studies.find((candidate) => candidate.id === id);
+    if (study) this.setIndicatorVisible(id, !study.isVisible);
   }
 
   openIndicatorSettings(id: string): void {

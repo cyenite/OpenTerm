@@ -13,6 +13,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **DXY and other synthetic symbols open sooner.** Their candles appear as soon as they are known, and the
   highs and lows are corrected a moment later. Before, the chart stayed empty until both were ready,
   which could take 20 seconds.
+  
+### Fixed
+
+- **Hidden indicators stay hidden.** An indicator you hid with its eye button came back when the app was
+  reopened, or when the chart was rebuilt by a layout change. The same is fixed in OpenTerm Charts on
+  the web and on phones.
+- **Built-in indicators keep their type and settings.** RSI, ATR, Stochastic, CCI, Momentum, Rate of Change,
+  OBV, MFI and MACD turned into their MT5 versions with default settings when the app was reopened. Charts
+  already changed this way keep the MT5 version, so remove it and add the built-in one again.
+- **Removing several indicators at once** from outside a chart, such as by sync, no longer brings one back.
 
 ## [2.7.0] - 2026-12-26
 
