@@ -2,7 +2,7 @@ import './node/buffer';
 import { HyperliquidFeed } from '../../electron/hyperliquid-feed';
 import { HyperliquidInfo } from '../../electron/hyperliquid-rest';
 import { HYPERLIQUID_STREAM, HyperliquidStream } from '../../electron/hyperliquid-stream';
-import { feedOf, type FeedSymbol } from '../../shared/feeds';
+import { feedOf, listFeedMarkets } from '../../shared/feeds';
 import { OpenTermFeed } from '../../shared/openterm-feed';
 import type { AgentApi } from '../../shared/agent';
 import type { AutomationApi, AutomationMethod, AutomationMethods } from '../../shared/automation';
@@ -50,21 +50,12 @@ const tradingView = new TradingViewRelayClient(env.VITE_OPENTERM_FEED_URL || und
 
 const feedFor = (symbol: string) => feedOf(symbol) === 'hyperliquid' ? hyperliquid : feed;
 
-// One feed failing leaves the other's markets listed, as on the desktop.
-async function feedSymbols(): Promise<FeedSymbol[]> {
-  const results = await Promise.allSettled([hyperliquid.symbols(), feed.symbols()]);
-  const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason as Error] : []);
-  if (failures.length === results.length) throw failures[0];
-  for (const failure of failures) console.info(`Data feeds: ${failure.message}`);
-  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
-}
-
 // The web version is analysis only: charts come from the OpenTerm Feed and Hyperliquid, TradingView's
 // open-source scripts through the feed's relay, and there are no trading accounts. Anything else the
 // interface asks for belongs to the desktop app.
 async function request<M extends TerminalMethod>(method: M, params: TerminalMethods[M][0]): Promise<TerminalMethods[M][1]> {
   const answer = async (): Promise<unknown> => {
-    if (method === 'feeds.symbols') return feedSymbols();
+    if (method === 'feeds.symbols') return listFeedMarkets([hyperliquid, feed]);
     if (method === 'feeds.bars') return feedFor((params as TerminalMethods['feeds.bars'][0]).symbol).bars(params as TerminalMethods['feeds.bars'][0]);
     if (method === 'feeds.subscribe') return feedFor((params as TerminalMethods['feeds.subscribe'][0]).symbol).subscribe(params as TerminalMethods['feeds.subscribe'][0]);
     if (method === 'feeds.unsubscribe') return feedFor((params as TerminalMethods['feeds.unsubscribe'][0]).symbol).unsubscribe(params as TerminalMethods['feeds.unsubscribe'][0]);

@@ -10,6 +10,7 @@ const MAX_BARS = 5000;
 const MAX_PAGES = 20;
 const MAX_WATCHED = 200;
 const QUOTE_INTERVAL = 250;
+const SEED_RETRY_MS = 10_000;
 const LISTING_LIFETIME = 5 * 60_000;
 // A chart switching symbol unsubscribes and resubscribes at once; the socket outlives that.
 const IDLE_CLOSE = 30_000;
@@ -19,6 +20,7 @@ interface ChartFeed {
   coin: string;
   symbol: string;
   isSeeded: boolean;
+  seedTimer?: ReturnType<typeof setTimeout>;
   plan: KlinePlan;
   timeframe: Timeframe;
   sources: Map<number, Bar>;
@@ -82,7 +84,7 @@ export class HyperliquidFeed extends EventEmitter {
     const plan = candlePlan(timeframe);
     const feed: ChartFeed = { viewers: 1, coin, symbol, isSeeded: !plan.isAggregated, plan, timeframe, sources: new Map() };
     this.charts.set(key, feed);
-    if (plan.isAggregated) void this.seed(feed).catch((error: Error) => this.emit('journal', `Chart ${feedSymbol(symbol)},${timeframe} could not load its current bar: ${error.message}`));
+    if (plan.isAggregated) void this.seed(feed);
     this.resubscribe();
     return true;
   }
@@ -92,6 +94,7 @@ export class HyperliquidFeed extends EventEmitter {
     const feed = this.charts.get(key);
     if (feed && feed.viewers > 1) feed.viewers--;
     else if (feed) {
+      clearTimeout(feed.seedTimer);
       this.charts.delete(key);
       this.resubscribe();
     }
@@ -118,6 +121,7 @@ export class HyperliquidFeed extends EventEmitter {
   stop(): void {
     clearTimeout(this.idleTimer);
     clearTimeout(this.quoteTimer);
+    for (const feed of this.charts.values()) clearTimeout(feed.seedTimer);
     this.charts.clear();
     this.watched.clear();
     this.stream.stop();
@@ -167,11 +171,17 @@ export class HyperliquidFeed extends EventEmitter {
     return [...rows.values()].sort((left, right) => left.time - right.time);
   }
 
-  private async seed(feed: ChartFeed): Promise<void> {
+  // The bar in progress stays off the chart until its earlier candles are in, so this keeps trying.
+  private async seed(feed: ChartFeed, isRetry = false): Promise<void> {
     const bucket = Math.floor(Date.now() / 1000 / feed.plan.seconds) * feed.plan.seconds;
-    const sources = await this.candles(feed.coin, feed.plan, bucket * 1000, Date.now());
-    for (const source of sources) if (source.time >= bucket && !feed.sources.has(source.time)) feed.sources.set(source.time, source);
-    feed.isSeeded = true;
+    try {
+      const sources = await this.candles(feed.coin, feed.plan, bucket * 1000, Date.now());
+      for (const source of sources) if (source.time >= bucket && !feed.sources.has(source.time)) feed.sources.set(source.time, source);
+      feed.isSeeded = true;
+    } catch (error) {
+      if (!isRetry) this.emit('journal', `Chart ${feedSymbol(feed.symbol)},${feed.timeframe} could not load its current bar: ${(error as Error).message}`);
+      if (this.charts.get(`${feed.symbol}:${feed.timeframe}`) === feed) feed.seedTimer = setTimeout(() => void this.seed(feed, true), SEED_RETRY_MS);
+    }
   }
 
   private resubscribe(): void {

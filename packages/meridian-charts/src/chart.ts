@@ -28,6 +28,7 @@ import { ensureStyles, element, isTag } from './ui/styles';
 import { iconSvg } from './ui/icons';
 import { candleWidths } from './core/candles';
 import { foldPrice, mergeLiveBar, withWicks, type LivePrice } from './core/live';
+import { LoadRetry } from './core/load-retry';
 import { DrawingToolbar, type CursorMode, type MagnetMode } from './ui/toolbar';
 
 export interface MeridianChartOptions {
@@ -499,6 +500,7 @@ export class MeridianChart {
   private canvasObserver: ResizeObserver | null = null;
   // The canvas in device pixels as the compositor shows it, when the engine reports it.
   private deviceSize: { width: number; height: number } | null = null;
+  private readonly loadRetry = new LoadRetry();
   private readonly timeScale = new TimeScale();
   private readonly provider: DataProvider;
   private readonly pageBars: number;
@@ -608,6 +610,7 @@ export class MeridianChart {
   private generation = 0;
   private depth: number;
   private isPaging = false;
+  private isPagingHeld = false;
   private isHistoryExhausted = false;
   private unsubscribe: (() => void) | null = null;
   private liveFrame = 0;
@@ -784,6 +787,7 @@ export class MeridianChart {
     this.gestures.cancel();
     if (crosshairOwner === this) crosshairOwner = null;
     this.unsubscribe?.();
+    this.loadRetry.cancel();
     this.closeDialog?.();
     this.closeMenu?.();
     this.stopReplayTimer();
@@ -831,15 +835,14 @@ export class MeridianChart {
     if (title) this.title = title;
     this.depth = this.pageBars;
     this.isHistoryExhausted = false;
+    this.loadRetry.reset();
     this.requestedView = null;
     this.barList = [];
     this.displayBars = [];
     this.timeScale.setTimes([], this.interval);
     // A manual price range or zoom made for the previous market would frame the new one off screen.
     if (isNewSymbol) this.resetView();
-    this.readyPromise = this.load().then(async () => {
-      if (kept && this.replay === kept && kept.time !== null) await this.pageReplayTo(kept.time);
-    });
+    this.readyPromise = this.loadWithReplay();
     return this.readyPromise;
   }
 
@@ -1073,7 +1076,7 @@ export class MeridianChart {
     for (let guard = 0; guard < 100; guard++) {
       if (generation !== this.generation || this.replay || !this.barList.length) break;
       if (this.barList[0].time <= time - context * this.interval) break;
-      if (this.isHistoryExhausted || this.barList.length >= this.maxBars) break;
+      if (this.isPagingHeld || this.isHistoryExhausted || this.barList.length >= this.maxBars) break;
       if (this.isPaging) await new Promise((resolve) => setTimeout(resolve, 50));
       else await this.fetchOlder();
     }
@@ -1650,8 +1653,21 @@ export class MeridianChart {
 
   // ── Data ────────────────────────────────────────────────────────────────
 
+  // A hosted replay outlives a change of market, so its bars must reach back to where it stands.
+  private async loadWithReplay(): Promise<void> {
+    const replay = this.isReplayHosted ? this.replay : null;
+    await this.load();
+    if (replay && this.replay === replay && replay.time !== null) await this.pageReplayTo(replay.time);
+  }
+
+  private canRetryLoad(): boolean {
+    return this.provider.canRetry?.(this.symbol, this.timeframe) ?? false;
+  }
+
   private async load(): Promise<void> {
     const generation = ++this.generation;
+    this.isPagingHeld = false;
+    this.loadRetry.cancel();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.livePrice = null;
@@ -1664,11 +1680,14 @@ export class MeridianChart {
     try {
       bars = await this.provider.getBars(this.symbol, this.timeframe, range);
       if (generation !== this.generation) return;
+      this.loadRetry.reset();
       this.replaceBars(bars);
-      if (bars.length < this.depth) this.isHistoryExhausted = true;
+      this.isHistoryExhausted = bars.length < this.depth;
     } catch {
       if (generation !== this.generation) return;
+      // Live bars may show meanwhile. Nothing older is paged in behind them until the load works.
       this.isHistoryExhausted = true;
+      if (this.canRetryLoad()) this.loadRetry.schedule(() => { this.readyPromise = this.loadWithReplay(); });
     }
     const offBars = this.provider.subscribe?.(this.symbol, this.timeframe, (bar) => { if (generation === this.generation) this.onLiveBar(bar); });
     const offQuotes = this.provider.subscribeQuotes?.(this.symbol, (price, time) => { if (generation === this.generation) this.onLivePrice({ price, time }); });
@@ -1847,6 +1866,7 @@ export class MeridianChart {
     return this.provider.getBars(this.symbol, this.timeframe, asked)
       .then((page) => {
         if (generation !== this.generation) return;
+        this.loadRetry.reset();
         const older = page.filter((bar) => bar.time < oldest).sort((left, right) => left.time - right.time);
         if (!older.length) { this.isHistoryExhausted = true; return; }
         const range = this.visibleRange();
@@ -1863,13 +1883,18 @@ export class MeridianChart {
         this.invalidate();
         this.refine(older, asked);
       })
-      .catch(() => { this.isHistoryExhausted = true; })
+      .catch(() => {
+        if (generation !== this.generation) return;
+        this.isPagingHeld = this.canRetryLoad();
+        this.isHistoryExhausted = !this.isPagingHeld;
+        if (this.isPagingHeld) this.loadRetry.schedule(() => { this.isPagingHeld = false; this.invalidate(); });
+      })
       .finally(() => { this.isPaging = false; });
   }
 
   // The oldest loaded bar is on screen and the source may have older ones.
   private wantsOlderBars(): boolean {
-    return !this.replay && !this.isHistoryExhausted && this.barList.length < this.maxBars && this.timeScale.xToIndex(0) <= 3;
+    return !this.replay && !this.isPagingHeld && !this.isHistoryExhausted && this.barList.length < this.maxBars && this.timeScale.xToIndex(0) <= 3;
   }
 
   // Runs on every render while a request is open, so it lands once the bars (or older ones) do.
