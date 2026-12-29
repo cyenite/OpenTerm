@@ -1,13 +1,14 @@
 import { FeedDevice } from '../../src/lib/feed-device';
 import { registerPush } from '../../src/lib/push-registration';
+import type { PushRequest } from '../../src/lib/web-push';
 import type { PushAnswer, PushStatus } from '../../src/lib/push-status';
 import { Store } from '../../src/lib/store';
+import { alertMessage, type AlertMessage } from '../../shared/alert-message';
 import { emptyDeviceAlerts, isAlertMet, readDeviceAlerts, type AlertCondition, type CalendarAlertRule, type DeviceAlerts, type PriceAlert } from '../../shared/feed-alerts';
 import { feedUrl } from './config';
 import { feed, type Quote } from './feed';
 import { isNativeApp } from './native';
 import { devicePlatform, renewPush, requestPush, stopPush } from './push';
-import { formatPrice } from './use-market';
 
 export type AlertSync = 'local' | 'syncing' | 'synced' | 'offline' | 'unsupported';
 
@@ -18,9 +19,8 @@ export interface AlertsState {
   readonly fired: readonly FiredAlert[];
 }
 
-export interface FiredAlert {
+export interface FiredAlert extends AlertMessage {
   readonly id: string;
-  readonly title: string;
   readonly time: number;
 }
 
@@ -52,24 +52,28 @@ const hasAnyAlert = ({ prices, calendar }: DeviceAlerts) => calendar.isEnabled |
 const isPushWanted = (): boolean => localStorage.getItem(PUSH_KEY) !== 'off';
 
 let registering: Promise<unknown> = Promise.resolve();
+// A first subscription can take a minute. Whatever was asked for since then counts, not its answer.
+let turns = 0;
 
 // The permission question comes at once, as a browser answers it only while a press is handled. The
 // server is told in turn: two registrations side by side would make two devices.
-const pushRequest = { publicKey: device.pushKey, onAllowed: () => alertsState.set({ push: 'starting' }) };
+const requestFor = (turn: number): PushRequest => ({ publicKey: device.pushKey, onAllowed: () => { if (turn === turns) alertsState.set({ push: 'starting' }); } });
 
-function register(canAsk: boolean): Promise<boolean> {
-  const answer: Promise<PushAnswer> = isPushWanted() ? requestPush(canAsk, pushRequest) : Promise.resolve({ status: 'off' });
+async function register(canAsk: boolean): Promise<'kept' | 'unsupported' | 'overtaken'> {
+  const turn = ++turns;
+  const request = requestFor(turn);
+  const asked: PushAnswer = isPushWanted() ? await requestPush(canAsk, request) : { status: 'off' };
   const registered = registering.then(async () => {
-    const asked = await answer;
+    if (turn !== turns) return 'overtaken';
     // A push service that cannot be reached now says nothing about the token the server has.
     if (asked.status === 'failed' && device.isKnown) {
       alertsState.set({ push: asked.status });
-      return true;
+      return 'kept';
     }
     try {
-      const { status, isKept } = await registerPush(device, devicePlatform(), asked, () => renewPush(pushRequest));
+      const { status, isKept } = await registerPush(device, devicePlatform(), asked, () => renewPush(request));
       alertsState.set({ push: isKept || status !== 'on' ? status : 'page' });
-      return isKept;
+      return isKept ? 'kept' : 'unsupported';
     } catch (error) {
       alertsState.set({ push: asked.token ? 'failed' : asked.status });
       throw error;
@@ -107,7 +111,9 @@ function fail(error: unknown): void {
 
 async function connect(canAsk: boolean): Promise<void> {
   try {
-    if (!await register(canAsk)) {
+    const outcome = await register(canAsk);
+    if (outcome === 'overtaken') return;
+    if (outcome === 'unsupported') {
       alertsState.set({ sync: 'unsupported' });
       return;
     }
@@ -195,26 +201,25 @@ export function setCalendarRule(patch: Partial<CalendarAlertRule>): void {
 
 export const alertSymbols = (alerts: DeviceAlerts): string[] => [...new Set(alerts.prices.filter((alert) => alert.isEnabled && alert.triggeredAt === null).map((alert) => alert.symbol))];
 
-export const alertTitle = (alert: Pick<PriceAlert, 'symbol' | 'condition' | 'price'>, price: string): string =>
-  `${alert.symbol} ${alert.condition === 'crosses' ? 'crosses' : alert.condition} ${price}`;
-
 // While the app is open it checks its own quotes too, so an alert fires on screen at once even
 // without push; the server checks the same alerts when the app is closed.
 function check(quotes: Readonly<Record<string, Quote>>): void {
   const { alerts, fired } = alertsState.get();
-  const met: PriceAlert[] = [];
+  const now = Date.now();
+  const met: FiredAlert[] = [];
   for (const alert of alerts.prices) {
     const quote = quotes[alert.symbol];
     if (!quote) continue;
-    if (isAlertMet(alert, lastBids.get(alert.symbol), quote.bid)) met.push(alert);
+    const previous = lastBids.get(alert.symbol);
+    if (!isAlertMet(alert, previous, quote.bid)) continue;
+    const { id, note, price: level, symbol, condition } = alert;
+    met.push({ id, time: now, ...alertMessage({ note, level, symbol, condition, previous, price: quote.bid, digits: feed.market(symbol)?.digits ?? 5, isAsk: false }) });
   }
   for (const [symbol, quote] of Object.entries(quotes)) lastBids.set(symbol, quote.bid);
   if (!met.length) return;
-  const now = Date.now();
   const ids = new Set(met.map((alert) => alert.id));
-  const digitsOf = (symbol: string) => feed.market(symbol)?.digits ?? 5;
   update({ ...alerts, prices: alerts.prices.map((alert) => ids.has(alert.id) && alert.isOnce ? { ...alert, triggeredAt: now } : alert) });
-  alertsState.set({ fired: [...fired, ...met.map((alert) => ({ id: alert.id, title: alertTitle(alert, formatPrice(alert.price, digitsOf(alert.symbol))), time: now }))] });
+  alertsState.set({ fired: [...fired, ...met] });
 }
 
 export function dismissFired(id: string): void {

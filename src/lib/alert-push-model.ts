@@ -1,6 +1,7 @@
 import { MAX_PRICE_ALERTS, type PriceAlert as FeedAlert } from '../../shared/feed-alerts';
 import { feedOf, feedSymbol } from '../../shared/feeds';
 import { conditionOf, isArmed, type PriceAlert } from './price-alerts-model';
+import { spanOf } from './zone-alerts-model';
 
 // The feed server checks only its own markets, and cannot tell when price has left a zone it was
 // in, so such an alert joins once the page has seen it leave.
@@ -8,9 +9,10 @@ export const canPush = (alert: PriceAlert): boolean => isArmed(alert) && feedOf(
 
 function feedAlertOf({ id, zone, price, symbol, createdAt, condition }: PriceAlert): FeedAlert {
   const { field, isAbove } = conditionOf(condition);
+  const span = spanOf(zone);
   return {
     id, price, createdAt, symbol: feedSymbol(symbol), condition: isAbove ? 'above' : 'below', note: zone?.label ?? '',
-    isOnce: true, isEnabled: true, triggeredAt: null, ...(field === 'ask' ? { side: 'ask' } : {}),
+    isOnce: true, isEnabled: true, triggeredAt: null, ...(field === 'ask' ? { side: 'ask' } : {}), ...(span ? { zone: span } : {}),
   };
 }
 

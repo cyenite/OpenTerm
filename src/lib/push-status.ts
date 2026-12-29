@@ -2,7 +2,7 @@
 // what the switch shows: with permission but no push, alerts still show while the page is open.
 export const pushStatuses = [
   { key: 'on', isOn: true, hint: 'Alerts reach you here, also when this page is closed.' },
-  { key: 'starting', isOn: true, hint: 'Connecting to the notification service...' },
+  { key: 'starting', isOn: true, hint: 'Connecting to the notification service. The first time can take a minute, so keep this page open.' },
   { key: 'page', isOn: true, hint: 'Alerts show only while this page is open: push is not available here.' },
   { key: 'failed', isOn: true, hint: 'Push could not be set up, so alerts show only while this page is open. Check your connection, then turn this off and on.' },
   { key: 'off', isOn: false, hint: 'Turn on to get alerts when this page is closed.' },

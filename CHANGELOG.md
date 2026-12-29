@@ -17,6 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Home Screen first. On the full site, alerts on Hyperliquid and formula markets are still checked only
   while the page is open.
 - **A notifications switch in the phone apps**, in the same place.
+- **Alerts say what happened.** Such as "EURUSD Crossing Up 1.08500" or "XAUUSD Entering 3,530.00 - 3,540.00",
+  with your note and the price now, the same in a push, on the page, on the desktop and in your channels.
 
 - **A walkthrough on the phone.** Ten short steps point at the real controls, say what each opens and how
   to use it, and move through the tabs as they go. The welcome screen starts it, people who already use

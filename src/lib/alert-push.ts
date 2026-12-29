@@ -25,6 +25,8 @@ let saveTimer = 0;
 // Until the server's copy has been read, saving over it could lose what fired while the page was closed.
 let isInStep = false;
 let connecting: Promise<void> = Promise.resolve();
+// A first subscription can take a minute. Whatever was asked for since then counts, not its answer.
+let turns = 0;
 
 function markFired(remote: readonly FeedAlert[]): void {
   const { alerts } = priceAlerts.get();
@@ -60,9 +62,10 @@ function fail(error: unknown): void {
   if (alertPush.get().status === 'on' && sent !== payloadOf()) alertPush.set({ status: 'failed' });
 }
 
-const requestFor = (device: FeedDevice): PushRequest => ({ publicKey: device.pushKey, onAllowed: () => alertPush.set({ status: 'starting' }) });
+const requestFor = (device: FeedDevice, turn: number): PushRequest => ({ publicKey: device.pushKey, onAllowed: () => { if (turn === turns) alertPush.set({ status: 'starting' }); } });
 
-async function connect(device: FeedDevice, answer: PushAnswer): Promise<void> {
+async function connect(device: FeedDevice, answer: PushAnswer, turn: number): Promise<void> {
+  if (turn !== turns) return;
   isInStep = false;
   // A push service that cannot be reached now says nothing about the token the server has.
   if (answer.status === 'failed' || (!answer.token && !device.isKnown)) {
@@ -71,7 +74,7 @@ async function connect(device: FeedDevice, answer: PushAnswer): Promise<void> {
   }
   let registered: PushRegistration;
   try {
-    registered = await registerPush(device, 'web', answer, () => renewWebPush(requestFor(device)));
+    registered = await registerPush(device, 'web', answer, () => renewWebPush(requestFor(device, turn)));
   } catch (error) {
     console.warn((error as Error).message);
     alertPush.set({ status: answer.token ? 'failed' : answer.status });
@@ -93,12 +96,13 @@ async function connect(device: FeedDevice, answer: PushAnswer): Promise<void> {
 
 // The browser is asked at once, as it answers only while a press is handled. The server is told in
 // turn: two registrations side by side would make two devices.
-function reconnect(canAsk: boolean): Promise<void> {
+async function reconnect(canAsk: boolean): Promise<void> {
   const target = device;
-  if (!target) return Promise.resolve();
-  const answer: Promise<PushAnswer> = alertOptions.get().isNotificationOn ? requestWebPush(canAsk, requestFor(target)) : Promise.resolve({ status: 'off' });
-  connecting = connecting.then(async () => connect(target, await answer));
-  return connecting;
+  if (!target) return;
+  const turn = ++turns;
+  const answer: PushAnswer = alertOptions.get().isNotificationOn ? await requestWebPush(canAsk, requestFor(target, turn)) : { status: 'off' };
+  connecting = connecting.then(() => connect(target, answer, turn));
+  await connecting;
 }
 
 function poll(): void {

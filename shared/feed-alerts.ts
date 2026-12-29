@@ -4,12 +4,19 @@ import { isNewsImpact, type NewsEvent, type NewsImpact } from './news';
 // phone or browser by push. Shared by the feed server, the phone app and the web app.
 
 export const alertConditions = [
-  { key: 'crosses', label: 'Crosses' },
+  { key: 'crosses', label: 'Crossing' },
   { key: 'above', label: 'Above' },
   { key: 'below', label: 'Below' },
 ] as const;
 
 export type AlertCondition = (typeof alertConditions)[number]['key'];
+
+export const conditionLabel = (condition: AlertCondition): string => alertConditions.find(({ key }) => key === condition)!.label;
+
+export interface AlertSpan {
+  readonly low: number;
+  readonly high: number;
+}
 
 export const devicePlatforms = ['android', 'ios', 'web'] as const;
 
@@ -27,6 +34,8 @@ export interface PriceAlert {
   readonly triggeredAt: number | null;
   // Watches the ask in place of the bid; left out for the bid, which older servers always use.
   readonly side?: 'ask';
+  // The zone whose nearer edge `price` is, for the message; left out for a single level.
+  readonly zone?: AlertSpan;
 }
 
 export interface CalendarAlertRule {
@@ -134,6 +143,11 @@ const isSymbol = (value: unknown): value is string => typeof value === 'string' 
 
 const isCurrency = (value: unknown): value is string => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
 
+const isSpan = (value: unknown): value is AlertSpan => {
+  const { low, high } = (value ?? {}) as Partial<AlertSpan>;
+  return Number.isFinite(low) && Number.isFinite(high) && low! > 0 && high! > low!;
+};
+
 const distinct = <T,>(values: readonly T[]): T[] => [...new Set(values)];
 
 // Whatever arrives over the network or from disk, cut to a valid set. Unknown or broken entries
@@ -157,6 +171,7 @@ export function readDeviceAlerts(value: unknown): DeviceAlerts {
       createdAt: Number.isFinite(alert.createdAt) ? alert.createdAt! : 0,
       triggeredAt: Number.isFinite(alert.triggeredAt) ? alert.triggeredAt! : null,
       ...(alert.side === 'ask' ? { side: 'ask' } : {}),
+      ...(isSpan(alert.zone) ? { zone: { low: alert.zone.low, high: alert.zone.high } } : {}),
     }];
   });
   const rule = (raw.calendar ?? {}) as Partial<CalendarAlertRule>;
