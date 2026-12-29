@@ -1,6 +1,7 @@
 import { getTheme } from '@meridian/charts';
 import { candlePalettes, skins } from '../../../src/lib/look';
 import { useStore } from '../../../src/lib/store';
+import { zoneLabel } from '../chart-clock';
 import { feed, type FeedStatus, type MarketState } from '../feed';
 import { prefs, type Prefs } from '../prefs';
 import { isNativeApp } from '../native';
@@ -22,12 +23,13 @@ const feedStatusLabels: Record<FeedStatus, string> = {
 };
 
 interface MenuPageProps {
+  readonly onZone: () => void;
   readonly onCalendar: () => void;
 }
 
 // The account, how everything looks, and what the app is connected to.
-export function MenuPage({ onCalendar }: MenuPageProps) {
-  const { skin, up } = useStore(prefs, selectPrefs);
+export function MenuPage({ onZone, onCalendar }: MenuPageProps) {
+  const { skin, up, chartZone } = useStore(prefs, selectPrefs);
   const { status, markets } = useStore(feed.state, selectFeed);
 
   return (
@@ -71,6 +73,7 @@ export function MenuPage({ onCalendar }: MenuPageProps) {
       <section className="settings-group">
         <h2>Chart</h2>
         <ChartLookControls />
+        <div className="group-card"><MenuRow icon="clock" title="Time zone" detail={zoneLabel(chartZone)} onPress={onZone} /></div>
       </section>
 
       <section className="settings-group">

@@ -18,9 +18,11 @@ import { MenuPage } from './MenuPage';
 import { Page } from './Page';
 import { TabBar, type AppTab } from './TabBar';
 import { WatchlistPage } from './WatchlistPage';
+import { WatchlistSheet } from './WatchlistSheet';
 import { WelcomeScreen } from './WelcomeScreen';
+import { ZoneSheet } from './ZoneSheet';
 
-type Panel = 'markets' | 'search' | 'calendar' | null;
+type Panel = 'markets' | 'search' | 'calendar' | 'lists' | 'zone' | null;
 
 const selectPrefs = (state: Prefs) => state;
 const selectMarkets = (state: MarketState) => state.markets;
@@ -52,6 +54,8 @@ export function App() {
   const openSearch = useCallback(() => setPanel('search'), []);
   const openMarkets = useCallback(() => setPanel('markets'), []);
   const openCalendar = useCallback(() => setPanel('calendar'), []);
+  const openLists = useCallback(() => setPanel('lists'), []);
+  const openZone = useCallback(() => setPanel('zone'), []);
   const openWorkspaces = useCallback(() => {
     setMarketView('workspaces');
     setTab('markets');
@@ -74,14 +78,16 @@ export function App() {
 
   return (
     <div className={isExpanded && tab === 'chart' ? 'app is-expanded' : 'app'}>
-      <ChartScreen theme={theme} isCovered={tab !== 'chart'} isExpanded={isExpanded} onExpand={setIsExpanded} onMarkets={openMarkets} onCalendar={openCalendar} onWorkspaces={openWorkspaces} />
+      <ChartScreen theme={theme} isCovered={tab !== 'chart'} isExpanded={isExpanded} onExpand={setIsExpanded} onMarkets={openMarkets} onCalendar={openCalendar} onWorkspaces={openWorkspaces} onZone={openZone} />
       {tab === 'today' && <HomePage onOpen={openMarket} onSearch={openSearch} onCalendar={openCalendar} onWorkspaces={openWorkspaces} />}
-      {tab === 'markets' && <WatchlistPage key={marketView} view={marketView} onChart={showChart} onOpen={openMarket} onSearch={openSearch} />}
+      {tab === 'markets' && <WatchlistPage key={marketView} view={marketView} onChart={showChart} onOpen={openMarket} onSearch={openSearch} onEdit={openLists} />}
       {tab === 'alerts' && <Page title="Alerts"><AlertsPanel key={symbol} symbol={symbol} /></Page>}
-      {tab === 'menu' && <MenuPage onCalendar={openCalendar} />}
+      {tab === 'menu' && <MenuPage onZone={openZone} onCalendar={openCalendar} />}
       <TabBar value={tab} onPick={pickTab} />
       {tab !== 'alerts' && <FiredBanner onOpen={() => setTab('alerts')} />}
-      {(panel === 'markets' || panel === 'search') && <MarketsSheet key={panel} isSearch={panel === 'search'} onOpen={openMarket} onClose={closePanel} />}
+      {(panel === 'markets' || panel === 'search') && <MarketsSheet key={panel} isSearch={panel === 'search'} onOpen={openMarket} onEdit={openLists} onClose={closePanel} />}
+      {panel === 'lists' && <WatchlistSheet onAdd={openSearch} onClose={closePanel} />}
+      {panel === 'zone' && <ZoneSheet onClose={closePanel} />}
       {panel === 'calendar' && <CalendarSheet onClose={closePanel} />}
     </div>
   );

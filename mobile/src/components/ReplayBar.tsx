@@ -1,5 +1,8 @@
 import type { MeridianChart } from '@meridian/charts';
 import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../../../src/lib/store';
+import { barTimeLabel } from '../chart-clock';
+import { prefs, type Prefs } from '../prefs';
 import { Icon } from './Icon';
 
 interface ReplayBarProps {
@@ -10,11 +13,12 @@ interface ReplayBarProps {
 const speeds = [1, 2, 5, 10] as const;
 const BASE_STEP_MS = 1000;
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+const selectPrefs = (state: Prefs) => state;
 
 // Bar replay, driven from here rather than by the chart's own desktop controls: pick a start bar,
 // then play or step one bar at a time. Leaving puts the chart back on live data.
 export function ReplayBar({ chart, onDone }: ReplayBarProps) {
+  const { chartZone, timeframe } = useStore(prefs, selectPrefs);
   const [time, setTime] = useState<number | null>(null);
   const [speed, setSpeed] = useState<(typeof speeds)[number]>(1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -72,7 +76,7 @@ export function ReplayBar({ chart, onDone }: ReplayBarProps) {
   };
 
   const cycleSpeed = () => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
-  const hint = isPicking ? 'Tap the bar to replay from' : time === null ? '' : `Replaying, ${timeFormat.format(time)}`;
+  const hint = isPicking ? 'Tap the bar to replay from' : time === null ? '' : `Replaying, ${barTimeLabel(time, chartZone, timeframe)}`;
 
   return (
     <div className="replay-bar">

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../../src/lib/store';
 import { feed, type DayHistory } from './feed';
+import { useNow } from './use-now';
 import { topMoves, type MarketMove, planKeyOf, type Market } from './markets';
 
 export interface MarketPrice {
@@ -57,6 +58,16 @@ export function useTopMoves(names: readonly string[], count: number): MarketMove
   }, [key]);
 
   return topMoves(names, quotes, previous, count);
+}
+
+const STEADY_MS = 15_000;
+
+// Each market's move today for ordering a list by, taken again as markets come in and then every so
+// often: ordered on every price, rows would change places under the finger.
+export function useSteadyMoves(names: readonly string[]): ReadonlyMap<string, number> {
+  const moves = useTopMoves(names, names.length);
+  const turn = Math.floor(useNow(STEADY_MS) / STEADY_MS);
+  return useMemo(() => new Map(moves.map((move) => [move.name, move.percent])), [names, moves.length, turn]);
 }
 
 // A market's price now and its change since the last daily close. The quote comes from whoever

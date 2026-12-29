@@ -69,7 +69,10 @@ const css = `
 .mc-legend-actions button { width: 22px; height: 20px; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; border-radius: 3px; background: transparent; color: var(--mc-icon); cursor: pointer; box-shadow: none; min-height: 0; }
 .mc-legend-actions button:hover { background: var(--mc-hover); color: var(--mc-text); }
 
-.mc-stylebar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 4px; border-radius: var(--mc-radius-menu); background: var(--mc-menu); border: 0; box-shadow: var(--mc-menu-shadow); }
+.mc-stylebar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 2px; width: max-content; max-width: calc(100% - 8px); height: 40px; padding: 0 4px; border-radius: var(--mc-radius-menu); background: var(--mc-menu); border: 0; box-shadow: var(--mc-menu-shadow); overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.mc-stylebar::-webkit-scrollbar { display: none; }
+.mc-stylebar > * { flex: none; }
+.mc-stylebar > .mc-btn:last-child { position: sticky; right: -4px; background: var(--mc-menu); }
 .mc-stylebar .mc-btn { width: 34px; height: 34px; position: relative; }
 .mc-stylebar .mc-btn.is-open { background: var(--mc-card-hi); color: var(--mc-text); }
 .mc-stylebar-handle { display: flex; align-items: center; justify-content: center; width: 18px; height: 34px; color: var(--mc-muted); cursor: grab; touch-action: none; }

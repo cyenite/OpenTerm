@@ -200,7 +200,7 @@ li { list-style: none; }
 .alert-row.is-fired .alert-icon { background: var(--up-soft); color: var(--up-t); }
 .alert-row.is-paused { opacity: 0.55; }
 .alert-row.is-fired .alert-title { white-space: normal; }
-.alert-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.alert-copy { flex: 1; min-width: 0; text-align: left; display: flex; flex-direction: column; gap: 5px; }
 .alert-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alert-title b { font-weight: 600; }
 .alert-meta { font-size: 12.5px; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -220,10 +220,13 @@ li { list-style: none; }
 .fired-copy small { font-size: 12.5px; color: var(--label2); }
 [data-tone="up"] { color: var(--up-t); }
 [data-tone="down"] { color: var(--down-t); }
-.chart-cell { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.cell-label { position: absolute; top: 6px; left: 8px; z-index: 2; display: inline-flex; align-items: baseline; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--menu) 94%, transparent); font-size: 12.5px; color: var(--label2); }
+.chart-cell { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.cell-head { position: absolute; top: 6px; left: 6px; z-index: 2; display: flex; gap: 4px; max-width: calc(100% - 12px); }
+.cell-label, .cell-change-button { height: 26px; border-radius: 13px; background: color-mix(in srgb, var(--menu) 94%, transparent); color: var(--label2); }
+.cell-label { min-width: 0; overflow: hidden; display: inline-flex; align-items: baseline; gap: 7px; padding: 0 10px; white-space: nowrap; line-height: 26px; font-size: 12.5px; }
+.cell-change-button { position: relative; flex: none; width: 30px; display: inline-flex; align-items: center; justify-content: center; }
+.cell-change-button::after { content: ''; position: absolute; inset: -9px -10px -9px -2px; }
 .cell-label b { font-weight: 600; color: var(--label); }
-.chart-stage[data-layout="quad"] .cell-label span:last-child { display: none; }
 .more-error { margin: 10px 4px 0; }
 [data-session="sydney"] { --session: var(--teal); }
 [data-session="tokyo"] { --session: var(--pink); }

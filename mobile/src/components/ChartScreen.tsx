@@ -3,32 +3,41 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PriceAlert } from '../../../shared/feed-alerts';
 import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
 import type { NewsEvent } from '../../../shared/news';
+import type { Timeframe } from '../../../shared/protocol';
 import { useStore } from '../../../src/lib/store';
 import { alertsState } from '../alerts';
 import { onBack } from '../back';
 import { calendar, nextEventFor } from '../calendar';
 import { showDrawings } from '../chart-drawings';
+import { dayLabel, showTime, timeframeReaching } from '../chart-clock';
 import { chartLayouts, timeframeLabel } from '../chart-options';
+import { alertsOnDrawing, drawingAlerts, removeDrawingAlerts } from '../drawing-alerts';
+import { drawingPrice, type DrawingLink } from '../drawing-alerts-model';
 import { drawings, saveDrawings } from '../drawings';
 import { feed } from '../feed';
 import type { Market } from '../markets';
 import { prefs, type Prefs } from '../prefs';
 import { shareChart } from '../share-chart';
+import { shownSplitCharts, swappedWithMain } from '../split-charts';
 import { synced, type SyncedState } from '../sync';
 import { useDrawingCount } from '../use-chart';
-import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
+import { formatPercent, formatPrice, formatSigned, useMarketPrice, useWatchedPrices } from '../use-market';
 import { useNow } from '../use-now';
 import { useMarketNames, useWatchlist } from '../watchlists';
 import { workspaceDrawings, workspaceMarkets, type WorkspaceRecords } from '../workspace-view';
 import { useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
+import type { AlertStart } from './AlertComposer';
 import { AlertsPanel } from './AlertsPanel';
 import { ChartOverlay } from './ChartOverlay';
 import { ChartTypeSheet } from './ChartTypeSheet';
 import { ChartView } from './ChartView';
+import { CompareSheet } from './CompareSheet';
 import { CommandRow, type ChartTool } from './CommandRow';
 import { DrawDock } from './DrawDock';
 import { DrawToolsSheet } from './DrawToolsSheet';
 import { FeedNotice, SyntheticNotice } from './FeedNotice';
+import { GoToSheet } from './GoToSheet';
+import { Icon } from './Icon';
 import { IndicatorSheet } from './IndicatorSheet';
 import { MarketStats } from './MarketStats';
 import { MiniChart } from './MiniChart';
@@ -38,6 +47,7 @@ import { ReplayBar } from './ReplayBar';
 import { SessionsCard } from './SessionsCard';
 import { SessionTray } from './SessionTray';
 import { Sheet } from './Sheet';
+import { SplitChartSheet } from './SplitChartSheet';
 import { TimeframeSheet } from './TimeframeSheet';
 import { TopBar, type Crosshair } from './TopBar';
 
@@ -50,10 +60,17 @@ interface ChartScreenProps {
   readonly onMarkets: () => void;
   readonly onCalendar: () => void;
   readonly onWorkspaces: () => void;
+  readonly onZone: () => void;
 }
 
-type ChartSheet = Exclude<ChartTool, 'draw'> | 'drawTools' | 'frames' | 'market' | 'alert' | 'type' | null;
+interface Goal {
+  readonly time: number;
+  readonly timeframe: Timeframe;
+}
 
+type ChartSheet = Exclude<ChartTool, 'draw'> | 'drawTools' | 'frames' | 'market' | 'alert' | 'type' | 'compare' | 'goTo' | null;
+
+const selectLinks = (state: { links: readonly DrawingLink[] }) => state.links;
 const selectChart = (state: Prefs) => state;
 const selectMarkets = (state: { markets: readonly Market[] }) => state.markets;
 const selectEvents = (state: { events: readonly NewsEvent[] }) => state.events;
@@ -63,7 +80,7 @@ const selectRecords = (state: { records: WorkspaceRecords }) => state.records;
 const selectDrawings = (state: SyncedState) => state.drawings;
 
 // The chart edge to edge under its market, with the session tray and the controls on a panel below.
-export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets, onCalendar, onWorkspaces }: ChartScreenProps) {
+export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets, onCalendar, onWorkspaces, onZone }: ChartScreenProps) {
   const [sheet, setSheet] = useState<ChartSheet>(null);
   const [shareError, setShareError] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
@@ -71,8 +88,11 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
   const [isReplaying, setIsReplaying] = useState(false);
   const [chart, setChart] = useState<MeridianChart | null>(null);
   const [crosshair, setCrosshair] = useState<Crosshair | null>(null);
-  const [alertPrice, setAlertPrice] = useState<number>();
-  const { symbol, layout, chartLook, timeframe, priceStyle, holdAction, indicators, pinnedFrames } = useStore(prefs, selectChart);
+  const [alertStart, setAlertStart] = useState<AlertStart>();
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [goNotice, setGoNotice] = useState('');
+  const [changedSplit, setChangedSplit] = useState<number | null>(null);
+  const { symbol, layout, chartLook, timeframe, priceStyle, holdAction, compared, chartZone, indicators, splitCharts, pinnedFrames } = useStore(prefs, selectChart);
   const price = useMarketPrice(symbol);
   const { rows, columns } = chartLayouts.find((option) => option.key === layout)!;
   const { names: watchlist } = useWatchlist();
@@ -100,7 +120,11 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
     const own = workspace ? workspaceMarkets(workspace, available).flatMap((item) => item.market ?? []) : [];
     return own.length ? own : watchlist;
   }, [workspace, available, watchlist]);
-  const others = listed.filter((name) => name !== symbol).slice(0, rows * columns - 1);
+  const splits = shownSplitCharts(splitCharts, rows * columns - 1, listed, { symbol, timeframe });
+  const comparedHere = useMemo(() => compared.filter((other) => other.symbol !== symbol), [compared, symbol]);
+  const links = useStore(drawingAlerts, selectLinks);
+
+  useWatchedPrices(splits.flatMap((split) => split?.symbol ?? []));
 
   useEffect(() => {
     if (!chart) return;
@@ -117,6 +141,45 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
       return { id, price: Number(price), color, style: 'dashed' as const, label: 'Alert' };
     }) : []);
   }, [chart, lineKey, theme]);
+
+  // Shown on a drawing's toolbar. A workspace's drawing stays the computer's, so an alert on one
+  // waits at its price and does not follow it.
+  useEffect(() => {
+    if (!chart) return;
+    const canAlert = !isReplaying && !isSyntheticSymbol(symbol);
+    chart.setDrawingActions(canAlert ? (drawing) => {
+      const at = drawingPrice(drawing, market?.digits ?? 5, feed.quotes.get().quotes[symbol]?.bid);
+      if (!at) return [];
+      if (alertsOnDrawing(links, drawing.id).length) return [{ icon: 'alert', isOn: true, label: 'Remove the alert', action: () => removeDrawingAlerts(drawing.id) }];
+      return [{ icon: 'alert', isOn: false, label: 'Alert at this price', action: () => {
+        setAlertStart({ price: at.price, ...(viewedIds.has(drawing.id) ? {} : { drawing: { ...at, id: drawing.id } }) });
+        setSheet('alert');
+      } }];
+    } : null);
+  }, [chart, symbol, market, prices, links, viewedIds, isReplaying]);
+
+  const goTo = (time: number) => {
+    const reaching = timeframeReaching(time, Date.now(), timeframe);
+    if (reaching !== timeframe) prefs.set({ timeframe: reaching });
+    setGoal({ time, timeframe: reaching });
+  };
+
+  // A date out of the timeframe's reach changes that first, so this waits for the chart to be on it.
+  useEffect(() => {
+    if (!chart || !goal || goal.timeframe !== timeframe) return;
+    let isCurrent = true;
+    setGoNotice('Loading older prices...');
+    showTime(chart, goal.time)
+      .then((earliest) => isCurrent && setGoNotice(earliest === null ? '' : `The feed has no ${feedSymbol(symbol)} prices before ${dayLabel(earliest)}.`))
+      .catch((error: Error) => isCurrent && setGoNotice(`That date can't be shown: ${error.message}.`));
+    return () => { isCurrent = false; };
+  }, [chart, goal, timeframe]);
+
+  useEffect(() => {
+    setGoal(null);
+    setGoNotice('');
+  }, [symbol]);
+
 
   const stopDrawing = useCallback(() => {
     chart?.setTool(null);
@@ -169,7 +232,7 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
   };
 
   const openAlert = (price: number) => {
-    setAlertPrice(price);
+    setAlertStart({ price });
     setSheet('alert');
   };
 
@@ -178,12 +241,28 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
       <TopBar symbol={symbol} description={[workspace?.name, market?.description].filter(Boolean).join(' · ')} mark={workspace?.color} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
       <FeedNotice />
       <SyntheticNotice symbol={symbol} />
-      <div className="chart-stage" style={{ gridTemplate: `repeat(${rows}, minmax(0, 1fr)) / repeat(${columns}, minmax(0, 1fr))` }}>
+      {goNotice && <p className="notice is-quiet go-notice" role="status"><span className="grow">{goNotice}</span><button className="icon-button tap" aria-label="Dismiss" onClick={() => setGoNotice('')}><Icon name="close" size={14} /></button></p>}
+      <div className="chart-stage" data-columns={columns} style={{ gridTemplate: `repeat(${rows}, minmax(0, 1fr)) / repeat(${columns}, minmax(0, 1fr))` }}>
         <div className="chart-cell is-primary">
-          <ChartView look={chartLook} theme={theme} symbol={symbol} timeframe={timeframe} priceStyle={priceStyle} onChart={setChart} />
+          <ChartView look={chartLook} theme={theme} symbol={symbol} timeframe={timeframe} priceStyle={priceStyle} compared={comparedHere} onChart={setChart} />
           {chart && <ChartOverlay chart={chart} canAlert={!isDrawing && !isReplaying && !isSyntheticSymbol(symbol)} isExpanded={isExpanded} holdAction={holdAction} onAlert={openAlert} onShrink={() => onExpand(false)} />}
         </div>
-        {others.map((name) => <MiniChart key={name} look={chartLook} theme={theme} symbol={name} timeframe={timeframe} priceStyle={priceStyle} />)}
+        {splits.map((split, index) => split && (
+          <MiniChart
+            key={index}
+            look={chartLook}
+            theme={theme}
+            symbol={split.symbol}
+            timeframe={split.timeframe}
+            priceStyle={priceStyle}
+            hasOwnFrame={split.timeframe !== timeframe}
+            onMain={() => {
+              const { main, splitCharts: next } = swappedWithMain(splitCharts, index, split, { symbol, timeframe });
+              prefs.set({ ...main, splitCharts: next });
+            }}
+            onChange={() => setChangedSplit(index)}
+          />
+        ))}
       </div>
       <section className="control-panel" aria-label="Chart controls">
         {chart && isReplaying ? <ReplayBar chart={chart} onDone={stopReplay} />
@@ -207,7 +286,7 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
       {sheet === 'indicators' && chart && <IndicatorSheet chart={chart} onClose={closeSheet} />}
       {sheet === 'drawTools' && chart && <DrawToolsSheet chart={chart} onClose={closeSheet} />}
       {sheet === 'objects' && chart && <ObjectsSheet chart={chart} viewedIds={viewedIds} onIndicators={() => setSheet('indicators')} onClose={closeSheet} />}
-      {sheet === 'alert' && <Sheet title="New alert" isTall onClose={closeSheet}><AlertsPanel symbol={symbol} startPrice={alertPrice} /></Sheet>}
+      {sheet === 'alert' && <Sheet title="New alert" isTall onClose={closeSheet}><AlertsPanel symbol={symbol} start={alertStart} onCreated={alertStart?.drawing && closeSheet} /></Sheet>}
       {sheet === 'market' && (
         <Sheet title={feedSymbol(symbol)} isTall onClose={closeSheet}>
           <MarketStats symbol={symbol} />
@@ -217,8 +296,16 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
           </section>
         </Sheet>
       )}
+      {sheet === 'compare' && <CompareSheet symbol={symbol} onClose={closeSheet} />}
+      {sheet === 'goTo' && <GoToSheet zone={chartZone} timeframe={timeframe} onGo={goTo} onClose={closeSheet} />}
+      {changedSplit !== null && splits[changedSplit] && <SplitChartSheet index={changedSplit} symbol={splits[changedSplit].symbol} onClose={() => setChangedSplit(null)} />}
       {sheet === 'more' && (
         <MoreSheet
+          symbol={symbol}
+          isReplaying={isReplaying}
+          onZone={() => { closeSheet(); onZone(); }}
+          onGoTo={() => setSheet('goTo')}
+          onCompare={() => setSheet('compare')}
           error={shareError}
           isSharing={isSharing}
           onShare={() => void share()}

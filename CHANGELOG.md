@@ -8,6 +8,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Compare markets on the phone.** Put up to four other markets on the chart as lines and see each
+  one's move in percent.
+- **Go to a date on the phone.** Jump to any day the feed has prices for.
+- **Edit watchlists on the phone.** Create, rename and delete lists, drag markets into order, add
+  sections, or sort by top gainers, top losers or name.
+- **Alerts from a drawing on the phone.** Select a line or zone and press its bell. The alert moves with
+  the drawing. Tap any alert to change it.
+- **Indicator sets on the phone.** Save the indicators on the chart under a name and bring them back.
+- **A chart time zone on the phone.**
+- **Choose what each chart shows** when the phone has more than one on screen: its market and timeframe.
+
+### Fixed
+
+- The phone's bar replay showed its time in UTC while the chart used local time.
+- The drawing toolbar ran off the sides of a phone's screen.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

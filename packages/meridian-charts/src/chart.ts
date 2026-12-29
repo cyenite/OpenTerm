@@ -3,6 +3,7 @@ import { measuredLabel, PriceScale, type ScaleMode } from './core/price-scale';
 import { TimeScale } from './core/time-scale';
 import { shiftTime, unshiftTime, type TimeOffset } from './core/time-offset';
 import { timeTicks } from './core/time-ticks';
+import { alignCloses, firstValue } from './core/comparison';
 import { TOUCH_SLOP, TouchGestures, type PinchStep } from './core/touch-gestures';
 import { barEnd, mergeDetail, nextReplayTime as replayTimeAfter, replayOpening, revealReplay } from './core/replay';
 import { isTimeframe, timeframeMs, timeUnits } from './core/timeframes';
@@ -204,6 +205,13 @@ export interface MeridianCrosshair {
   price: number | null;
 }
 
+// Another market drawn as a line over the price, both counted from the first bar on screen.
+export interface MeridianComparison {
+  symbol: string;
+  color: string;
+  label: string;
+}
+
 // Times (epoch ms) at the left and right edges of the plot.
 export interface MeridianTimeRange {
   from: number;
@@ -250,6 +258,21 @@ interface StudyState {
   // Aborts the study's requests once its bars no longer apply: another symbol or timeframe, or
   // the study removed.
   controller: AbortController | null;
+}
+
+interface Comparison {
+  market: MeridianComparison;
+  bars: Bar[];
+  // Closes on the chart's own bars, and what they were lined up for.
+  values: readonly (number | null)[];
+  alignedFor: string;
+  // Turns its prices into the chart's; null while it has none on screen.
+  factor: number | null;
+  revision: number;
+  generation: number;
+  isPaging: boolean;
+  isExhausted: boolean;
+  unsubscribe: (() => void) | null;
 }
 
 // A legend or data window value, with the plot it belongs to.
@@ -605,6 +628,7 @@ export class MeridianChart {
   private externalCrosshair: MeridianCrosshair | null = null;
   private requestedView: ViewRequest | null = null;
   private priceFocus: MeridianPriceFocus | null = null;
+  private comparisons: Comparison[] = [];
   private emittedRange: MeridianTimeRange | null = null;
   private emittedSpacing = 0;
   private contextHandlers = new Set<(info: MeridianContextInfo, event: MouseEvent) => boolean>();
@@ -747,6 +771,7 @@ export class MeridianChart {
   destroy(): void {
     this.generation++;
     for (const study of this.studies) study.controller?.abort();
+    this.setComparisons([]);
     this.view.cancelAnimationFrame(this.frame);
     this.view.cancelAnimationFrame(this.liveFrame);
     this.stopMotion();
@@ -862,6 +887,24 @@ export class MeridianChart {
 
   setPriceLines(lines: MeridianPriceLine[]): void {
     this.priceLines = lines;
+    this.invalidate();
+  }
+
+  // Lines of other markets over the price. They read best on a percent scale, which the host picks.
+  setComparisons(markets: readonly MeridianComparison[]): void {
+    const kept = new Map(this.comparisons.map((comparison) => [comparison.market.symbol, comparison]));
+    this.comparisons = markets.map((market) => {
+      const known = kept.get(market.symbol);
+      kept.delete(market.symbol);
+      if (known) return Object.assign(known, { market });
+      const added: Comparison = { market, bars: [], values: [], alignedFor: '', factor: null, revision: 0, generation: 0, isPaging: false, isExhausted: false, unsubscribe: null };
+      this.loadComparison(added);
+      return added;
+    });
+    for (const comparison of kept.values()) {
+      comparison.generation++;
+      comparison.unsubscribe?.();
+    }
     this.invalidate();
   }
 
@@ -1591,6 +1634,7 @@ export class MeridianChart {
     this.unsubscribe = null;
     this.livePrice = null;
     this.recomputeStudies();
+    for (const comparison of this.comparisons) this.loadComparison(comparison);
     this.invalidate();
     try {
       const bars = await this.provider.getBars(this.symbol, this.timeframe, { limit: this.depth });
@@ -1610,6 +1654,74 @@ export class MeridianChart {
         this.precision = precisionOf(info.tickSize);
         this.invalidate();
       }
+    }
+  }
+
+  private loadComparison(comparison: Comparison): void {
+    const { symbol } = comparison.market;
+    const generation = ++comparison.generation;
+    comparison.unsubscribe?.();
+    Object.assign(comparison, { bars: [], values: [], alignedFor: '', factor: null, isPaging: false, isExhausted: false });
+    comparison.unsubscribe = this.provider.subscribe?.(symbol, this.timeframe, (bar) => {
+      if (generation !== comparison.generation || !comparison.bars.length || !mergeLiveBar(comparison.bars, bar, null, this.interval)) return;
+      comparison.revision++;
+      this.invalidate();
+    }) ?? null;
+    void this.pageComparison(comparison);
+  }
+
+  private async pageComparison(comparison: Comparison): Promise<void> {
+    const { generation, bars, market } = comparison;
+    const oldest = bars[0]?.time;
+    comparison.isPaging = true;
+    const page = await this.provider.getBars(market.symbol, this.timeframe, { limit: this.pageBars, ...(oldest === undefined ? {} : { to: oldest }) }).catch((): Bar[] => []);
+    if (generation !== comparison.generation) return;
+    const older = page.filter((bar) => oldest === undefined || bar.time < oldest).sort((left, right) => left.time - right.time);
+    comparison.bars = [...older, ...comparison.bars];
+    comparison.isExhausted = !older.length;
+    comparison.isPaging = false;
+    comparison.revision++;
+    this.invalidate();
+  }
+
+  // Runs before each fit: lines every comparison up with the bars on the chart, and reads more of its
+  // history while the chart's reaches further back.
+  private alignComparisons(from: number): void {
+    const first = this.barList[0].time;
+    const until = this.replay?.time ?? Infinity;
+    const base = this.panes[0].scale.base;
+    for (const comparison of this.comparisons) {
+      const isShort = !comparison.bars.length || comparison.bars[0].time > first;
+      if (isShort && !comparison.isPaging && !comparison.isExhausted) void this.pageComparison(comparison);
+      const wanted = `${comparison.revision}:${this.barList.length}:${first}:${until}`;
+      if (wanted !== comparison.alignedFor) {
+        comparison.values = alignCloses(comparison.bars, this.barList.map((bar) => bar.time), this.interval, until);
+        comparison.alignedFor = wanted;
+      }
+      const start = firstValue(comparison.values, from);
+      comparison.factor = start === null ? null : base / start;
+    }
+  }
+
+  private comparisonPrice({ values, factor }: Comparison, index: number): number | null {
+    const value = values[index];
+    return value === null || value === undefined || factor === null ? null : value * factor;
+  }
+
+  private paintComparisons(pane: Pane, from: number, to: number): void {
+    const ctx = this.context;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    for (const comparison of this.comparisons) {
+      ctx.strokeStyle = comparison.market.color;
+      ctx.beginPath();
+      let isDrawing = false;
+      for (let index = Math.max(0, from - 1); index <= Math.min(this.barList.length - 1, to + 1); index++) {
+        const price = this.comparisonPrice(comparison, index);
+        if (price !== null) ctx[isDrawing ? 'lineTo' : 'moveTo'](this.timeScale.indexToX(index), pane.scale.priceToY(price));
+        isDrawing = price !== null;
+      }
+      ctx.stroke();
     }
   }
 
@@ -3930,6 +4042,17 @@ export class MeridianChart {
       low = Math.min(low, focus.low);
       high = Math.max(high, focus.high);
     }
+    const base = this.barList[Math.max(0, Math.min(from, this.barList.length - 1))]?.close;
+    if (base) price.scale.base = base;
+    this.alignComparisons(from);
+    for (const comparison of this.comparisons) {
+      for (let index = from; index <= to; index++) {
+        const value = this.comparisonPrice(comparison, index);
+        if (value === null) continue;
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+      }
+    }
     const ranges = new Map<string, [number, number]>([[price.id, [low, high]]]);
     for (const study of this.studies) {
       if (!study.isVisible || !study.output) continue;
@@ -3951,8 +4074,6 @@ export class MeridianChart {
       }
       ranges.set(study.paneId, range);
     }
-    const base = this.barList[Math.max(0, Math.min(from, this.barList.length - 1))]?.close;
-    if (base) price.scale.base = base;
     for (const pane of this.panes) {
       const range = ranges.get(pane.id);
       if (range && Number.isFinite(range[0]) && Number.isFinite(range[1])) pane.scale.fit(range[0], range[1]);
@@ -4053,12 +4174,14 @@ export class MeridianChart {
         if (hasBars) {
           if (this.isVolumeShown) this.paintVolume(pane, from, to);
           this.paintSeries(pane, from, to);
+          this.paintComparisons(pane, from, to);
         }
         for (const study of this.studies) if (study.isVisible && study.paneId === pane.id) this.paintStudy(study, pane, from, to);
         this.paintPriceLines(pane);
         if (hasBars) this.paintTradeMarkers(pane);
         if (hasBars && settings.isLastPriceLineShown) this.paintLastPrice(pane);
         if (!this.isHidden) this.paintDrawings();
+        this.paintPriceLineLabels(pane);
       } else {
         for (const study of this.studies) if (study.isVisible && study.paneId === pane.id) this.paintStudy(study, pane, from, to);
       }
@@ -4142,6 +4265,7 @@ export class MeridianChart {
         widest = Math.max(widest, ctx.measureText(text).width);
       }
     }
+    for (const { market } of this.comparisons) widest = Math.max(widest, ctx.measureText(market.label).width);
     return Math.ceil(widest + 18);
   }
 
@@ -4564,16 +4688,22 @@ export class MeridianChart {
       ctx.lineTo(this.plotWidth, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (line.label) {
-        ctx.font = `11px ${this.theme.chart.fontFamily}`;
-        const width = ctx.measureText(line.label).width + 12;
-        ctx.fillStyle = line.color;
-        ctx.fillRect(8, y - 9, width, 18);
-        ctx.fillStyle = readableTextOn(line.color, this.theme);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(line.label, 14, y);
-      }
+    }
+  }
+
+  // Over the drawings: a line set at a drawing's own price would be struck through by it.
+  private paintPriceLineLabels(pane: Pane): void {
+    const ctx = this.context;
+    ctx.font = `11px ${this.theme.chart.fontFamily}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const { price, label, color } of this.priceLines) {
+      if (!label) continue;
+      const y = this.crisp(pane.scale.priceToY(price));
+      ctx.fillStyle = color;
+      ctx.fillRect(8, y - 9, ctx.measureText(label).width + 12, 18);
+      ctx.fillStyle = readableTextOn(color, this.theme);
+      ctx.fillText(label, 14, y);
     }
   }
 
@@ -4697,6 +4827,10 @@ export class MeridianChart {
     const pane = this.panes[0];
     const settings = this.chartSettings;
     for (const line of this.priceLines) this.axisTag(pane, line.price, this.axisText(pane, line.price), line.color);
+    for (const comparison of this.comparisons) {
+      const price = this.comparisonPrice(comparison, this.barList.length - 1);
+      if (price !== null) this.axisTag(pane, price, this.axisText(pane, price), comparison.market.color, comparison.market.label);
+    }
     for (const study of this.studies) {
       if (!settings.isStudyLabelsShown || !study.isVisible || !study.output) continue;
       const target = this.panes.find((candidate) => candidate.id === study.paneId);
@@ -4905,6 +5039,16 @@ export class MeridianChart {
     if (this.chartSettings.isTimeCrosshairLabelShown) this.timeTag(x, this.timeScale.timeAt(index));
   }
 
+  // A comparison's change since the first bar on screen, up to the bar at `index`.
+  private comparisonEntry(comparison: Comparison, index: number): LegendEntry {
+    const { bars, market, isExhausted } = comparison;
+    const price = this.comparisonPrice(comparison, index);
+    const percent = price === null ? null : (price / this.panes[0].scale.base - 1) * 100;
+    const missing = bars.length ? '\u2205' : isExhausted ? 'No prices' : 'Loading';
+    const text = percent === null ? missing : `${percent < 0 ? '\u2212' : '+'}${Math.abs(percent).toFixed(2)}%`;
+    return { id: `comparison-${market.symbol}`, title: market.label, values: [{ text, color: market.color }], isHidden: false, isReadOnly: true };
+  }
+
   private updateLegends(): void {
     const index = this.hover && this.hover.x < this.plotWidth && this.barList.length ? this.timeScale.barAt(this.hover.x) : this.barList.length - 1;
     const bar = this.displayBars[index];
@@ -4915,6 +5059,7 @@ export class MeridianChart {
         values: index >= 0 && this.chartSettings.isStudyValuesShown ? this.studyValues(study, index) : [],
         isHidden: !study.isVisible,
       }));
+      if (pane.id === 'price') entries.unshift(...this.comparisons.map((comparison) => this.comparisonEntry(comparison, index)));
       let title: { text: string; values: LegendValue[] } | null = null;
       const { isTitleShown, isOhlcShown, isBarChangeShown } = this.chartSettings;
       if (pane.id === 'price' && (isTitleShown || isOhlcShown || isBarChangeShown)) {

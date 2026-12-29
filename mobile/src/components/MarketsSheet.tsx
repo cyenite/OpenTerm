@@ -18,13 +18,14 @@ interface MarketsSheetProps {
   readonly startView?: MarketView;
   readonly isSearch?: boolean;
   readonly onOpen: (name: string) => void;
+  readonly onEdit: () => void;
   readonly onClose: () => void;
 }
 
 // The watchlists over the chart, opened from the symbol, and beside them the workspaces synced
 // from a computer. Typing in the search field, or tapping plus, swaps them for every market and
 // raises the sheet to full height.
-export function MarketsSheet({ startView = 'watchlists', isSearch = false, onOpen, onClose }: MarketsSheetProps) {
+export function MarketsSheet({ startView = 'watchlists', isSearch = false, onOpen, onEdit, onClose }: MarketsSheetProps) {
   const [detent, setDetent] = useState<Detent>(isSearch ? 'full' : 'half');
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(isSearch);
@@ -66,7 +67,7 @@ export function MarketsSheet({ startView = 'watchlists', isSearch = false, onOpe
         return (
           <>
             {hasWorkspaces && <Segmented label="Show" value={view} options={marketViews} onChange={setView} />}
-            {hasWorkspaces && view === 'workspaces' ? <WorkspacesPanel onDone={close} /> : <WatchlistPanel onOpen={open} onAdd={search} />}
+            {hasWorkspaces && view === 'workspaces' ? <WorkspacesPanel onDone={close} /> : <WatchlistPanel onOpen={open} onAdd={search} onEdit={onEdit} />}
           </>
         );
       }}

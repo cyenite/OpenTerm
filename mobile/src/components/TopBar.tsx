@@ -1,6 +1,9 @@
 import type { Bar } from '@meridian/charts';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { feedSymbol } from '../../../shared/feeds';
+import { useStore } from '../../../src/lib/store';
+import { barTimeLabel } from '../chart-clock';
+import { prefs, type Prefs } from '../prefs';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice } from '../use-market';
 import { Icon } from './Icon';
 
@@ -29,7 +32,7 @@ interface Swipe {
 const SWIPE_PX = 56;
 const FLASH_MS = 400;
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const selectPrefs = (state: Prefs) => state;
 
 // The chart's own top bar, on the chart's background so the two read as one surface. A swipe
 // across it steps through the watchlist; a tap on the symbol opens the markets sheet.
@@ -115,12 +118,13 @@ interface CrosshairReadoutProps {
 
 function CrosshairReadout({ symbol, crosshair }: CrosshairReadoutProps) {
   const { digits } = useMarketPrice(symbol);
+  const { chartZone, timeframe } = useStore(prefs, selectPrefs);
   const { open, high, low, close } = crosshair.bar;
   const tone = close < open ? 'is-down' : 'is-up';
   return (
     <div className="top-quote is-readout">
       <b className={`num ${tone}`}>{formatPrice(close, digits)}</b>
-      <small className="num">{timeFormat.format(crosshair.time)} · H {formatPrice(high, digits)} L {formatPrice(low, digits)}</small>
+      <small className="num">{barTimeLabel(crosshair.time, chartZone, timeframe)} · H {formatPrice(high, digits)} L {formatPrice(low, digits)}</small>
     </div>
   );
 }

@@ -1,0 +1,44 @@
+/* watchlists, comparisons, indicator sets and the other choices kept in sheets */
+.list-bar { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; margin-top: 6px; text-align: left; font-size: 13px; color: var(--label2); }
+.list-bar b { margin-right: 4px; font-size: 14.5px; font-weight: 600; color: var(--label); }
+.list-bar + .watch-group h2 { margin-top: 6px; }
+.section-fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; font-size: inherit; font-weight: inherit; color: inherit; }
+.section-fold .fold-mark { margin-left: auto; }
+.chip.has-icon { display: inline-flex; align-items: center; gap: 5px; }
+.list-chips { margin-top: 2px; }
+
+.name-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0; }
+.name-form .note-field { flex: 1; min-width: 0; font-size: 16px; }
+.name-form .field-error { flex-basis: 100%; margin: 0 4px; }
+.text-button.is-quiet { color: var(--label2); }
+
+.sort-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sort-grid .chip { height: 38px; font-size: 13.5px; font-weight: 500; }
+.list-actions { display: flex; gap: 8px; margin: 8px 0; }
+.list-actions > button { flex: 1; min-width: 0; padding: 0 8px; font-size: 14px; }
+.list-actions > .primary-button { height: 46px; }
+.list-confirm { color: var(--label); }
+
+.list-editor { margin: 12px 0 18px; }
+.editor-row { position: relative; display: flex; align-items: center; height: 52px; background: var(--menu); box-shadow: inset 0 -1px 0 var(--sep); }
+.is-dragging .editor-row:not(.is-held) { transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.editor-row.is-held { z-index: 1; border-radius: calc(12px * var(--rs)); background: var(--card-hi); box-shadow: var(--menu-shadow); }
+.editor-row .name-form { flex: 1; flex-wrap: nowrap; margin: 0; }
+.editor-row .name-form .note-field { height: 40px; }
+.editor-grip { flex: none; width: 44px; height: 52px; display: inline-flex; align-items: center; justify-content: center; color: var(--label2); touch-action: none; cursor: grab; }
+.editor-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; font-size: 16px; font-weight: 500; text-align: left; }
+.is-section .editor-name { font-size: 13.5px; font-weight: 600; color: var(--label2); }
+
+.compare-line { flex: none; width: 18px; height: 3px; border-radius: 2px; }
+.compare-list .list-row { border-radius: 0; }
+.compare-list .list-row + .list-row { box-shadow: inset 0 1px 0 var(--sep); }
+.zone-list { margin-top: 10px; }
+.go-field { margin: 16px 0 6px; }
+.go-button { width: 100%; margin: 14px 0 8px; }
+.go-button:disabled { opacity: var(--alpha-disabled); }
+.go-notice { display: flex; align-items: center; gap: 8px; }
+.go-notice .icon-button { width: 28px; height: 28px; margin: -4px; }
+.frame-word { font-size: 14px; }
+.set-save { width: 100%; margin-top: 6px; }
+/* Half the screen has room for a price or for the timeframe, not for the day's move as well. */
+[data-columns="2"] .cell-change, [data-columns="2"] .cell-label:has(.cell-frame) .cell-price { display: none; }

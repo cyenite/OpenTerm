@@ -10,6 +10,7 @@ import { useIndicators } from '../use-chart';
 import { CommunitySearch, SavedScripts } from './CommunityScripts';
 import { FavoriteStar } from './FavoriteStar';
 import { Icon } from './Icon';
+import { IndicatorSets } from './IndicatorSets';
 import { Sheet } from './Sheet';
 
 interface IndicatorSheetProps {
@@ -90,6 +91,7 @@ export function IndicatorSheet({ chart, onClose }: IndicatorSheetProps) {
           </ul>
         </section>
       )}
+      {!needle && <IndicatorSets chart={chart} hasIndicators={active.length > 0} />}
       <label className="search-field">
         <Icon name="search" />
         <input type="search" placeholder={canSearchCommunity ? 'Search built-in and community' : `Search ${catalogue.length} indicators`} value={query} onChange={(event) => setQuery(event.target.value)} />
