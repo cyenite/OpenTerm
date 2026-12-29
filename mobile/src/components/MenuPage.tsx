@@ -4,6 +4,8 @@ import { useStore } from '../../../src/lib/store';
 import { zoneLabel } from '../chart-clock';
 import { feed, type FeedStatus, type MarketState } from '../feed';
 import { prefs, type Prefs } from '../prefs';
+import { startTour } from '../tour';
+import { phoneTourSteps } from '../tour-steps';
 import { isNativeApp } from '../native';
 import { openFullSite } from '../../../src/lib/phone-layout';
 import { AccountSection } from './AccountSection';
@@ -35,6 +37,11 @@ export function MenuPage({ onZone, onCalendar }: MenuPageProps) {
   return (
     <Page title="Menu">
       <AccountSection />
+
+      <section className="settings-group">
+        <h2>Help</h2>
+        <div className="group-card"><MenuRow icon="pick" title="Show me around" detail={`What each button does, in ${phoneTourSteps.length} short steps`} onPress={startTour} /></div>
+      </section>
 
       <section className="settings-group">
         <h2>Theme</h2>

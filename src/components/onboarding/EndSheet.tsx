@@ -31,7 +31,7 @@ export function EndSheet() {
             </>
           )}
       </div>
-      <p className="onb-note">To see this tour again, open Settings, About, or search for "walkthrough".</p>
+      <p className="onb-note">To see this tour again, open {isWeb ? 'the menu at the top left' : 'Settings, About'}, or search for "walkthrough".</p>
     </OnboardingSheet>
   );
 }

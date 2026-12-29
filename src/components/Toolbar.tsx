@@ -32,6 +32,8 @@ interface ToolButtonProps {
   icon?: IconName;
   glyph?: GlyphName;
   text?: string;
+  // Names the button for the walkthrough, which points at it.
+  tour?: string;
   count?: number;
   isActive?: boolean;
   isPrimary?: boolean;
@@ -44,7 +46,7 @@ interface ToolButtonProps {
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
-export function ToolButton({ hint, icon, glyph, text, count, isActive, isPrimary, isDisabled, hasMenu, textLevel, moveLevel, onClick }: ToolButtonProps) {
+export function ToolButton({ hint, icon, glyph, text, tour, count, isActive, isPrimary, isDisabled, hasMenu, textLevel, moveLevel, onClick }: ToolButtonProps) {
   const className = ['tbtn', 'tap', 'tool-button', isActive && 'is-on', isPrimary && 'is-primary', text && 'has-text', hasMenu && 'has-menu'].filter(Boolean).join(' ');
   return (
     <button
@@ -55,6 +57,7 @@ export function ToolButton({ hint, icon, glyph, text, count, isActive, isPrimary
       aria-pressed={hasMenu ? undefined : isActive}
       aria-haspopup={hasMenu ? 'menu' : undefined}
       aria-disabled={isDisabled || undefined}
+      data-tour={tour}
       data-text-level={textLevel}
       data-move-level={moveLevel}
       onClick={(event) => { if (!isDisabled) onClick(event); }}
@@ -197,7 +200,7 @@ function ReplayButton({ isDisabled }: ReplayButtonProps) {
   const current = replayModes.find((candidate) => candidate.key === mode) ?? replayModes[0];
   return (
     <>
-      <ToolButton glyph="replay" text="Replay" textLevel={nextTextLevel} isActive={isReplaying} isDisabled={isDisabled || isBacktesting} hint={{ title: 'Bar Replay', description: isBacktesting ? 'End the backtest session to use bar replay.' : isMultiChart ? `Hide the later bars and play forward from a bar you pick. ${current.description}` : 'Hide the later bars and play the chart forward from a bar you pick.' }} onClick={() => (isReplaying ? exitReplay() : startReplay())} />
+      <ToolButton tour="replay" glyph="replay" text="Replay" textLevel={nextTextLevel} isActive={isReplaying} isDisabled={isDisabled || isBacktesting} hint={{ title: 'Bar Replay', description: isBacktesting ? 'End the backtest session to use bar replay.' : isMultiChart ? `Hide the later bars and play forward from a bar you pick. ${current.description}` : 'Hide the later bars and play the chart forward from a bar you pick.' }} onClick={() => (isReplaying ? exitReplay() : startReplay())} />
       {isMultiChart && !isBacktesting && <ToolButton hasMenu hint={{ title: `Replay: ${current.label}`, description: 'Replay every chart of the layout together, or only the active chart.' }} onClick={(event) => menuBelow(event, modes)} />}
     </>
   );
@@ -228,7 +231,7 @@ interface AlertButtonProps {
 // The count is the alerts still armed on the instrument in front.
 function AlertButton({ symbol }: AlertButtonProps) {
   const count = useStore(priceAlerts, (state) => state.alerts.filter((alert) => alert.isEnabled && alert.triggeredAt === null && alert.symbol === symbol).length);
-  return <ToolButton glyph="alert" text="Alert" textLevel={nextTextLevel} count={count} hint={{ title: 'Price Alerts', description: count ? `${count} armed on ${feedSymbol(symbol ?? '')}. Get notified when price reaches a level.` : 'Get notified when price reaches a level.' }} onClick={() => openDialog({ kind: 'alerts' })} />;
+  return <ToolButton tour="alert" glyph="alert" text="Alert" textLevel={nextTextLevel} count={count} hint={{ title: 'Price Alerts', description: count ? `${count} armed on ${feedSymbol(symbol ?? '')}. Get notified when price reaches a level.` : 'Get notified when price reaches a level.' }} onClick={() => openDialog({ kind: 'alerts' })} />;
 }
 
 // The chart's own controls, in a row above it: what each bar covers, how it is drawn, what is
@@ -282,7 +285,7 @@ export function Toolbar() {
         <ChartTypePicker />
         <IndicatorsButton chartId={chart?.id} />
         {!state.isBacktestMode && <AlertButton symbol={chart?.symbol} />}
-        <ToolButton glyph="calendar" text="Calendar" textLevel={nextTextLevel} hint={{ title: 'Economic Calendar', description: 'This week\'s economic releases, with impact, forecast and previous readings.' }} onClick={() => openDialog({ kind: 'calendar' })} />
+        <ToolButton tour="calendar" glyph="calendar" text="Calendar" textLevel={nextTextLevel} hint={{ title: 'Economic Calendar', description: 'This week\'s economic releases, with impact, forecast and previous readings.' }} onClick={() => openDialog({ kind: 'calendar' })} />
         {!state.isBacktestMode && <ReplayButton isDisabled={!ui} />}
       </ToolGroup>
       <span className="toolbar-divider" />

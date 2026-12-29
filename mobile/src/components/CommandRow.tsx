@@ -64,11 +64,11 @@ export function CommandRow({ timeframe, priceStyle, pinnedFrames, badges, active
       </div>
       <button className="frame-more tap" aria-label="All timeframes" onClick={onFrames}><Icon name="chevd" size={15} /></button>
       <span className="tool-rule" />
-      <button className="tool-button tap" aria-label={`Chart type: ${style.label}`} onClick={onChartType}><Icon name={style.icon} size={19} /></button>
+      <button data-tour="type" className="tool-button tap" aria-label={`Chart type: ${style.label}`} onClick={onChartType}><Icon name={style.icon} size={19} /></button>
       {chartTools.map((tool) => {
         const badge = badges[tool.key] ?? 0;
         return (
-          <button key={tool.key} className={activeTool === tool.key ? 'tool-button tap is-active' : 'tool-button tap'} aria-label={badge ? `${tool.label}, ${badge}` : tool.label} aria-pressed={activeTool === tool.key} disabled={tool.key === 'draw' && !canDraw} onClick={() => onTool(tool.key)}>
+          <button key={tool.key} data-tour={tool.key} className={activeTool === tool.key ? 'tool-button tap is-active' : 'tool-button tap'} aria-label={badge ? `${tool.label}, ${badge}` : tool.label} aria-pressed={activeTool === tool.key} disabled={tool.key === 'draw' && !canDraw} onClick={() => onTool(tool.key)}>
             <Icon name={tool.icon} size={19} />
             {!!badge && <span className="tool-count num">{badge > 99 ? '99+' : badge}</span>}
           </button>

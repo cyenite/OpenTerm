@@ -3,6 +3,7 @@ import { BrandMark } from './BrandMark';
 import { Icon, type IconName } from './Icon';
 
 interface WelcomeScreenProps {
+  readonly onSkip: () => void;
   readonly onStart: () => void;
   readonly onSignIn: () => void;
 }
@@ -13,7 +14,7 @@ const points: readonly { icon: IconName; title: string; text: string }[] = [
   { icon: 'eye', title: 'Analysis only', text: 'Charts and prices, with no trading and no broker account needed.' },
 ];
 
-export function WelcomeScreen({ onStart, onSignIn }: WelcomeScreenProps) {
+export function WelcomeScreen({ onSkip, onStart, onSignIn }: WelcomeScreenProps) {
   return (
     <main className="welcome">
       <BrandMark size={72} />
@@ -27,7 +28,8 @@ export function WelcomeScreen({ onStart, onSignIn }: WelcomeScreenProps) {
           </li>
         ))}
       </ul>
-      <button className="btn is-primary welcome-start tap" onClick={onStart}>Get started</button>
+      <button className="btn is-primary welcome-start tap" onClick={onStart}>Show me around</button>
+      <button className="text-button welcome-skip tap" onClick={onSkip}>Go straight to the chart</button>
       {canSync && <button className="text-button welcome-sign-in tap" onClick={onSignIn}>I have an account. Sign in</button>}
     </main>
   );

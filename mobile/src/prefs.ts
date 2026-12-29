@@ -48,6 +48,7 @@ export interface Prefs {
   readonly indicators: readonly SavedIndicator[];
   readonly splitCharts: readonly SplitChart[];
   readonly indicatorSets: readonly IndicatorSet[];
+  readonly hasSeenTour: boolean;
   readonly hasSeenWelcome: boolean;
   // The desktop workspace whose drawings the chart shows.
   readonly workspaceId: string | null;
@@ -71,6 +72,7 @@ export const defaultPrefs: Prefs = {
   compared: [],
   splitCharts: [],
   indicatorSets: [],
+  hasSeenTour: false,
   hasSeenWelcome: false,
   workspaceId: null,
 };
@@ -105,6 +107,7 @@ function restore(value: unknown): Prefs {
     compared: listOf(raw.compared, ({ symbol, color }) => typeof symbol === 'string' && typeof color === 'string' ? { symbol, color } : null),
     splitCharts: listOf(raw.splitCharts, ({ source, symbol, timeframe }) => ({ source: splitSources.find((option) => option.key === source)?.key ?? 'list', symbol: typeof symbol === 'string' ? symbol : null, timeframe: timeframeOf(timeframe) })),
     indicatorSets: listOf(raw.indicatorSets, ({ id, name, indicators }) => typeof id === 'string' && typeof name === 'string' && isIndicators(indicators) ? { id, name, indicators } : null),
+    hasSeenTour: raw.hasSeenTour === true,
     hasSeenWelcome: raw.hasSeenWelcome === true,
     workspaceId: typeof raw.workspaceId === 'string' ? raw.workspaceId : null,
   };

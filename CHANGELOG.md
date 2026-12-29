@@ -8,6 +8,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A walkthrough on the phone.** Ten short steps point at the real controls, say what each opens and how
+  to use it, and move through the tabs as they go. The welcome screen starts it, people who already use
+  the app are offered it once, and **Menu > Show me around** brings it back.
+
+### Changed
+
+- **The web app's walkthrough covers more.** Timeframes, indicators, alerts and events, replay, and
+  several charts each have a step of their own. The menu at the top left has **Show the walkthrough**.
+
 ## [2.9.0] - 2026-12-29
 
 ### Added

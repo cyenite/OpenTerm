@@ -46,7 +46,7 @@ export function IntroSheet() {
         </button>
         <button type="button" className="pill tap onb-skip" onClick={dismissIntro}>Skip for now</button>
       </div>
-      <p className="onb-note">You can replay it any time from Settings, About.</p>
+      <p className="onb-note">You can replay it any time from {isWeb ? 'the menu at the top left' : 'Settings, About'}.</p>
     </OnboardingSheet>
   );
 }
