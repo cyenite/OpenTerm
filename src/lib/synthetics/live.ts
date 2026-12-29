@@ -6,6 +6,9 @@ import { holdBars, newestBar, type ComponentBars } from '../../../shared/synthet
 // it really reached while watched, which the symbols' separate highs and lows cannot tell.
 export class LiveSynthetic {
   private bar: Bar | null;
+  // The highest and lowest price watched while the bar the history ended with was in progress.
+  private top = -Infinity;
+  private bottom = Infinity;
   private readonly keep: number;
   private readonly isExact: boolean;
   private readonly bars = new Map<string, readonly Bar[]>();
@@ -34,12 +37,23 @@ export class LiveSynthetic {
     return this.update();
   }
 
+  // Takes the exact wicks of the bar the history ended with, and gives it with what was watched since;
+  // null when a newer bar has opened.
+  refine(exact: Bar): Bar | null {
+    if (this.bar?.time !== exact.time) return null;
+    this.bar = { ...this.bar, high: Math.max(exact.high, this.top), low: Math.min(exact.low, this.bottom) };
+    return this.bar;
+  }
+
   private update(): Bar | null {
     const symbols = formulaSymbols(this.node);
     if (symbols.some((symbol) => !this.bars.get(symbol)?.length)) return null;
     const next = newestBar(this.node, Object.fromEntries(this.bars), this.bar?.time);
     if (!next) return null;
-    this.bar = this.bar?.time === next.time && !this.isExact
+    const isSame = this.bar?.time === next.time;
+    this.top = Math.max(isSame ? this.top : -Infinity, next.open, next.close);
+    this.bottom = Math.min(isSame ? this.bottom : Infinity, next.open, next.close);
+    this.bar = this.bar && isSame && !this.isExact
       ? { ...next, high: Math.max(this.bar.high, next.open, next.close), low: Math.min(this.bar.low, next.open, next.close) }
       : next;
     return this.bar;

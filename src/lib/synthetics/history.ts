@@ -23,8 +23,9 @@ async function readAll(symbols: readonly string[], timeframe: Timeframe, request
   return Object.fromEntries(await Promise.all(symbols.map(async (symbol) => [symbol, await read(symbol, timeframe, request)] as const)));
 }
 
-// Finer bars only sharpen the wicks, so a source without them leaves the bars as they are.
-async function withDetail(node: FormulaNode, symbols: readonly string[], timeframe: Timeframe, bars: readonly Bar[], to: number | undefined, read: ReadBars): Promise<Bar[]> {
+// The bars with their wicks measured on finer ones, `to` being what the bars were asked with. Finer
+// bars only sharpen the wicks, so a source without them leaves the bars as they are.
+export async function withDetail(node: FormulaNode, symbols: readonly string[], timeframe: Timeframe, bars: readonly Bar[], to: number | undefined, read: ReadBars): Promise<Bar[]> {
   const detail = detailTimeframe(timeframe);
   if (!detail || symbols.length < 2 || !bars.length) return [...bars];
   // A broker's clock can run hours ahead of UTC; the source stops at its newest bar anyway.
@@ -38,7 +39,7 @@ async function withDetail(node: FormulaNode, symbols: readonly string[], timefra
 }
 
 // The newest `limit` bars of a formula, or those before `to`, read back page by page until there
-// are enough or a symbol's history ends.
+// are enough or a symbol's history ends. Their wicks are estimates until `withDetail`.
 export async function syntheticHistory(node: FormulaNode, symbols: readonly string[], timeframe: Timeframe, limit: number, to: number | undefined, read: ReadBars): Promise<Bar[]> {
   const count = Math.min(limit, PAGE_BARS);
   let bars: Bar[] = [];
@@ -52,6 +53,5 @@ export async function syntheticHistory(node: FormulaNode, symbols: readonly stri
     // Before the latest first bar a symbol's price is not known yet, so the next page ends there.
     before = page[0]?.time ?? Math.max(...pages.map(([first]) => first.time));
   }
-  bars = bars.slice(-limit);
-  return withDetail(node, symbols, timeframe, bars, to, read);
+  return bars.slice(-limit);
 }

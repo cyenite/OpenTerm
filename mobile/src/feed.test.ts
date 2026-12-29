@@ -19,6 +19,7 @@ interface Subscription { readonly symbols: readonly string[]; readonly listener:
 function fakeClient(names = Object.keys(prices)) {
   const subscriptions = new Set<Subscription>();
   const asked: string[] = [];
+  const held = new Map<string, Promise<void>>();
   const barsOf = (symbol: string, period: string, from: number, to: number): Bar[] => {
     const step = seconds[period];
     const price = prices[symbol];
@@ -27,10 +28,12 @@ function fakeClient(names = Object.keys(prices)) {
   };
   return {
     asked,
+    held,
     symbols: async () => names.map((name) => ({ name, digits: 5, category: '', description: `${name} market` })),
     bars: async (symbol: string, period: string, from: number, to: number) => barsOf(symbol, period, from, to),
     latest: async (symbol: string, period: string, count: number, before?: number) => {
       asked.push(symbol);
+      await held.get(period);
       const end = Math.floor((before ?? Date.now() / 1000) / seconds[period]) * seconds[period];
       return barsOf(symbol, period, end - count * seconds[period], end);
     },
@@ -80,6 +83,28 @@ test('a chart opened before the markets are known waits, then has DXY\'s candles
   assert.ok(client.asked.every((name) => name in prices), 'the feed is only asked for its own markets');
   assert.deepEqual(await feed.provider.getSymbolInfo!('SYNTHETIC:DXY'), { description: 'US Dollar Index', tickSize: 10 ** -3 });
   near((await feed.dayHistory('SYNTHETIC:DXY')).previousClose, dxy);
+});
+
+test('a chart has its candles before the finer bars, and their exact wicks after', async () => {
+  const { feed, client } = await opened();
+  await feed.load();
+  let release = () => {};
+  client.held.set('M15', new Promise((resolve) => { release = resolve; }));
+  const range = { limit: 50, isDraft: true };
+  const draft = await feed.provider.getBars('SYNTHETIC:DXY', '60', range);
+  assert.equal(draft.length, 50);
+  let isExact = false;
+  const wide = draft.map((bar) => ({ ...bar, high: bar.high + 1, low: bar.low - 1 }));
+  const refining = feed.provider.refineBars!('SYNTHETIC:DXY', '60', wide, range)!.then((bars) => { isExact = true; return bars; });
+  const whole = feed.provider.getBars('SYNTHETIC:DXY', '60', { limit: 40 }).then((bars) => { assert.ok(isExact, 'without isDraft the finer bars are waited for'); return bars; });
+  await wait(20);
+  assert.equal(isExact, false);
+  release();
+  const exact = await refining;
+  near(exact.at(-1)?.high, dxy);
+  near(exact[0].low, dxy);
+  assert.equal((await whole).length, 40);
+  assert.equal(feed.provider.refineBars!('EURUSD', '60', draft, range), null);
 });
 
 test('a watched synthetic is priced from its symbols and moves with each of them', async () => {

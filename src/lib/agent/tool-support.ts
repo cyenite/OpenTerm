@@ -43,7 +43,7 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, message: s
 
 export async function loadedEngine(chart: ChartConfig): Promise<MeridianChart> {
   const engine = engineFor(chart);
-  await withTimeout(engine.ready(), LOAD_TIMEOUT_MS, `${chart.symbol} ${chart.timeframe} bars are still loading; a broker chart needs a logged-in account.`);
+  await withTimeout(engine.refined(), LOAD_TIMEOUT_MS, `${chart.symbol} ${chart.timeframe} bars are still loading; a broker chart needs a logged-in account.`);
   return engine;
 }
 

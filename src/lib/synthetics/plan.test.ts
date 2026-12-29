@@ -124,3 +124,18 @@ test('a symbol being written is checked as if it were saved, so it cannot use it
   assert.match(messageOf(custom('FIRST', 'SECOND + 1'), [custom('SECOND', 'FIRST + 1')]), /never be worked out/);
   assert.match(messageOf(custom('EDITED', 'EDITED * 2'), [custom('EDITED', 'EURUSD * 2')]), /uses itself/);
 });
+
+test('exact wicks for the bar in progress keep what was watched since the estimate', () => {
+  const estimate: Bar = { time: 300, open: 5, high: 9, low: 1, close: 5, volume: 0 };
+  const live = new LiveSynthetic(parseFormula('A / B'), 'M5', estimate);
+  live.seed({ A: [flat(300, 10)], B: [flat(300, 2)] });
+  live.add('A', { ...flat(300, 10), high: 14, close: 14 });
+  const back = live.add('A', { ...flat(300, 10), high: 14, close: 12 })!;
+  assert.deepEqual([back.high, back.low], [9, 1]);
+  const exact = live.refine({ ...estimate, high: 6, low: 4 })!;
+  assert.deepEqual([exact.open, exact.high, exact.low, exact.close], [5, 7, 4, 6]);
+  const next = live.add('A', { ...flat(300, 10), high: 14, close: 11 })!;
+  assert.deepEqual([next.high, next.low], [7, 4]);
+  live.add('A', flat(600, 20));
+  assert.equal(live.refine({ ...estimate, high: 6, low: 4 }), null, 'a newer bar is left alone');
+});

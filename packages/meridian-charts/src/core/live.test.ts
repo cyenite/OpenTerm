@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Bar } from '../types';
-import { foldPrice, mergeLiveBar } from './live';
+import { foldPrice, mergeLiveBar, withWicks } from './live';
 
 const MINUTE = 60_000;
 const open = Date.UTC(2026, 10, 2, 10, 0);
@@ -50,4 +50,10 @@ test('monthly bars run to the end of the calendar month', () => {
   const january = bar(Date.UTC(2026, 0, 1), 1.1);
   assert.ok(foldPrice(january, { time: Date.UTC(2026, 0, 31, 23), price: 1.2 }, month));
   assert.equal(foldPrice(january, { time: Date.UTC(2026, 1, 1), price: 1.2 }, month), null);
+});
+
+test('exact wicks replace estimates by time and never cut into a body', () => {
+  const [first, second, third] = [bar(open, 1.2), bar(open + MINUTE, 1.15), bar(open + 2 * MINUTE, 1.3)];
+  const exact = [{ ...second, high: 1.4, low: 1.05 }, { ...third, close: 1.2, high: 1.25, low: 1.0 }];
+  assert.deepEqual(withWicks([first, second, third], exact), [first, { ...second, high: 1.4, low: 1.05 }, { ...third, high: 1.3, low: 1.0 }]);
 });

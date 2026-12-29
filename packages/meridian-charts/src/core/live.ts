@@ -34,3 +34,13 @@ export function mergeLiveBar(bars: Bar[], bar: Bar, quote: LivePrice | null, int
   bars.push(merged);
   return 'appended';
 }
+
+// Gives bars the highs and lows of `exact`, matched by time. Opens and closes stay, and are kept
+// inside the wicks: the bar in progress can have moved since.
+export function withWicks(bars: readonly Bar[], exact: readonly Bar[]): Bar[] {
+  const known = new Map(exact.map((bar) => [bar.time, bar]));
+  return bars.map((bar) => {
+    const found = known.get(bar.time);
+    return found ? { ...bar, high: Math.max(found.high, bar.open, bar.close), low: Math.min(found.low, bar.open, bar.close) } : bar;
+  });
+}
