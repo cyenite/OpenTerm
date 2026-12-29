@@ -1,7 +1,7 @@
 import { createTheme, defaultThemeId, meridianDark, meridianLight, registerTheme, type ThemePatch } from '@meridian/charts/themes';
 import { log } from './session';
 import { Store } from './store';
-import { restoreThemePatches } from './tradingview-model';
+import { restoreThemePatches } from './theme-patches';
 import { workspace } from './workspace';
 
 // Chart themes imported from TradingView. Each keeps only its chart colours; the rest of the

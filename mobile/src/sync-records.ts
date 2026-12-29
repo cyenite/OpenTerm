@@ -170,6 +170,14 @@ export function phoneLookOf(workspace: Json | undefined): Partial<PhoneLook> {
   return { ...(skin ? { skin } : {}), ...(up ? { up } : {}) };
 }
 
+// The desktop's window theme when it is one the phone does not offer; its charts without a theme of
+// their own are painted in it. Null once the phone has picked another.
+export function desktopThemeId(base: Records, look: PhoneLook, seen: PhoneLook | null): string | null {
+  const { workspace } = preferenceRecords(base, look, seen);
+  const id = isObject(workspace) ? workspace.theme : null;
+  return typeof id === 'string' && id !== systemThemeId && !skinOf(id) ? id : null;
+}
+
 // The preference records with the phone's look in the workspace's. `seen` is the phone's look as
 // the last synced record left it: only what changed since is written, so a theme the phone does not
 // have is never replaced by the phone's own. With no workspace record yet, only the theme is sent:

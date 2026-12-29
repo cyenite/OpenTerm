@@ -1,4 +1,4 @@
-import { MeridianChart, type MeridianTheme, type PriceStyle } from '@meridian/charts';
+import { MeridianChart, type PriceStyle } from '@meridian/charts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { feedSymbol } from '../../../shared/feeds';
 import type { Timeframe } from '../../../shared/protocol';
@@ -11,11 +11,12 @@ import { communityReady, isCommunityType } from '../community';
 import { indicatorsOn, showIndicators } from '../indicator-sets';
 import { feed, syntheticStamp, type MarketState } from '../feed';
 import { prefs, type Prefs } from '../prefs';
+import type { Appearance } from '../theme';
 import { DrawLoupe } from './DrawLoupe';
 
 interface ChartViewProps {
-  readonly theme: MeridianTheme;
   readonly look: ChartLook;
+  readonly appearance: Appearance;
   readonly symbol: string;
   readonly timeframe: Timeframe;
   readonly priceStyle: PriceStyle;
@@ -35,7 +36,7 @@ const titleOf = (symbol: string, timeframe: Timeframe) => `${feedSymbol(symbol)}
 // The chart engine in a box that fills the space it is given. The top bar shows the market and
 // the bar under the crosshair, so the chart's own legend keeps only the indicators. It is made once; later changes of
 // market, theme and style are applied to it. Indicators added, hidden or removed are saved as they change.
-export function ChartView({ look, theme, symbol, timeframe, priceStyle, compared = notCompared, isPrimary = true, onChart }: ChartViewProps) {
+export function ChartView({ look, appearance: { theme, settings }, symbol, timeframe, priceStyle, compared = notCompared, isPrimary = true, onChart }: ChartViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<MeridianChart | null>(null);
   const zone = useStore(prefs, selectZone);
@@ -56,7 +57,7 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, compared
       historyBars: HISTORY_BARS,
       isVolumeShown: look.isVolumeShown,
       isDrawingToolbarShown: false,
-      settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false, ...settingsOf(look) },
+      settings: { isTitleShown: false, isOhlcShown: false, isBarChangeShown: false, ...settingsOf(look), ...settings },
     });
     let isGone = false;
     let stop: () => void = () => undefined;
@@ -108,9 +109,9 @@ export function ChartView({ look, theme, symbol, timeframe, priceStyle, compared
   const isComparing = compared.length > 0;
 
   useEffect(() => {
-    chart.current?.setSettings(settingsOf(isComparing ? { ...look, scaleMode: 'percent' } : look));
+    chart.current?.setSettings({ ...settingsOf(isComparing ? { ...look, scaleMode: 'percent' } : look), ...settings });
     chart.current?.setVolume(look.isVolumeShown);
-  }, [look, isComparing]);
+  }, [look, settings, isComparing]);
 
   useEffect(() => chart.current?.setComparisons(compared.map(({ symbol: name, color }) => ({ symbol: name, color, label: feedSymbol(name) }))), [compared]);
 

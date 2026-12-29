@@ -1,4 +1,4 @@
-import type { MeridianChart, MeridianTheme } from '@meridian/charts';
+import type { MeridianChart } from '@meridian/charts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PriceAlert } from '../../../shared/feed-alerts';
 import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
@@ -20,13 +20,14 @@ import { prefs, type Prefs } from '../prefs';
 import { shareChart } from '../share-chart';
 import { shownSplitCharts, swappedWithMain } from '../split-charts';
 import { synced, type SyncedState } from '../sync';
+import type { Appearance } from '../theme';
 import { shownStep, tour } from '../tour';
 import { useDrawingCount } from '../use-chart';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice, useWatchedPrices } from '../use-market';
 import { useNow } from '../use-now';
 import { useMarketNames, useWatchlist } from '../watchlists';
-import { workspaceDrawings, workspaceMarkets, type WorkspaceRecords } from '../workspace-view';
-import { useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
+import { rowDrawings, workspaceDrawings, type WorkspaceRecords } from '../workspace-view';
+import { openWorkspace, useOpenRows, useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
 import type { AlertStart } from './AlertComposer';
 import { AlertsPanel } from './AlertsPanel';
 import { ChartOverlay } from './ChartOverlay';
@@ -54,7 +55,7 @@ import { TopBar, type Crosshair } from './TopBar';
 import { TourOffer } from './TourOffer';
 
 interface ChartScreenProps {
-  readonly theme: MeridianTheme;
+  readonly appearance: Appearance;
   // Another tab is open over the chart.
   readonly isCovered: boolean;
   readonly isExpanded: boolean;
@@ -82,7 +83,7 @@ const selectRecords = (state: { records: WorkspaceRecords }) => state.records;
 const selectDrawings = (state: SyncedState) => state.drawings;
 
 // The chart edge to edge under its market, with the session tray and the controls on a panel below.
-export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets, onCalendar, onWorkspaces, onZone }: ChartScreenProps) {
+export function ChartScreen({ appearance, isCovered, isExpanded, onExpand, onMarkets, onCalendar, onWorkspaces, onZone }: ChartScreenProps) {
   const [sheet, setSheet] = useState<ChartSheet>(null);
   const [shareError, setShareError] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
@@ -110,20 +111,24 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
   const activeAlerts = prices.filter((alert) => alert.triggeredAt === null && alert.isEnabled);
   const drawingsRevision = useStore(drawings, selectRevision);
   const workspace = useOpenWorkspace();
+  const { rows: workspaceRows, shown: shownRow } = useOpenRows();
   const allWorkspaces = useWorkspaces();
   const workspaceRecords = useStore(workspaces, selectRecords);
   const brokerDrawings = useStore(synced, selectDrawings);
   const available = useMarketNames();
   // With no workspace chosen, a drawing made in any of them shows on its market.
-  const viewedDrawings = useMemo(() => workspaceDrawings(workspaceRecords, brokerDrawings, workspace ? [workspace] : allWorkspaces, symbol, available), [workspace, allWorkspaces, workspaceRecords, brokerDrawings, symbol, available]);
+  const viewedDrawings = useMemo(() => workspace && shownRow
+    ? rowDrawings(workspaceRecords, brokerDrawings, workspace.id, shownRow)
+    : workspaceDrawings(workspaceRecords, brokerDrawings, workspace ? [workspace] : allWorkspaces, symbol, available), [workspace, shownRow, allWorkspaces, workspaceRecords, brokerDrawings, symbol, available]);
 
   const viewedIds = useMemo(() => new Set(viewedDrawings.map((drawing) => drawing.id)), [viewedDrawings]);
   const drawingCount = useDrawingCount(chart);
-  // Stepping through markets stays inside the open workspace, over every symbol it has.
+  // Stepping stays inside the open workspace, over its charts and then every other market it has.
+  const steps = useMemo(() => workspaceRows.filter((row) => row.market !== null), [workspaceRows]);
   const listed = useMemo(() => {
-    const own = workspace ? workspaceMarkets(workspace, available).flatMap((item) => item.market ?? []) : [];
+    const own = [...new Set(steps.flatMap((row) => row.market ?? []))];
     return own.length ? own : watchlist;
-  }, [workspace, available, watchlist]);
+  }, [steps, watchlist]);
   const splits = shownSplitCharts(splitCharts, rows * columns - 1, listed, { symbol, timeframe });
   const comparedHere = useMemo(() => compared.filter((other) => other.symbol !== symbol), [compared, symbol]);
   const links = useStore(drawingAlerts, selectLinks);
@@ -144,7 +149,7 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
       const [id, price] = entry.split(':');
       return { id, price: Number(price), color, style: 'dashed' as const, label: 'Alert' };
     }) : []);
-  }, [chart, lineKey, theme]);
+  }, [chart, lineKey, appearance]);
 
   // Shown on a drawing's toolbar. A workspace's drawing stays the computer's, so an alert on one
   // waits at its price and does not follow it.
@@ -221,11 +226,10 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
   // Steps through the list in its own order, wrapping at either end. A market on the chart that is
   // not in the list steps to its first or last.
   const swipe = useCallback((step: 1 | -1) => {
-    if (!listed.length) return;
-    const at = listed.indexOf(symbol);
-    const next = at < 0 ? step === 1 ? 0 : listed.length - 1 : (at + step + listed.length) % listed.length;
-    prefs.set({ symbol: listed[next] });
-  }, [symbol, listed]);
+    const after = (at: number, count: number) => at < 0 ? step === 1 ? 0 : count - 1 : (at + step + count) % count;
+    if (workspace && steps.length) openWorkspace(workspace, steps[after(steps.findIndex((row) => row.id === shownRow?.id), steps.length)]);
+    else if (listed.length) prefs.set({ symbol: listed[after(listed.indexOf(symbol), listed.length)] });
+  }, [symbol, listed, steps, shownRow, workspace]);
 
   useEffect(() => isExpanded && !isCovered ? onBack(() => onExpand(false)) : undefined, [isExpanded, isCovered, onExpand]);
 
@@ -249,14 +253,14 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
       {goNotice && <p className="notice is-quiet go-notice" role="status"><span className="grow">{goNotice}</span><button className="icon-button tap" aria-label="Dismiss" onClick={() => setGoNotice('')}><Icon name="close" size={14} /></button></p>}
       <div className="chart-stage" data-columns={columns} style={{ gridTemplate: `repeat(${rows}, minmax(0, 1fr)) / repeat(${columns}, minmax(0, 1fr))` }}>
         <div className="chart-cell is-primary">
-          <ChartView look={chartLook} theme={theme} symbol={symbol} timeframe={timeframe} priceStyle={priceStyle} compared={comparedHere} onChart={setChart} />
+          <ChartView look={chartLook} appearance={appearance} symbol={symbol} timeframe={timeframe} priceStyle={priceStyle} compared={comparedHere} onChart={setChart} />
           {chart && <ChartOverlay chart={chart} canAlert={!isDrawing && !isReplaying && !isSyntheticSymbol(symbol)} isExpanded={isExpanded} holdAction={holdAction} onAlert={openAlert} onShrink={() => onExpand(false)} />}
         </div>
         {splits.map((split, index) => split && (
           <MiniChart
             key={index}
             look={chartLook}
-            theme={theme}
+            appearance={appearance}
             symbol={split.symbol}
             timeframe={split.timeframe}
             priceStyle={priceStyle}

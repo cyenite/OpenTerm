@@ -1,12 +1,12 @@
-import type { MeridianTheme } from '@meridian/charts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { alertSymbols, alertsState } from '../alerts';
 import { onBack } from '../back';
+import { useChartAppearance } from '../chart-appearance';
 import { feed, type MarketState } from '../feed';
 import { prefs, type Prefs } from '../prefs';
 import { onPushOpened } from '../push';
-import { themeStore } from '../theme';
+import { paintPage, themeStore, type Appearance } from '../theme';
 import { declineTour, endTour, shownStep, startTour, tour } from '../tour';
 import { useWatchlist } from '../watchlists';
 import { AlertsPanel } from './AlertsPanel';
@@ -28,7 +28,7 @@ type Panel = 'markets' | 'search' | 'calendar' | 'lists' | 'zone' | null;
 
 const selectPrefs = (state: Prefs) => state;
 const selectMarkets = (state: MarketState) => state.markets;
-const selectTheme = (state: { theme: MeridianTheme }) => state.theme;
+const selectAppearance = (state: { appearance: Appearance }) => state.appearance;
 
 // The chart is always there; the other tabs open over it, so coming back finds it as it was left.
 export function App() {
@@ -36,19 +36,24 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const [marketView, setMarketView] = useState<MarketView>('watchlists');
-  const { symbol, hasSeenWelcome } = useStore(prefs, selectPrefs);
+  const { up, symbol, hasSeenWelcome } = useStore(prefs, selectPrefs);
   const step = useStore(tour, shownStep);
   // The walkthrough shows each step's own tab and leaves the one that was picked as it was.
   const tab = step?.tab ?? pickedTab;
   const { names } = useWatchlist();
   const markets = useStore(feed.state, selectMarkets);
-  const theme = useStore(themeStore, selectTheme);
+  const ownAppearance = useStore(themeStore, selectAppearance);
+  const chartAppearance = useChartAppearance();
+  const { ground } = tab === 'chart' && hasSeenWelcome ? chartAppearance : ownAppearance;
   const alerted = useStore(alertsState, (state) => alertSymbols(state.alerts).join(' '));
   const watchKey = [...new Set([...names, symbol, ...alerted.split(' ')])].filter(Boolean).sort().join(' ');
 
   // One tick subscription covers the watchlist, the market on the chart and those with alerts. The
   // markets say which prices a synthetic takes.
   useEffect(() => feed.watch(watchKey.split(' ').filter(Boolean)), [watchKey, markets]);
+
+  // The page takes the chart's colours while the chart is on it; the other tabs keep the app's.
+  useLayoutEffect(() => paintPage(ground, up), [ground, up]);
 
   const showChart = useCallback(() => setTab('chart'), []);
   const closePanel = useCallback(() => setPanel(null), []);
@@ -84,7 +89,7 @@ export function App() {
 
   return (
     <div className={isExpanded && !step && tab === 'chart' ? 'app is-expanded' : 'app'}>
-      <ChartScreen theme={theme} isCovered={tab !== 'chart'} isExpanded={isExpanded && !step} onExpand={setIsExpanded} onMarkets={openMarkets} onCalendar={openCalendar} onWorkspaces={openWorkspaces} onZone={openZone} />
+      <ChartScreen appearance={chartAppearance} isCovered={tab !== 'chart'} isExpanded={isExpanded && !step} onExpand={setIsExpanded} onMarkets={openMarkets} onCalendar={openCalendar} onWorkspaces={openWorkspaces} onZone={openZone} />
       {tab === 'today' && <HomePage onOpen={openMarket} onSearch={openSearch} onCalendar={openCalendar} onWorkspaces={openWorkspaces} />}
       {tab === 'markets' && <WatchlistPage key={marketView} view={marketView} onChart={showChart} onOpen={openMarket} onSearch={openSearch} onEdit={openLists} />}
       {tab === 'alerts' && <Page title="Alerts"><AlertsPanel key={symbol} symbol={symbol} /></Page>}

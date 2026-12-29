@@ -115,6 +115,12 @@ const colourKeys = [
 
 const lineStyleKeys = ['crosshairStyle', 'verticalGridStyle', 'horizontalGridStyle'] as const;
 
+const appearanceKeys = [
+  ...colourKeys, ...lineStyleKeys, 'isBodyVisible', 'isWickVisible', 'isBorderVisible', 'crosshairWidth', 'lastPriceLineWidth',
+] as const;
+
+export type ChartAppearance = Pick<ChartSettings, (typeof appearanceKeys)[number]>;
+
 const numberRanges = {
   rightMarginBars: [0, 100],
   crosshairWidth: [1, 4],
@@ -188,6 +194,12 @@ export function themeSettings(settings: ChartSettings, theme: MeridianTheme): Ch
 // Every colour back to following the theme, for a chart switched to another theme.
 export function withThemeColors(settings: ChartSettings): ChartSettings {
   return { ...settings, ...Object.fromEntries(colourKeys.map((key) => [key, null])) };
+}
+
+// How a chart is painted, without what it shows or how it scales, for a host that paints one chart
+// like another.
+export function appearanceOf(settings: ChartSettings): ChartAppearance {
+  return Object.fromEntries(appearanceKeys.map((key) => [key, settings[key]])) as unknown as ChartAppearance;
 }
 
 export function settingsFields(settings: ChartSettings, theme: MeridianTheme): Field[] {

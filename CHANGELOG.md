@@ -27,6 +27,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The web app's walkthrough covers more.** Timeframes, indicators, alerts and events, replay, and
   several charts each have a step of their own. The menu at the top left has **Show the walkthrough**.
 
+### Fixed
+
+- **Workspaces on the phone match the desktop.** Each chart of a workspace has its own row, so two charts
+  of one symbol no longer share their drawings, and opening one shows only what the desktop shows on it.
+- **A workspace's charts keep their colours on the phone.** The theme, background and candle colours come
+  from the desktop's chart, themes imported from TradingView included. The other tabs keep the phone's theme.
+
 ## [2.9.0] - 2026-12-29
 
 ### Added

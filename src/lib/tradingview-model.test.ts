@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TradingViewDrawingSet } from '../../shared/tradingview';
-import { convertDrawingSets, plainSymbol, restoreThemePatches, suggestedSymbol, themeIdentity } from './tradingview-model';
+import { convertDrawingSets, plainSymbol, suggestedSymbol, themeIdentity } from './tradingview-model';
+import { restoreThemePatches } from './theme-patches';
 
 const HOUR = 3_600_000;
 const NOW = 1_760_000_000_000;
