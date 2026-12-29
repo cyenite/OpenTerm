@@ -151,6 +151,20 @@ An indicator starts with its default settings. Hover over its legend row and use
 them (or double-click the row), **Hide** to hide it or **Remove** to remove it. **Remove → Indicators** in the chart's context menu
 removes them all. Volume-based indicators use tick volume.
 
+**Your own Pine scripts.** Open Indicators, then **My scripts**. **New script** opens an editor with a
+small script to start from, and **Import script** takes a TradingView link or pasted code. OpenTerm
+runs Pine Script v5 and v6 indicators, not strategies.
+
+- The editor checks the script each time you pause and lists what it finds under the code. Click a
+  problem to go to its line. An **Error** has to be fixed before the script can be saved. A **Warning**
+  does not: a built-in OpenTerm does not know, a drawing it cannot show yet, or a trial run on sample
+  prices that stopped. The checks run on your computer; the code is not sent anywhere.
+- **Save** (Ctrl+S) keeps the script. **Save and add to chart** also puts it on the active chart.
+- The script is listed under the name in its `indicator()` line. Change that line to rename it.
+- To change a saved script, point at its row and press the pencil. Charts that show it update when you
+  save, and keep the settings you changed.
+- A script from TradingView is never changed. Saving your edit makes a copy of your own.
+
 Charts made with versions before Meridian keep their indicators, which now use the MetaTrader 5
 group.
 

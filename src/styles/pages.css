@@ -364,3 +364,27 @@ html[data-motion="reduced"] .wrise { animation: none; }
 .synthetic-formula { padding: 8px 10px; border-radius: var(--radius-key); background: var(--fill); overflow-wrap: anywhere; user-select: text; }
 .synthetic-value { color: var(--label); font-variant-numeric: tabular-nums; }
 .synthetic-offer { color: var(--accent-ink); font-size: 11.5px; }
+
+/* The Pine script editor */
+
+.pine-editor { display: flex; flex-direction: column; gap: var(--space-12); height: min(640px, calc(100vh - 120px)); }
+.pine-editor p { margin: 0; }
+.pine-head { display: flex; align-items: center; gap: var(--space-10); }
+.pine-head > .h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pine-head > .is-muted { flex: none; font-size: 11.5px; }
+.pine-loading { flex: 1; }
+.pine-code { flex: 1; min-height: 0; display: flex; overflow: hidden; border-radius: calc(var(--radius-card) * var(--rs)); background: var(--fill); font-family: var(--font-mono); font-size: 12px; line-height: 18px; letter-spacing: 0; }
+.pine-code:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* Room under the last number for the code's horizontal scrollbar, so both reach the same end. */
+.pine-lines { position: relative; flex: none; min-width: 44px; padding: var(--space-10) var(--space-10) 40px; overflow: hidden; color: var(--label2); text-align: right; white-space: pre; }
+.pine-numbers { position: relative; }
+.pine-mark { position: absolute; top: calc(var(--space-10) + var(--line) * 18px); left: 0; right: var(--space-4); height: 18px; background: var(--orange-soft); }
+.pine-mark.is-error { background: var(--down-soft); }
+.pine-problems { flex: none; max-height: 104px; margin: 0; padding: 0; list-style: none; }
+.pine-problems .row { width: 100%; display: flex; align-items: flex-start; gap: var(--space-8); padding: var(--space-4) var(--space-8); color: var(--label); text-align: left; }
+.pine-problems .row:disabled { opacity: 1; }
+.pine-problems .tag, .pine-problems .is-muted { flex: none; }
+.pine-problem { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.pine-code > textarea { flex: 1; min-width: 0; padding: var(--space-10) var(--space-10) var(--space-10) 0; border: 0; background: none; outline: none; resize: none; color: var(--label); font: inherit; letter-spacing: 0; white-space: pre; tab-size: 4; user-select: text; }
+.pine-actions { align-items: center; margin-top: 0; }
+.pine-actions > .is-muted { flex: 1; min-width: 0; font-size: 12px; }

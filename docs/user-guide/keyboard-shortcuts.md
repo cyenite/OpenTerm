@@ -67,6 +67,14 @@ These work while a chart has the keyboard focus (click it first):
 | Alt+L and Alt+P | Logarithmic and percent price scale |
 | Shift-click | Measure (on an empty part of the chart) |
 
+## Pine script editor
+
+| Shortcut | Action |
+|---|---|
+| Ctrl+S | Save the script |
+| Tab and Shift+Tab | Indent and unindent the line or the selected lines |
+| Escape | Leave the code; again, close the editor |
+
 ## Mouse
 
 | Action | Result |

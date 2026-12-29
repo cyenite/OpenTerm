@@ -83,3 +83,31 @@ export function pineOverrides(inputs: readonly PineInput[], values: Record<strin
   }
   return overrides;
 }
+
+// Inputs by what the person sees, as PineTS's ids only count them (in_0, in_1): one added above
+// another moves every id below it. Repeats of a name are told apart by their order.
+function inputsByName(inputs: readonly PineInput[]): Map<string, StudyInput> {
+  const named = new Map<string, StudyInput>();
+  studyInputs(inputs).forEach((input, index) => {
+    const name = JSON.stringify([inputs[index].type, inputs[index].group ?? '', input.title]);
+    let count = 0;
+    while (named.has(`${name}${count}`)) count++;
+    named.set(`${name}${count}`, input);
+  });
+  return named;
+}
+
+// A chart's settings for a script carried over to its new version: what the person changed stays
+// with its input, and what they left alone takes the new version's default.
+export function carriedInputs(from: readonly PineInput[], to: readonly PineInput[], values: Readonly<Record<string, InputValue>>): Record<string, InputValue> {
+  const carried: Record<string, InputValue> = {};
+  const next = inputsByName(to);
+  for (const [name, input] of inputsByName(from)) {
+    const value = values[input.key];
+    const target = next.get(name);
+    if (value === undefined || value === input.default || !target) continue;
+    if (target.type === 'select' && !target.options?.includes(String(value))) continue;
+    carried[target.key] = value;
+  }
+  return carried;
+}

@@ -9,6 +9,8 @@ interface DialogProps {
   // A sheet with a header of its own (the order ticket) passes it here; it is still the handle
   // the sheet is dragged by.
   header?: ReactNode;
+  // For a dialog that has something to ask before it closes; it then closes itself.
+  onClose?: () => void;
   children: ReactNode;
 }
 
@@ -18,17 +20,17 @@ interface Offset {
 }
 
 // Outside clicks no longer dismiss a dialog: a stray click used to throw away a half-filled order ticket.
-export function Dialog({ title, width = 420, header, children }: DialogProps) {
+export function Dialog({ title, width = 420, header, onClose = closeDialog, children }: DialogProps) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startX: number; startY: number; origin: Offset } | null>(null);
   const [offset, setOffset] = useState<Offset>({ x: 0, y: 0 });
   const view = useSurface();
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && closeDialog();
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     view.addEventListener('keydown', onKey);
     return () => view.removeEventListener('keydown', onKey);
-  }, [view]);
+  }, [view, onClose]);
 
   const begin = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || (event.target as HTMLElement).closest('button, select, input')) return;
@@ -52,7 +54,7 @@ export function Dialog({ title, width = 420, header, children }: DialogProps) {
       <div ref={box} className={`dialog pop${header ? ' is-sheet' : ''}`} role="dialog" aria-modal="true" aria-label={title} style={{ width, transform: `translate(${offset.x}px, ${offset.y}px)` }}>
         <div className={`${header ? 'dialog-handle' : 'dialog-title'} is-draggable`} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={() => setOffset({ x: 0, y: 0 })}>
           {header ?? <h2 className="h2">{title}</h2>}
-          {!header && <button type="button" className="tbtn tap icon-button" onClick={closeDialog} aria-label="Close" title="Close (Esc)"><Glyph name="close" /></button>}
+          {!header && <button type="button" className="tbtn tap icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)"><Glyph name="close" /></button>}
         </div>
         <div className="dialog-body">{children}</div>
       </div>

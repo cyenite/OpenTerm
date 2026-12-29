@@ -39,6 +39,7 @@ const OrderDialog = onDemand(() => import('./components/dialogs/OrderDialog').th
 const ModifyPositionDialog = onDemand(() => import('./components/dialogs/ModifyDialogs').then((module) => module.ModifyPositionDialog), DialogFailure);
 const ModifyOrderDialog = onDemand(() => import('./components/dialogs/ModifyDialogs').then((module) => module.ModifyOrderDialog), DialogFailure);
 const IndicatorsDialog = onDemand(() => import('./components/dialogs/IndicatorsDialog').then((module) => module.IndicatorsDialog), DialogFailure);
+const PineEditorDialog = onDemand(() => import('./components/dialogs/PineEditorDialog').then((module) => module.PineEditorDialog), DialogFailure);
 const SymbolsDialog = onDemand(() => import('./components/dialogs/MiscDialogs').then((module) => module.SymbolsDialog), DialogFailure);
 const CloseByDialog = onDemand(() => import('./components/dialogs/CloseByDialog').then((module) => module.CloseByDialog), DialogFailure);
 const BacktestDialog = onDemand(() => import('./components/backtest/BacktestDialog').then((module) => module.BacktestDialog), DialogFailure);
@@ -85,6 +86,7 @@ function ActiveDialog({ dialog }: ActiveDialogProps) {
     case 'synthetics': return <SyntheticsDialog name={dialog.name} formula={dialog.formula} />;
     case 'calendar': return <EconomicCalendarDialog />;
     case 'indicators': return <IndicatorsDialog initialSection={dialog.section} />;
+    case 'pineEditor': return <PineEditorDialog scriptId={dialog.scriptId} />;
     case 'backtests': return <BacktestDialog />;
     case 'backtestPosition': return <BacktestPositionDialog ticket={dialog.ticket} />;
     case 'backtestOrderEdit': return <BacktestOrderEditDialog ticket={dialog.ticket} />;

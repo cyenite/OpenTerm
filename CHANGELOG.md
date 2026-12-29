@@ -8,6 +8,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A Pine script editor.** Write your own indicator with **New script** under Indicators > My scripts,
+  or press the pencil beside a saved script to change its code. Editing a script from TradingView saves a
+  copy of your own and leaves the original as it is. (issue #154)
+- **Checks while you write.** The editor marks the lines with problems and lists them: code that does not
+  compile, built-ins OpenTerm does not know, with the nearest spelling, and what a trial run on sample
+  prices stops at. The checks run on your computer with LuxAlgo's PineTS. A script with an error is not
+  saved.
+
+### Fixed
+
+- A new version of a Pine script keeps the settings you changed on the chart, even when the script adds
+  an input above them. Settings you left alone follow the new version's defaults.
+
 ## [2.8.0] - 2026-12-29
 
 ### Added

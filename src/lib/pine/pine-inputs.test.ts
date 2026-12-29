@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pineOverrides, readPineInputs, studyInputs } from './pine-inputs';
+import { carriedInputs, pineOverrides, readPineInputs, studyInputs } from './pine-inputs';
 
 // As PineTS 0.11.1's Indicator.getInputsMeta() reports them.
 const meta = [
@@ -30,4 +30,15 @@ test('Pine inputs become study inputs keyed by their PineTS id', () => {
 test('chart values go back to PineTS typed as the script declared them', () => {
   const inputs = readPineInputs(meta);
   assert.deepEqual(pineOverrides(inputs, { in_0: 14, in_3: 'Slow', in_4: '10', in_2: '#ff000080', other: 1 }), { in_0: 14, in_2: '#ff000080', in_3: 'Slow', in_4: 10 });
+});
+
+test('settings follow their input to a new version of the script', () => {
+  const length = { id: 'in_0', type: 'int', title: 'Length', defval: 20 };
+  const mode = { id: 'in_1', type: 'string', title: 'Mode', defval: 'Fast', options: ['Fast', 'Slow'] };
+  const next = [{ id: 'in_0', type: 'bool', title: 'Show', defval: true }, { ...length, id: 'in_1', defval: 50 }, { ...mode, id: 'in_2' }];
+  assert.deepEqual(carriedInputs([length, mode], next, { in_0: 20, in_1: 'Fast' }), {}, 'untouched settings take the new defaults');
+  assert.deepEqual(carriedInputs([length, mode], next, { in_0: 34, in_1: 'Slow' }), { in_1: 34, in_2: 'Slow' });
+  assert.deepEqual(carriedInputs([length, mode], [{ ...mode, id: 'in_0', options: ['Fast', 'Steady'] }], { in_0: 34, in_1: 'Slow' }), {}, 'a removed input or choice is dropped');
+  const twins = [length, { ...length, id: 'in_1' }];
+  assert.deepEqual(carriedInputs(twins, twins, { in_0: 20, in_1: 9 }), { in_1: 9 }, 'inputs of one name keep their order');
 });

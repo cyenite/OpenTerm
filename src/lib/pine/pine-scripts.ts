@@ -6,6 +6,7 @@ import { log, session } from '../session';
 import { Store } from '../store';
 import { resolverFor } from '../watchlists';
 import { newId, updateChart, workspace, type ChartConfig } from '../workspace';
+import { carriedInputs } from './pine-inputs';
 import { restorePineScripts, type PineOrigin, type PineScript } from './pine-record';
 import { inspectPine, setPineBarSource } from './pine-runtime';
 import { chartTimeframeOf, pineSourceProblem, pineStudyType, readPineHeader } from './pine-script';
@@ -116,17 +117,16 @@ export function findTradingViewScript(scriptId: string): PineScript | undefined 
   return pineScripts.get().scripts.find((script) => script.origin.kind === 'tradingview' && script.origin.scriptId === scriptId);
 }
 
-// Checks, reads, saves and registers a script. A script imported again from the same TradingView
-// page replaces the earlier copy and keeps its id, so charts showing it pick up the new version.
-// `isQuiet` leaves the list as it is, for a bulk import to refresh it in batches (`showPineScripts`).
-export async function importPineScript(source: string, origin: PineOrigin, isQuiet = false): Promise<PineScript> {
+// Checks, reads, saves and registers a script. With `replaced` it takes that script's
+// place, and charts showing it pick up the new version. `isQuiet` leaves the list as it is, for a
+// bulk import to refresh it in batches (`showPineScripts`).
+async function storePineScript(source: string, origin: PineOrigin, replaced?: PineScript, isQuiet = false): Promise<PineScript> {
   const problem = pineSourceProblem(source);
   if (problem) throw new Error(problem);
   const declaration = await inspectPine(source);
   const header = readPineHeader(source);
-  const existing = origin.kind === 'tradingview' ? findTradingViewScript(origin.scriptId) : undefined;
   const script: PineScript = {
-    id: existing?.id ?? newId(),
+    id: replaced?.id ?? newId(),
     name: declaration.title,
     shortName: declaration.shortTitle,
     // The copyright line names who the licence's attribution is owed to; the publisher may differ.
@@ -144,8 +144,27 @@ export async function importPineScript(source: string, origin: PineOrigin, isQui
   pending.set(script.id, script);
   if (!isQuiet) showPineScripts();
   // A chart keeps the definition its study was added with; new ids make charts add it afresh.
-  if (existing) forEachChartStudy(pineStudyType(script.id), (indicators, type) => indicators.map((indicator) => (indicator.kind === type ? { ...indicator, id: newId() } : indicator)));
+  if (replaced) {
+    forEachChartStudy(pineStudyType(script.id), (indicators, type) => indicators.map((indicator) => (
+      indicator.kind === type ? { ...indicator, id: newId(), params: carriedInputs(replaced.inputs, script.inputs, indicator.params) } : indicator
+    )));
+  }
   return script;
+}
+
+// A script imported again from the same TradingView page replaces the earlier copy.
+export function importPineScript(source: string, origin: PineOrigin, isQuiet = false): Promise<PineScript> {
+  const existing = origin.kind === 'tradingview' ? findTradingViewScript(origin.scriptId) : undefined;
+  return storePineScript(source, origin, existing, isQuiet);
+}
+
+// Saves what was written in the editor, over the script `id` names when it is the user's own. A
+// TradingView script is never written over: sync carries it as a reference to TradingView's
+// version, so another computer would fetch the original and lose the edit. The edit becomes a
+// script of the user's own, which travels with its source.
+export function saveOwnPineScript(source: string, id: string | null): Promise<PineScript> {
+  const existing = pineScripts.get().scripts.find((script) => script.id === id && script.origin.kind === 'pasted');
+  return storePineScript(source, { kind: 'pasted' }, existing);
 }
 
 export const pineScriptSource = (id: string): Promise<string> => sourceOf(id);
