@@ -3,13 +3,15 @@ import { measuredLabel, PriceScale, type ScaleMode } from './core/price-scale';
 import { TimeScale } from './core/time-scale';
 import { shiftTime, unshiftTime, type TimeOffset } from './core/time-offset';
 import { timeTicks } from './core/time-ticks';
+import { alignCloses, firstValue } from './core/comparison';
+import { TOUCH_SLOP, TouchGestures, type PinchStep } from './core/touch-gestures';
 import { barEnd, mergeDetail, nextReplayTime as replayTimeAfter, replayOpening, revealReplay } from './core/replay';
 import { isTimeframe, timeframeMs, timeUnits } from './core/timeframes';
 import { drawingToolInfo } from './drawings/catalogue';
 import { rebaseDrawings } from './drawings/history';
 import { applyDrawingFields, drawingFields, isShownOn, lookOf, templateOf, visibilityForInterval, withTemplate, type IntervalChoice } from './drawings/settings';
 import { alignTo45, hitShape, paintShapes, ShapeList, type Pt } from './drawings/shapes';
-import { styleFor, toolDefinitions, type CreateEnv, type ToolDefinition, type ToolEnv } from './drawings/tools';
+import { clicksOf, styleFor, toolDefinitions, type CreateEnv, type ToolDefinition, type ToolEnv } from './drawings/tools';
 import { applySettingsFields, backgroundGradientOf, defaultSettings, restoreSettings, settingsFields, themeSettings, type ChartSettings } from './settings';
 import { shiftOutput } from './studies/output';
 import { isVisibleColor, paintMarkers, paintObjects, paintTables, type StudyView } from './studies/paint';
@@ -129,8 +131,12 @@ export interface MeridianIndicator {
   type: string;
   title: string;
   inputs: Record<string, InputValue>;
+  isOverlay: boolean;
   isVisible: boolean;
 }
+
+// What a finger held on the empty chart starts: the crosshair, or a trend line drawn as it moves.
+export type HoldAction = 'crosshair' | 'line';
 
 export interface ReadoutRow {
   label: string;
@@ -200,6 +206,13 @@ export interface MeridianCrosshair {
   price: number | null;
 }
 
+// Another market drawn as a line over the price, both counted from the first bar on screen.
+export interface MeridianComparison {
+  symbol: string;
+  color: string;
+  label: string;
+}
+
 // Times (epoch ms) at the left and right edges of the plot.
 export interface MeridianTimeRange {
   from: number;
@@ -246,6 +259,21 @@ interface StudyState {
   // Aborts the study's requests once its bars no longer apply: another symbol or timeframe, or
   // the study removed.
   controller: AbortController | null;
+}
+
+interface Comparison {
+  market: MeridianComparison;
+  bars: Bar[];
+  // Closes on the chart's own bars, and what they were lined up for.
+  values: readonly (number | null)[];
+  alignedFor: string;
+  // Turns its prices into the chart's; null while it has none on screen.
+  factor: number | null;
+  revision: number;
+  generation: number;
+  isPaging: boolean;
+  isExhausted: boolean;
+  unsubscribe: (() => void) | null;
 }
 
 // A legend or data window value, with the plot it belongs to.
@@ -329,8 +357,11 @@ type Drag =
   | { kind: 'separator'; upper: Pane; lower: Pane; lastY: number }
   | { kind: 'move'; id: string; start: Pt; origin: { index: number; price: number }; items: { id: string; anchors: DrawingPoint[] }[]; hasMoved: boolean }
   | { kind: 'select-box'; start: Pt; current: Pt }
-  | { kind: 'anchor'; id: string; index: number }
-  | { kind: 'place'; startX: number; startY: number; hasMoved: boolean }
+  // `grip` is how far the point sits from what holds it: a finger picks a handle up from beside it.
+  | { kind: 'anchor'; id: string; index: number; grip: Pt }
+  // The crosshair steered by a finger anywhere on the plot, from `origin`.
+  | { kind: 'crosshair'; start: Pt; origin: Pt }
+  | { kind: 'place'; start: Pt }
   | { kind: 'freehand' }
   | { kind: 'zoom'; start: Pt; current: Pt };
 
@@ -371,15 +402,25 @@ const ZOOM_EASE_MS = 45;
 const ZOOM_REST = 0.004;
 const ZOOM_BUTTON_NOTCHES = 2.4;
 const RETURN_MS = 360;
-// A finger held this long within TOUCH_SLOP pixels shows the crosshair instead of panning.
-const TOUCH_PRESS_MS = 400;
-const TOUCH_SLOP = 8;
+// How far from a line, a handle's edge and a pane's border a finger still picks it up. The first two
+// are TradingView's.
+const TOUCH_REACH = 13;
+const TOUCH_HANDLE_REACH = HANDLE_RADIUS + TOUCH_REACH;
+const TOUCH_BORDER_REACH = 8;
+// How near a path's end, or a polyline's start, a press finishes it.
+const PATH_END_REACH = 5;
+const BORDER_REACH = 3;
+// Browsers follow a touch with mouse events of their own for this long.
+const TOUCH_ECHO_MS = 800;
 const NARROW_PLOT = 380;
 
 let nextChartId = 0;
 
 // Copied drawings, shared by every chart in the window so they can be pasted into another.
 let clipboard: SerializedDrawing[] = [];
+
+// The one chart in the window whose crosshair stays up without a finger on it.
+let crosshairOwner: MeridianChart | null = null;
 
 // The look each tool's next drawing starts with, when the host keeps none: shared by the charts in
 // the window, as TradingView applies a restyle to every later drawing of that tool.
@@ -517,11 +558,50 @@ export class MeridianChart {
   private zoomPending = 0;
   private zoomAnchorX = 0;
   private pointerTime = 0;
-  private pinch: { distance: number; midX: number } | null = null;
-  private pressTimer?: ReturnType<typeof setTimeout>;
-  private pressStart: Pt | null = null;
-  private isTouchCrosshair = false;
-  private readonly touches = new Map<number, Pt>();
+  private touchedAt = -Infinity;
+  private touchDown: PointerEvent | null = null;
+  // The pane whose price axis two fingers are on; null when they are on the plot.
+  private pinchPane: Pane | null = null;
+  // The crosshair stays where a finger left it: after a long press, or to aim a drawing's points.
+  private isCrosshairHeld = false;
+  // It was steered since the last point, so the next tap places the point there.
+  private isAimed = false;
+  private isGlideCaught = false;
+  private holdAction: HoldAction = 'crosshair';
+  // A finger held to draw: the line starts under it once it moves.
+  private isHeldToDraw = false;
+  private isHoldTool = false;
+  private isPlacingPress = false;
+  private readonly gestures = new TouchGestures({
+    press: () => this.onTouchPress(),
+    tap: (p) => this.onTouchTap(p),
+    doubleTap: (p) => this.onTouchDoubleTap(p),
+    longPress: (p) => this.onTouchLongPress(p),
+    dragStart: (from, p, time, isAfterPinch) => {
+      this.pointerTime = time;
+      this.startTouchDrag(from, p, isAfterPinch);
+      this.showTouchDrag(p);
+    },
+    drag: (p, time) => {
+      this.pointerTime = time;
+      if (this.drag) this.continueDrag(this.drag, p);
+      this.showTouchDrag(p);
+    },
+    dragEnd: (p, time) => {
+      const drag = this.drag;
+      this.drag = null;
+      if (drag) this.finishDrag(drag, p, time);
+      this.putHoldToolAway();
+      this.restHover();
+    },
+    canPinch: () => !this.drag || ['pan', 'crosshair', 'price-axis', 'time-axis'].includes(this.drag.kind),
+    pinchStart: (a, b) => this.startPinch(a, b),
+    pinch: (step) => this.continuePinch(step),
+    cancel: () => {
+      this.cancelDrag();
+      this.putHoldToolAway();
+    },
+  });
   private isAway = false;
   private isCrosshairFrame = false;
   private clockOffsetMs = 0;
@@ -556,6 +636,7 @@ export class MeridianChart {
   private externalCrosshair: MeridianCrosshair | null = null;
   private requestedView: ViewRequest | null = null;
   private priceFocus: MeridianPriceFocus | null = null;
+  private comparisons: Comparison[] = [];
   private emittedRange: MeridianTimeRange | null = null;
   private emittedSpacing = 0;
   private contextHandlers = new Set<(info: MeridianContextInfo, event: MouseEvent) => boolean>();
@@ -563,6 +644,7 @@ export class MeridianChart {
     hover: new Set<(hover: MeridianHover) => void>(),
     indicators: new Set<() => void>(),
     drawings: new Set<() => void>(),
+    selection: new Set<(id: string | null) => void>(),
     tool: new Set<(type: string | null) => void>(),
     drawingTools: new Set<(tools: MeridianDrawingTools) => void>(),
     settings: new Set<() => void>(),
@@ -635,7 +717,7 @@ export class MeridianChart {
     this.syncViewBar(true);
 
     this.toolbar = new DrawingToolbar(this.root, this.main, {
-      selectTool: (type) => this.applyTool(type, true),
+      selectTool: (type) => { this.applyTool(type, true); this.aimTool(); },
       selectCursor: (mode) => { this.setCursorMode(mode); this.applyTool(null, true); },
       setMagnet: (mode) => { this.magnet = mode; this.syncToolbar(); },
       toggleStayMode: () => { this.isStayMode = !this.isStayMode; this.syncToolbar(); },
@@ -697,11 +779,13 @@ export class MeridianChart {
   destroy(): void {
     this.generation++;
     for (const study of this.studies) study.controller?.abort();
+    this.setComparisons([]);
     this.view.cancelAnimationFrame(this.frame);
     this.view.cancelAnimationFrame(this.liveFrame);
     this.stopMotion();
     clearInterval(this.countdownTimer);
-    clearTimeout(this.pressTimer);
+    this.gestures.cancel();
+    if (crosshairOwner === this) crosshairOwner = null;
     this.unsubscribe?.();
     this.loadRetry.cancel();
     this.closeDialog?.();
@@ -744,6 +828,7 @@ export class MeridianChart {
       kept.isPositionPending = true;
     }
     const isNewSymbol = symbol !== this.symbol;
+    if (!this.tool) this.dropCrosshair();
     this.symbol = symbol;
     this.timeframe = timeframe;
     this.interval = timeframeMs(timeframe);
@@ -817,6 +902,24 @@ export class MeridianChart {
 
   setPriceLines(lines: MeridianPriceLine[]): void {
     this.priceLines = lines;
+    this.invalidate();
+  }
+
+  // Lines of other markets over the price. They read best on a percent scale, which the host picks.
+  setComparisons(markets: readonly MeridianComparison[]): void {
+    const kept = new Map(this.comparisons.map((comparison) => [comparison.market.symbol, comparison]));
+    this.comparisons = markets.map((market) => {
+      const known = kept.get(market.symbol);
+      kept.delete(market.symbol);
+      if (known) return Object.assign(known, { market });
+      const added: Comparison = { market, bars: [], values: [], alignedFor: '', factor: null, revision: 0, generation: 0, isPaging: false, isExhausted: false, unsubscribe: null };
+      this.loadComparison(added);
+      return added;
+    });
+    for (const comparison of kept.values()) {
+      comparison.generation++;
+      comparison.unsubscribe?.();
+    }
     this.invalidate();
   }
 
@@ -1076,7 +1179,7 @@ export class MeridianChart {
       return {
         ...structuredClone(drawing),
         id: this.newDrawingId(),
-        anchors: drawing.anchors.map((anchor) => ({ time: shift ? this.timeScale.timeAt(this.timeScale.indexOf(anchor.time) + shift) : anchor.time, price: anchor.price })),
+        anchors: shift ? this.shiftedAnchors(drawing.type, drawing.anchors, shift, 0) : structuredClone(drawing.anchors),
         locked: false,
         zIndex: ++top,
         createdAt: Date.now(),
@@ -1194,6 +1297,7 @@ export class MeridianChart {
   selectReplayStart(): void {
     const replay = this.replay;
     if (replay?.isSelecting || !this.barList.length) return;
+    this.dropCrosshair();
     if (replay) {
       this.stopReplayTimer();
       replay.isPlaying = false;
@@ -1311,7 +1415,11 @@ export class MeridianChart {
   // ── Studies ─────────────────────────────────────────────────────────────
 
   indicators(): MeridianIndicator[] {
-    return this.studies.map((study) => ({ id: study.id, type: study.definition.type, title: study.definition.title, inputs: { ...study.inputs }, isVisible: study.isVisible }));
+    return this.studies.map((study) => this.describeStudy(study));
+  }
+
+  private describeStudy(study: StudyState): MeridianIndicator {
+    return { id: study.id, type: study.definition.type, title: study.definition.title, inputs: { ...study.inputs }, isOverlay: study.paneId === 'price', isVisible: study.isVisible };
   }
 
   // A study's latest plots: values[i] belongs to bars()[i] for the first `bars` bars. A study the
@@ -1328,7 +1436,7 @@ export class MeridianChart {
     const study = this.addStudy(type, inputs, `study-${++this.seq}`, isVisible)!;
     this.emit('indicators');
     this.resize();
-    return { id: study.id, type, title: study.definition.title, inputs: { ...study.inputs }, isVisible };
+    return this.describeStudy(study);
   }
 
   removeIndicator(id: string): void {
@@ -1465,10 +1573,39 @@ export class MeridianChart {
     return () => this.listeners.drawings.delete(listener);
   }
 
+  selectedDrawing(): string | null {
+    return this.selectedId;
+  }
+
+  // For a host's own list of drawings and studies.
+  selectDrawing(id: string | null): void {
+    this.select(id !== null && this.drawingList.some((drawing) => drawing.id === id) ? id : null);
+  }
+
+  toggleDrawing(id: string, key: 'visible' | 'locked'): void {
+    this.patchDrawing(id, (drawing) => ({ [key]: !drawing[key] }));
+  }
+
+  toggleIndicator(id: string): void {
+    this.toggleStudy(id);
+  }
+
+  onSelectionChange(listener: (id: string | null) => void): () => void {
+    this.listeners.selection.add(listener);
+    return () => { this.listeners.selection.delete(listener); };
+  }
+
+  setHoldAction(action: HoldAction): void {
+    this.holdAction = action;
+  }
+
   // The anchor being placed or dragged, for a touch magnifier; null when no anchor is in hand.
   activeAnchor(): DrawingPoint | null {
     const drag = this.drag;
-    if (drag?.kind === 'anchor') return this.drawingList.find((drawing) => drawing.id === drag.id)?.anchors[drag.index] ?? null;
+    if (drag?.kind === 'anchor') {
+      const drawing = this.drawingList.find((candidate) => candidate.id === drag.id);
+      return (drawing && this.handleAnchors(drawing)[drag.index]) ?? null;
+    }
     if (this.draft && (drag?.kind === 'place' || drag?.kind === 'freehand')) return this.draft.anchors[this.draft.anchors.length - 1] ?? null;
     return null;
   }
@@ -1506,6 +1643,7 @@ export class MeridianChart {
 
   setTool(type: string | null): void {
     this.applyTool(type, false);
+    this.aimTool();
   }
 
   onToolChange(listener: (type: string | null) => void): () => void {
@@ -1535,6 +1673,7 @@ export class MeridianChart {
     this.livePrice = null;
     this.refining = Promise.resolve();
     this.recomputeStudies();
+    for (const comparison of this.comparisons) this.loadComparison(comparison);
     this.invalidate();
     const range: BarRange = { limit: this.depth, isDraft: !this.replay };
     let bars: Bar[] = [];
@@ -1582,6 +1721,74 @@ export class MeridianChart {
     this.updateDisplayBars();
     this.recomputeStudies();
     this.invalidate();
+  }
+
+  private loadComparison(comparison: Comparison): void {
+    const { symbol } = comparison.market;
+    const generation = ++comparison.generation;
+    comparison.unsubscribe?.();
+    Object.assign(comparison, { bars: [], values: [], alignedFor: '', factor: null, isPaging: false, isExhausted: false });
+    comparison.unsubscribe = this.provider.subscribe?.(symbol, this.timeframe, (bar) => {
+      if (generation !== comparison.generation || !comparison.bars.length || !mergeLiveBar(comparison.bars, bar, null, this.interval)) return;
+      comparison.revision++;
+      this.invalidate();
+    }) ?? null;
+    void this.pageComparison(comparison);
+  }
+
+  private async pageComparison(comparison: Comparison): Promise<void> {
+    const { generation, bars, market } = comparison;
+    const oldest = bars[0]?.time;
+    comparison.isPaging = true;
+    const page = await this.provider.getBars(market.symbol, this.timeframe, { limit: this.pageBars, ...(oldest === undefined ? {} : { to: oldest }) }).catch((): Bar[] => []);
+    if (generation !== comparison.generation) return;
+    const older = page.filter((bar) => oldest === undefined || bar.time < oldest).sort((left, right) => left.time - right.time);
+    comparison.bars = [...older, ...comparison.bars];
+    comparison.isExhausted = !older.length;
+    comparison.isPaging = false;
+    comparison.revision++;
+    this.invalidate();
+  }
+
+  // Runs before each fit: lines every comparison up with the bars on the chart, and reads more of its
+  // history while the chart's reaches further back.
+  private alignComparisons(from: number): void {
+    const first = this.barList[0].time;
+    const until = this.replay?.time ?? Infinity;
+    const base = this.panes[0].scale.base;
+    for (const comparison of this.comparisons) {
+      const isShort = !comparison.bars.length || comparison.bars[0].time > first;
+      if (isShort && !comparison.isPaging && !comparison.isExhausted) void this.pageComparison(comparison);
+      const wanted = `${comparison.revision}:${this.barList.length}:${first}:${until}`;
+      if (wanted !== comparison.alignedFor) {
+        comparison.values = alignCloses(comparison.bars, this.barList.map((bar) => bar.time), this.interval, until);
+        comparison.alignedFor = wanted;
+      }
+      const start = firstValue(comparison.values, from);
+      comparison.factor = start === null ? null : base / start;
+    }
+  }
+
+  private comparisonPrice({ values, factor }: Comparison, index: number): number | null {
+    const value = values[index];
+    return value === null || value === undefined || factor === null ? null : value * factor;
+  }
+
+  private paintComparisons(pane: Pane, from: number, to: number): void {
+    const ctx = this.context;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    for (const comparison of this.comparisons) {
+      ctx.strokeStyle = comparison.market.color;
+      ctx.beginPath();
+      let isDrawing = false;
+      for (let index = Math.max(0, from - 1); index <= Math.min(this.barList.length - 1, to + 1); index++) {
+        const price = this.comparisonPrice(comparison, index);
+        if (price !== null) ctx[isDrawing ? 'lineTo' : 'moveTo'](this.timeScale.indexToX(index), pane.scale.priceToY(price));
+        isDrawing = price !== null;
+      }
+      ctx.stroke();
+    }
   }
 
   private replaceBars(bars: readonly Bar[]): void {
@@ -1809,6 +2016,7 @@ export class MeridianChart {
     if (this.overlay.width !== width) this.overlay.width = width;
     if (this.overlay.height !== height) this.overlay.height = height;
     this.layout();
+    if (this.isCrosshairHeld && this.hover) this.hover = this.withinPlot(this.hover);
     this.render();
   }
 
@@ -2030,6 +2238,7 @@ export class MeridianChart {
     if (next === this.tool && !this.draft) return;
     this.tool = next;
     this.draft = null;
+    this.dropCrosshair();
     if (next) this.select(null);
     this.syncToolbar();
     this.updateCursor();
@@ -2075,7 +2284,10 @@ export class MeridianChart {
   }
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (event.pointerType === 'touch' && this.touchDown(event)) return;
+    if (event.pointerType === 'touch') {
+      this.onTouch(event);
+      return;
+    }
     this.stopMotion();
     this.closeTextEditor(true);
     this.main.focus({ preventScroll: true });
@@ -2084,20 +2296,16 @@ export class MeridianChart {
     this.isCtrlDown = event.ctrlKey || event.metaKey;
     this.isShiftDown = event.shiftKey;
     this.canvas.setPointerCapture(event.pointerId);
+    this.dropCrosshair();
     this.removeTransient();
-    const timeAxisTop = this.height - TIME_AXIS_HEIGHT;
-    if (p.y >= timeAxisTop) {
-      if (p.x < this.plotWidth) this.drag = { kind: 'time-axis', startX: p.x, spacing: this.timeScale.spacing };
+    this.isPlacingPress = false;
+    if (this.isOnAxis(p)) {
+      this.drag = this.axisDrag(p, p);
       return;
     }
-    if (p.x >= this.plotWidth) {
-      const pane = this.paneAt(p.y);
-      if (pane) this.drag = { kind: 'price-axis', pane, startY: p.y, span: pane.scale.max - pane.scale.min };
-      return;
-    }
-    const separator = this.panes.findIndex((pane, index) => index > 0 && Math.abs(p.y - pane.top) <= 3);
-    if (separator > 0 && !this.tool) {
-      this.drag = { kind: 'separator', upper: this.panes[separator - 1], lower: this.panes[separator], lastY: p.y };
+    const border = this.tool ? null : this.borderDrag(p, p, BORDER_REACH);
+    if (border) {
+      this.drag = border;
       return;
     }
     const pane = this.paneAt(p.y)!;
@@ -2110,36 +2318,21 @@ export class MeridianChart {
     if (!this.tool && event.shiftKey && pane === this.panes[0] && !this.hoverTarget(p)) this.applyTool(MEASURE, true);
     if (this.tool) {
       if (pane !== this.panes[0]) return;
+      this.isPlacingPress = true;
       this.startPlacing(p);
       return;
     }
     if (this.cursorMode === 'eraser') {
-      const hit = this.hitDrawing(p);
-      if (hit && !hit.locked && !this.isLocked) this.removeDrawing(hit.id);
+      this.erase(this.hitDrawing(p));
       return;
     }
     const target = pane === this.panes[0] ? this.hoverTarget(p) : null;
-    const hit = target && this.drawingList.find((drawing) => drawing.id === target.id);
-    if (hit && this.isCtrlDown) {
-      this.toggleSelected(hit.id);
+    if (target && this.isCtrlDown) {
+      this.toggleSelected(target.id);
       return;
     }
-    if (hit && target.handle !== null) {
-      this.select(hit.id);
-      this.dragBefore = this.snapshot();
-      this.drag = { kind: 'anchor', id: hit.id, index: target.handle };
-      this.canvas.style.cursor = this.dragCursor(hit, target.handle);
-      return;
-    }
-    if (hit) {
-      // A drawing among several selected moves them all.
-      if (!this.selection.has(hit.id) || this.selection.size < 2) this.select(hit.id);
-      const items = this.selectedDrawings().filter((drawing) => !drawing.locked).map((drawing) => ({ id: drawing.id, anchors: structuredClone(drawing.anchors) }));
-      if (items.length && !this.isLocked) {
-        this.dragBefore = this.snapshot();
-        this.drag = { kind: 'move', id: hit.id, start: p, origin: { index: this.timeScale.xToIndex(p.x), price: this.panes[0].scale.yToPrice(p.y) }, items, hasMoved: false };
-        this.canvas.style.cursor = 'grabbing';
-      }
+    if (target) {
+      this.grab(target, p, { x: 0, y: 0 });
       return;
     }
     if (this.isCtrlDown && pane === this.panes[0]) {
@@ -2147,15 +2340,63 @@ export class MeridianChart {
       return;
     }
     this.select(null);
-    this.drag = { kind: 'pan', lastX: p.x, lastY: p.y, pane, trail: [] };
+    this.drag = this.panDrag(p, pane);
     this.canvas.style.cursor = 'grabbing';
   };
 
+  private isOnAxis(p: Pt): boolean {
+    return p.x >= this.plotWidth || p.y >= this.height - TIME_AXIS_HEIGHT;
+  }
+
+  // What a drag that went down at `at` does, counted from `start`. The two are apart for a finger,
+  // whose drag is recognised only after a few pixels: counted from `at`, the chart would jump.
+  private axisDrag(at: Pt, start: Pt): Drag | null {
+    if (at.y >= this.height - TIME_AXIS_HEIGHT) return at.x < this.plotWidth ? { kind: 'time-axis', startX: start.x, spacing: this.timeScale.spacing } : null;
+    const pane = this.paneAt(at.y);
+    return pane ? { kind: 'price-axis', pane, startY: start.y, span: pane.scale.max - pane.scale.min } : null;
+  }
+
+  private borderDrag(at: Pt, start: Pt, reach: number): Drag | null {
+    const lower = this.panes.findIndex((pane, index) => index > 0 && Math.abs(at.y - pane.top) <= reach);
+    return lower > 0 ? { kind: 'separator', upper: this.panes[lower - 1], lower: this.panes[lower], lastY: start.y } : null;
+  }
+
+  private panDrag(start: Pt, pane: Pane): Drag {
+    return { kind: 'pan', lastX: start.x, lastY: start.y, pane, trail: [] };
+  }
+
+  private erase(drawing: SerializedDrawing | null): void {
+    if (drawing && !drawing.locked && !this.isLocked) this.removeDrawing(drawing.id);
+  }
+
+  // Selects a drawing and starts moving it, or the handle it is held by.
+  private grab(target: HoverTarget, p: Pt, grip: Pt): void {
+    const { id, handle } = target;
+    if (handle !== null) {
+      this.select(id);
+      this.dragBefore = this.snapshot();
+      this.drag = { kind: 'anchor', id, index: handle, grip };
+      this.canvas.style.cursor = this.dragCursor(this.selected()!, handle);
+      return;
+    }
+    // A drawing among several selected moves them all.
+    if (!this.selection.has(id) || this.selection.size < 2) this.select(id);
+    const items = this.selectedDrawings().filter((drawing) => !drawing.locked).map((drawing) => ({ id: drawing.id, anchors: structuredClone(drawing.anchors) }));
+    if (!items.length || this.isLocked) return;
+    this.dragBefore = this.snapshot();
+    this.drag = { kind: 'move', id, start: p, origin: { index: this.timeScale.xToIndex(p.x), price: this.panes[0].scale.yToPrice(p.y) }, items, hasMoved: false };
+    this.canvas.style.cursor = 'grabbing';
+  }
+
   private onPointerMove = (event: PointerEvent): void => {
-    if (event.pointerType === 'touch' && this.touchMove(event)) return;
+    if (event.pointerType === 'touch') {
+      this.onTouch(event);
+      return;
+    }
     const p = this.point(event);
     this.isCtrlDown = event.ctrlKey || event.metaKey;
     this.isShiftDown = event.shiftKey;
+    this.dropCrosshair();
     this.hover = p;
     const drag = this.drag;
     const hovered = this.hovered;
@@ -2168,14 +2409,29 @@ export class MeridianChart {
   };
 
   private onPointerUp = (event: PointerEvent): void => {
-    if (event.pointerType === 'touch' && this.touchUp(event)) return;
+    if (event.pointerType === 'touch') {
+      this.onTouch(event);
+      return;
+    }
     const drag = this.drag;
-    this.drag = null;
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+    if (event.type === 'pointercancel') {
+      this.cancelDrag();
+      return;
+    }
+    this.drag = null;
     if (!drag) return;
     const p = this.point(event);
+    this.finishDrag(drag, p, event.timeStamp);
+    if (!this.tool) this.updateHoverCursor(p);
+    this.invalidate();
+  };
+
+  private finishDrag(drag: Drag, p: Pt, releasedAt: number): void {
     if (drag.kind === 'place') {
-      if (drag.hasMoved && this.draft) this.fixDraftAnchor(p);
+      // As in TradingView a point is set by a press, never by letting go: a click that slips would
+      // set two. Only a line held out with a finger ends where it lifts.
+      if (this.isHoldTool && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 4) this.fixDraftAnchor(p);
     } else if (drag.kind === 'freehand' && this.draft) {
       this.commit(this.draft.type, this.draft.anchors, true);
       this.draft = null;
@@ -2191,115 +2447,311 @@ export class MeridianChart {
       this.zoomToBox(drag.start, drag.current);
     } else if (drag.kind === 'select-box') {
       this.selectInBox(drag.start, drag.current);
-    } else if (drag.kind === 'pan' && event.type === 'pointerup' && !this.tool && !this.draft) {
+    } else if (drag.kind === 'pan' && !this.tool && !this.draft) {
       this.emitTimeClick(p);
-      this.glide(drag.trail, event.timeStamp);
+      this.glide(drag.trail, releasedAt);
     }
-    if (!this.tool) this.updateHoverCursor(p);
-    this.invalidate();
-  };
-
-  // Touch: a second finger turns a pan into a pinch that zooms the time axis around the fingers'
-  // midpoint, and a finger held still on the chart shows the crosshair, which then follows it
-  // until it lifts. True when the event was handled here.
-  private touchDown(event: PointerEvent): boolean {
-    const p = this.point(event);
-    this.touches.set(event.pointerId, p);
-    clearTimeout(this.pressTimer);
-    if (this.touches.size === 2) {
-      const [a, b] = [...this.touches.values()];
-      this.drag = null;
-      this.stopMotion();
-      this.isTouchCrosshair = false;
-      this.hover = null;
-      this.pinch = { distance: Math.max(1, Math.abs(a.x - b.x)), midX: (a.x + b.x) / 2 };
-      this.emitHover();
-      this.invalidate();
-      this.canvas.setPointerCapture(event.pointerId);
-      return true;
-    }
-    if (this.touches.size > 2) return true;
-    // With a drawing tool armed a still finger is placing an anchor, not asking for the crosshair.
-    if (this.tool || this.draft || this.replay?.isSelecting) return false;
-    this.pressStart = p;
-    this.pressTimer = setTimeout(() => this.startTouchCrosshair(), TOUCH_PRESS_MS);
-    return false;
   }
 
-  private touchMove(event: PointerEvent): boolean {
-    if (!this.touches.has(event.pointerId)) return false;
-    const p = this.point(event);
-    this.touches.set(event.pointerId, p);
-    if (this.pressStart && Math.hypot(p.x - this.pressStart.x, p.y - this.pressStart.y) > TOUCH_SLOP) {
-      clearTimeout(this.pressTimer);
-      this.pressStart = null;
-    }
-    if (this.pinch && this.touches.size >= 2) {
-      const [a, b] = [...this.touches.values()];
-      const distance = Math.max(1, Math.abs(a.x - b.x));
-      const midX = (a.x + b.x) / 2;
-      this.requestedView = null;
-      this.timeScale.pan(midX - this.pinch.midX);
-      this.timeScale.zoom(distance / this.pinch.distance, Math.max(1, Math.min(midX, this.plotWidth - 2)));
-      this.pinch = { distance, midX };
-      this.invalidate();
-      return true;
-    }
-    if (this.isTouchCrosshair) {
-      this.hover = p;
-      this.emitHover();
-      this.invalidate();
-      return true;
-    }
-    // Without a held finger, a touch pans without showing the crosshair.
-    if (this.drag) {
-      this.pointerTime = event.timeStamp;
-      this.continueDrag(this.drag, p);
-      this.invalidate();
-      return true;
-    }
-    return false;
-  }
-
-  private touchUp(event: PointerEvent): boolean {
-    if (!this.touches.delete(event.pointerId)) return false;
-    clearTimeout(this.pressTimer);
-    this.pressStart = null;
-    if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
-    if (this.pinch) {
-      if (!this.touches.size) this.pinch = null;
-      return true;
-    }
-    if (this.isTouchCrosshair) {
-      this.isTouchCrosshair = false;
-      this.drag = null;
-      this.hover = null;
-      this.emitHover();
-      this.invalidate();
-      return true;
-    }
-    return false;
-  }
-
-  private startTouchCrosshair(): void {
-    if (!this.pressStart || this.touches.size !== 1 || this.drag?.kind !== 'pan') return;
+  // The system took the pointer away mid-drag: a drawing goes back to where it was, and a stroke is
+  // dropped.
+  private cancelDrag(): void {
+    const drag = this.drag;
     this.drag = null;
-    this.isTouchCrosshair = true;
-    this.hover = this.pressStart;
-    this.pressStart = null;
+    if (drag?.kind === 'freehand') this.draft = null;
+    if (this.dragBefore) {
+      this.drawingList = this.dragBefore.drawings;
+      this.dragBefore = null;
+      this.keepSelection();
+    }
+    this.restHover();
+  }
+
+  // ── Touch ───────────────────────────────────────────────────────────────
+
+  // As TradingView's phone chart: a drag scrolls the chart whatever is under the finger, and only a
+  // drawing selected with a tap can be moved. A long press puts up a crosshair that stays until the
+  // next tap and is steered from anywhere, so the finger never covers what it points at. A drawing's
+  // points are aimed with the same crosshair.
+  private onTouch(event: PointerEvent): void {
+    const p = this.point(event);
+    const { pointerId, timeStamp } = event;
+    this.touchedAt = timeStamp;
+    switch (event.type) {
+      case 'pointerdown':
+        this.isCtrlDown = false;
+        this.isShiftDown = event.shiftKey;
+        this.touchDown = event;
+        this.canvas.setPointerCapture(pointerId);
+        this.gestures.down(pointerId, p, event.isPrimary);
+        return;
+      case 'pointermove':
+        this.gestures.move(pointerId, p, timeStamp);
+        return;
+      case 'pointercancel':
+        this.gestures.cancel();
+        return;
+      default:
+        this.gestures.up(pointerId, p, timeStamp);
+    }
+  }
+
+  // Mouse events a browser makes up from a touch, which the gestures have already answered.
+  private isTouchEcho(event: MouseEvent): boolean {
+    return (event as Partial<PointerEvent>).pointerType === 'touch' || this.gestures.isActive || event.timeStamp - this.touchedAt < TOUCH_ECHO_MS;
+  }
+
+  // A held line is one line, whether or not tools stay in hand.
+  private putHoldToolAway(): void {
+    if (!this.isHoldTool) return;
+    this.isHoldTool = false;
+    this.applyTool(null, true);
+  }
+
+  private onTouchPress(): void {
+    this.isHeldToDraw = false;
+    this.isGlideCaught = this.motion === 'glide';
+    this.stopMotion();
+    this.closeTextEditor(true);
+    this.main.focus({ preventScroll: true });
+    this.hovered = null;
+    if (crosshairOwner !== this) crosshairOwner?.dropCrosshair();
+  }
+
+  private onTouchTap(p: Pt): void {
+    // The tap that stops a gliding chart does nothing else.
+    if (this.isGlideCaught || this.isOnAxis(p)) return;
+    if (this.replay?.isSelecting) {
+      if (this.barList.length) this.pickReplayStart(this.timeScale.barAt(p.x));
+      return;
+    }
+    this.removeTransient();
+    if (this.tool) {
+      this.placeByTap(p);
+      return;
+    }
+    if (this.isCrosshairHeld) {
+      this.dropCrosshair();
+      return;
+    }
+    const hit = this.paneAt(p.y) === this.panes[0] ? this.touchHit(p) : null;
+    if (this.cursorMode === 'eraser') {
+      this.erase(hit);
+      return;
+    }
+    this.select(hit?.id ?? null);
+    if (!hit) this.emitTimeClick(p);
+  }
+
+  private onTouchDoubleTap(p: Pt): void {
+    if (this.isGlideCaught) return;
+    if (!this.tool || this.draft?.definition.anchors === 'multi' || this.isOnAxis(p)) this.actOnDouble(p, () => this.touchHit(p));
+  }
+
+  private onTouchLongPress(p: Pt): boolean {
+    if (this.isOnAxis(p)) {
+      this.openMenuAt(this.touchDown!, p, null);
+      return true;
+    }
+    if (this.tool || this.draft || this.replay?.isSelecting || !this.barList.length) return false;
+    const target = this.touchTarget(p);
+    // Held again with the crosshair up, the finger asks for the menu, as a right-click does.
+    if (target || this.isCrosshairHeld) {
+      this.openMenuAt(this.touchDown!, p, target ? this.drawingList.find((drawing) => drawing.id === target.id)! : this.touchHit(p));
+      return true;
+    }
+    this.select(null);
+    if (this.holdAction === 'line' && this.paneAt(p.y) === this.panes[0]) this.isHeldToDraw = true;
+    else this.raiseCrosshair(p);
+    return true;
+  }
+
+  private startTouchDrag(from: Pt, p: Pt, isAfterPinch: boolean): void {
+    const [pricePane] = this.panes;
+    const pane = this.paneAt(from.y);
+    if (this.isHeldToDraw && !isAfterPinch) {
+      this.isHeldToDraw = false;
+      this.isHoldTool = true;
+      this.tool = 'trend-line';
+      this.emitTool();
+      this.startPlacing(from);
+      if (this.drag) this.continueDrag(this.drag, p);
+      return;
+    }
+    if (this.isOnAxis(from)) {
+      this.drag = isAfterPinch ? null : this.axisDrag(from, p);
+      return;
+    }
+    if (isAfterPinch) {
+      this.drag = pane ? this.panDrag(p, pane) : null;
+      return;
+    }
+    if (this.tool === ZOOM) {
+      this.drag = { kind: 'zoom', start: from, current: p };
+      return;
+    }
+    if (this.tool && this.isStrokeTool()) {
+      if (pane !== pricePane) return;
+      this.startPlacing(from);
+      if (this.drag) this.continueDrag(this.drag, p);
+      return;
+    }
+    if (this.tool || this.isCrosshairHeld) {
+      if (!this.isCrosshairHeld) this.raiseCrosshair(p);
+      this.isAimed = true;
+      this.drag = { kind: 'crosshair', start: p, origin: this.hover! };
+      return;
+    }
+    const border = this.borderDrag(from, p, TOUCH_BORDER_REACH);
+    if (border) {
+      this.drag = border;
+      return;
+    }
+    const target = this.touchTarget(from);
+    if (target) {
+      const held = target.handle === null ? p : this.handlePoints(this.drawingList.find((drawing) => drawing.id === target.id)!)[target.handle];
+      this.grab(target, p, { x: held.x - p.x, y: held.y - p.y });
+      return;
+    }
+    this.drag = pane ? this.panDrag(p, pane) : null;
+  }
+
+  // A dragged handle carries the crosshair, so its price and time can be read off the axes.
+  private showTouchDrag(p: Pt): void {
+    const drag = this.drag;
+    if (drag?.kind === 'anchor') this.hover = this.withinPlot({ x: p.x + drag.grip.x, y: p.y + drag.grip.y });
+    else if (this.isCrosshairHeld && this.draft && this.hover) this.moveDraftAnchor(this.hover);
     this.emitHover();
     this.invalidate();
   }
 
-  private onPointerLeave = (): void => {
-    if (this.drag) return;
+  // After a touch the crosshair goes, unless it is one that stays.
+  private restHover(): void {
+    if (!this.isCrosshairHeld) this.hover = null;
+    this.emitHover();
+    this.invalidate();
+  }
+
+  private startPinch(a: Pt, b: Pt): void {
+    this.drag = null;
+    this.pinchPane = a.x >= this.plotWidth && b.x >= this.plotWidth ? this.paneAt((a.y + b.y) / 2) ?? null : null;
+    this.restHover();
+  }
+
+  // On the plot two fingers zoom time around the point between them and carry it along; on the price
+  // axis they stretch prices.
+  private continuePinch({ x, y, dx, dy, scale }: PinchStep): void {
+    if (this.pinchPane) this.pinchPane.scale.stretch(1 / scale);
+    else {
+      this.requestedView = null;
+      this.timeScale.pan(dx);
+      this.timeScale.zoom(scale, Math.max(1, Math.min(x, this.plotWidth - 2)));
+    }
+    const pane = this.pinchPane ?? this.paneAt(y);
+    if (pane && !pane.scale.isAuto) pane.scale.shift(dy);
+    if (this.isCrosshairHeld && this.draft && this.hover) this.moveDraftAnchor(this.hover);
+    this.emitHover();
+    this.invalidate();
+  }
+
+  // What a tap picks: the line right under the finger before one that is only near it.
+  private touchHit(p: Pt): SerializedDrawing | null {
+    return this.hitDrawing(p) ?? this.hitDrawing(p, TOUCH_REACH);
+  }
+
+  // The selected drawing a finger can take hold of, by the handle nearest to it or by its body, which
+  // for a finger includes the fill.
+  private touchTarget(p: Pt): HoverTarget | null {
+    if (this.isHidden || this.isLocked || this.cursorMode === 'eraser' || this.paneAt(p.y) !== this.panes[0]) return null;
+    const canMove = this.shownDrawings().filter((drawing) => this.selection.has(drawing.id) && !drawing.locked);
+    const handles = canMove.flatMap((drawing) => this.handlePoints(drawing).map((point, handle) => ({ id: drawing.id, handle, distance: Math.hypot(point.x - p.x, point.y - p.y) })));
+    const nearest = handles.sort((left, right) => left.distance - right.distance)[0];
+    if (nearest && nearest.distance <= TOUCH_HANDLE_REACH) return { id: nearest.id, handle: nearest.handle };
+    const body = canMove.find((drawing) => this.isOnDrawing(drawing, p, TOUCH_REACH, true));
+    return body ? { id: body.id, handle: null } : null;
+  }
+
+  private isStrokeTool(): boolean {
+    return !!this.tool && toolDefinitions.get(this.tool)?.anchors === 'free';
+  }
+
+  // Picked by touch, a tool that places points shows its crosshair at once, ready to be steered.
+  private aimTool(): void {
+    const { top, height } = this.panes[0];
+    if (!this.tool || this.tool === ZOOM || this.isStrokeTool() || !this.view.matchMedia?.('(pointer: coarse)').matches) return;
+    this.raiseCrosshair({ x: this.plotWidth / 2, y: top + height / 2 });
+  }
+
+  // A tap places the point at the crosshair once that was steered; until then, under the finger.
+  private placeByTap(p: Pt): void {
+    if (this.tool === ZOOM) return;
+    const isOnPrice = this.paneAt(p.y) === this.panes[0];
+    if (this.isStrokeTool()) {
+      if (!isOnPrice) return;
+      this.startPlacing(p);
+      this.drag = null;
+      if (this.draft) this.commit(this.draft.type, this.draft.anchors, true);
+      return;
+    }
+    if (!this.isAimed || !this.hover) {
+      if (!isOnPrice) return;
+      this.raiseCrosshair(p);
+    }
+    const aim = this.hover!;
+    // A second tap on the point just placed would make a drawing without a size.
+    const placed = this.draft && this.draft.definition.anchors !== 'multi' ? this.anchorPoints(this.draft).at(-2) : undefined;
+    if (placed && Math.hypot(placed.x - aim.x, placed.y - aim.y) < TOUCH_SLOP) return;
+    this.isAimed = false;
+    if (this.draft) this.fixDraftAnchor(aim, TOUCH_REACH);
+    else this.startPlacing(aim);
+    this.drag = null;
+    this.invalidate();
+  }
+
+  // Puts the crosshair up to stay, on this chart only.
+  private raiseCrosshair(p: Pt): void {
+    if (crosshairOwner !== this) crosshairOwner?.dropCrosshair();
+    crosshairOwner = this;
+    this.isCrosshairHeld = true;
+    this.hover = this.withinPlot(p);
+    this.emitHover();
+    this.invalidate();
+  }
+
+  private dropCrosshair(): void {
+    if (!this.isCrosshairHeld) return;
+    if (crosshairOwner === this) crosshairOwner = null;
+    this.isCrosshairHeld = false;
+    this.isAimed = false;
+    if (this.drag?.kind === 'crosshair') this.drag = null;
+    this.restHover();
+  }
+
+  // Inside the plot, and for a drawing's point inside the price pane.
+  private withinPlot(p: Pt): Pt {
+    const [pricePane] = this.panes;
+    const isPlacing = !!this.tool || this.drag?.kind === 'anchor';
+    const top = isPlacing ? pricePane.top : 0;
+    const bottom = isPlacing ? pricePane.top + pricePane.height : this.height - TIME_AXIS_HEIGHT;
+    return { x: Math.max(0, Math.min(this.plotWidth - 1, p.x)), y: Math.max(top, Math.min(bottom - 1, p.y)) };
+  }
+
+  private onPointerLeave = (event: PointerEvent): void => {
+    if (this.drag || event.pointerType === 'touch') return;
     this.hover = null;
     this.emitHover();
     this.invalidate();
   };
 
   private onDoubleClick = (event: MouseEvent): void => {
+    if (this.isTouchEcho(event)) return;
+    // Its second press may just have finished a drawing, whose settings nobody asked for.
+    if (this.isPlacingPress && !this.draft) return;
     const p = this.point(event);
+    this.actOnDouble(p, () => this.hitDrawing(p));
+  };
+
+  private actOnDouble(p: Pt, hitAt: () => SerializedDrawing | null): void {
     if (this.draft?.definition.anchors === 'multi') {
       const anchors = this.draft.anchors.slice(0, -1);
       if (anchors.length >= 2) this.commit(this.draft.type, anchors, true);
@@ -2309,7 +2761,7 @@ export class MeridianChart {
     }
     if (p.y >= this.height - TIME_AXIS_HEIGHT) { this.resetTimeScale(); return; }
     if (p.x >= this.plotWidth) { this.paneAt(p.y)?.scale.reset(); this.invalidate(); return; }
-    const hit = this.hitDrawing(p);
+    const hit = hitAt();
     if (!hit) return;
     // Text is edited in place where the drawing shows some. A plain line opens its settings, where
     // the Coordinates tab takes an exact price.
@@ -2317,25 +2769,31 @@ export class MeridianChart {
     const hasShownText = !!definition?.hasText && (!!definition.defaultText || !!hit.text);
     if (hasShownText && !hit.locked && !this.isLocked) this.editText(hit.id);
     else this.openDrawingSettings(hit.id);
-  };
+  }
 
   private onCanvasMenu = (event: MouseEvent): void => {
     event.preventDefault();
+    if (this.isTouchEcho(event)) return;
+    const p = this.point(event);
+    if (!this.isOnAxis(p) && this.putAway()) {
+      this.closeMenu?.();
+      this.closeTextEditor(true);
+      return;
+    }
+    this.openMenuAt(event, p, this.paneAt(p.y) === this.panes[0] && !this.tool ? this.hitDrawing(p) : null);
+  };
+
+  // The menu for the axis at `p`, for the drawing `hit` there, or for the chart.
+  private openMenuAt(event: MouseEvent, p: Pt, hit: SerializedDrawing | null): void {
     this.closeMenu?.();
     this.closeTextEditor(true);
-    const p = this.point(event);
     const pane = this.paneAt(p.y);
-    // A finger held down while drawing also asks for the menu.
-    const isTouch = (event as Partial<PointerEvent>).pointerType === 'touch';
     let entries: MenuEntry[];
     if (p.y >= this.height - TIME_AXIS_HEIGHT) {
       entries = [{ label: 'Reset time scale', icon: 'reset', action: () => this.resetTimeScale() }];
     } else if (p.x >= this.plotWidth) {
       entries = this.scaleMenu(pane ?? this.panes[0]);
-    } else if (!isTouch && this.putAway()) {
-      return;
     } else {
-      const hit = pane === this.panes[0] && !this.tool ? this.hitDrawing(p) : null;
       if (hit) {
         this.select(hit.id);
         entries = this.drawingMenu(hit);
@@ -2347,7 +2805,7 @@ export class MeridianChart {
     }
     const box = this.root.getBoundingClientRect();
     this.closeMenu = openMenu(this.root, event.clientX - box.left, event.clientY - box.top, entries);
-  };
+  }
 
   private scaleMenu(pane: Pane): MenuEntry[] {
     const scale = pane.scale;
@@ -2686,6 +3144,7 @@ export class MeridianChart {
   private setModifier(key: 'isCtrlDown' | 'isShiftDown', isDown: boolean): void {
     if (this[key] === isDown) return;
     this[key] = isDown;
+    if (this.gestures.isActive) return;
     if (this.hover && this.drag) this.continueDrag(this.drag, this.hover);
     else if (this.hover && this.draft && this.tool) this.moveDraftAnchor(this.hover);
     else if (this.hover) this.updateHoverCursor(this.hover);
@@ -2820,7 +3279,7 @@ export class MeridianChart {
         const deltaPrice = this.panes[0].scale.yToPrice(to.y) - drag.origin.price;
         for (const item of drag.items) {
           const drawing = this.drawingList.find((candidate) => candidate.id === item.id);
-          if (drawing) drawing.anchors = item.anchors.map((anchor) => ({ time: this.timeScale.timeAt(this.timeScale.indexOf(anchor.time) + shift), price: anchor.price + deltaPrice }));
+          if (drawing) drawing.anchors = this.shiftedAnchors(drawing.type, item.anchors, shift, deltaPrice);
         }
         drag.hasMoved = true;
         break;
@@ -2832,9 +3291,9 @@ export class MeridianChart {
         const drawing = this.drawingList.find((candidate) => candidate.id === drag.id);
         const definition = drawing && toolDefinitions.get(drawing.type);
         if (!drawing || !definition) break;
-        const point = this.anchorPoint(p, definition, drawing.anchors, drag.index);
-        if (definition.handles) {
-          drawing.anchors = definition.handles.drag(drawing.anchors, drag.index, point);
+        const point = this.anchorPoint({ x: p.x + drag.grip.x, y: p.y + drag.grip.y }, definition, drawing.anchors, drag.index);
+        if (definition.handles && drawing.anchors.length === definition.anchors) {
+          drawing.anchors = definition.handles.drag(drawing.anchors, drag.index, point, this.createEnv());
           break;
         }
         const anchors = [...drawing.anchors];
@@ -2843,7 +3302,6 @@ export class MeridianChart {
         break;
       }
       case 'place':
-        if (!drag.hasMoved && Math.hypot(p.x - drag.startX, p.y - drag.startY) > 4) drag.hasMoved = true;
         this.moveDraftAnchor(p);
         break;
       case 'freehand':
@@ -2852,6 +3310,9 @@ export class MeridianChart {
           const lastPoint = { x: this.timeScale.timeToX(last.time), y: this.panes[0].scale.priceToY(last.price) };
           if (Math.hypot(p.x - lastPoint.x, p.y - lastPoint.y) > 2) this.draft.anchors.push(this.dataPoint(p, false));
         }
+        break;
+      case 'crosshair':
+        this.hover = this.withinPlot({ x: drag.origin.x + p.x - drag.start.x, y: drag.origin.y + p.y - drag.start.y });
         break;
       case 'zoom':
         drag.current = p;
@@ -2901,11 +3362,17 @@ export class MeridianChart {
     return price === null ? hover.y : this.panes[0].scale.priceToY(price);
   }
 
+  private shiftedAnchors(type: string, anchors: readonly DrawingPoint[], bars: number, price: number): DrawingPoint[] {
+    const movesFrom = toolDefinitions.get(type)?.movesFrom ?? 0;
+    return anchors.map((anchor, index) => (index < movesFrom ? anchor : { time: this.timeScale.timeAt(this.timeScale.indexOf(anchor.time) + bars), price: anchor.price + price }));
+  }
+
   // Anchor `index` of `anchors` under the pointer. With Shift it sits at a 45° step from its
-  // neighbour, as TradingView aligns lines; tools with handles of their own are left free.
+  // neighbour, as TradingView aligns lines; tools with handles of their own are left free,
+  // but for the handles they say line up.
   private anchorPoint(p: Pt, definition: ToolDefinition, anchors: readonly DrawingPoint[], index: number): DrawingPoint {
     const neighbour = anchors[index === 0 ? 1 : index - 1];
-    const canAlign = this.isShiftDown && definition.anchors !== 'free' && !definition.handles && this.tool !== MEASURE;
+    const canAlign = this.isShiftDown && definition.anchors !== 'free' && index < (definition.handles ? definition.handles.alignedCount ?? 0 : Infinity) && this.tool !== MEASURE;
     return canAlign && neighbour ? this.alignedPoint(p, neighbour) : this.dataPoint(p, definition.anchors !== 'free');
   }
 
@@ -2942,11 +3409,11 @@ export class MeridianChart {
     }
     if (!this.draft) {
       this.draft = { type, definition, anchors: [point, point] };
-      this.drag = { kind: 'place', startX: p.x, startY: p.y, hasMoved: false };
+      this.drag = { kind: 'place', start: p };
       return;
     }
     this.fixDraftAnchor(p);
-    if (this.draft) this.drag = { kind: 'place', startX: p.x, startY: p.y, hasMoved: false };
+    if (this.draft) this.drag = { kind: 'place', start: p };
   }
 
   private moveDraftAnchor(p: Pt): void {
@@ -2956,25 +3423,41 @@ export class MeridianChart {
   }
 
   // Fixes the anchor following the pointer; the drawing is complete once it has all its anchors.
-  private fixDraftAnchor(p: Pt): void {
+  private fixDraftAnchor(p: Pt, reach = PATH_END_REACH): void {
     const draft = this.draft;
     if (!draft) return;
+    if (draft.definition.anchors === 'multi' && this.endPath(draft, p, reach)) return;
     draft.anchors[draft.anchors.length - 1] = this.anchorPoint(p, draft.definition, draft.anchors, draft.anchors.length - 1);
-    const needed = draft.definition.anchors;
-    if (typeof needed === 'number' && draft.anchors.length >= needed) {
+    if (draft.anchors.length >= clicksOf(draft.definition)) {
       this.draft = null;
-      this.commit(draft.type, draft.anchors, true);
+      this.commit(draft.type, this.completed(draft), true);
       return;
     }
     draft.anchors.push(draft.anchors[draft.anchors.length - 1]);
   }
 
-  private commit(type: string, anchors: DrawingPoint[], isFromUser: boolean): void {
+  // Pressing a path's last point again ends it, and pressing a polyline's first point closes it.
+  private endPath({ type, anchors }: Draft, p: Pt, reach: number): boolean {
+    const placed = anchors.slice(0, -1);
+    const points = this.anchorPoints({ anchors: placed });
+    const isOn = (point: Pt) => Math.hypot(point.x - p.x, point.y - p.y) <= reach;
+    const isClosing = type === 'polyline' && placed.length > 2 && isOn(points[0]);
+    if (!isClosing && !isOn(points[points.length - 1])) return false;
+    if (placed.length > 1) this.commit(type, placed, true, isClosing ? { isClosed: true } : {});
+    return true;
+  }
+
+  // The anchors a draft would be kept with if its last point were set now.
+  private completed({ definition, anchors }: Draft): DrawingPoint[] {
+    return definition.complete && anchors.length === clicksOf(definition) ? definition.complete(anchors, this.createEnv()) : anchors;
+  }
+
+  private commit(type: string, anchors: DrawingPoint[], isFromUser: boolean, extra: Record<string, unknown> = {}): void {
     const definition = toolDefinitions.get(type)!;
     const isMeasure = this.tool === MEASURE;
     if (!isMeasure) this.checkpoint();
     const look = isMeasure ? undefined : this.lookFor(type);
-    const props = { ...(look?.props ? structuredClone(look.props) : {}), ...(isMeasure ? { isTransient: true } : {}) };
+    const props = { ...(look?.props ? structuredClone(look.props) : {}), ...(isMeasure ? { isTransient: true } : {}), ...extra };
     const drawing: SerializedDrawing = {
       id: this.newDrawingId(),
       type,
@@ -3098,6 +3581,7 @@ export class MeridianChart {
     const definition = drawing && toolDefinitions.get(drawing.type);
     if (drawing) this.styleBar.show(drawing, { isFillable: !!definition?.isFillable, hasText: !!definition?.hasText, lineWidths: definition?.lineWidths, hostActions: this.drawingActions?.(drawing) });
     else this.styleBar.hide();
+    for (const listener of this.listeners.selection) listener(this.selectedId);
     this.invalidate();
   }
 
@@ -3554,13 +4038,14 @@ export class MeridianChart {
     return this.context.measureText(text).width;
   };
 
-  private hitDrawing(p: Pt): SerializedDrawing | null {
+  private hitDrawing(p: Pt, tolerance = HIT_TOLERANCE): SerializedDrawing | null {
     if (this.isHidden) return null;
     const ordered = this.shownDrawings().sort((left, right) => right.zIndex - left.zIndex);
-    for (const drawing of ordered) {
-      if (this.shapesOf(drawing).shapes.some((shape) => hitShape(shape, p, HIT_TOLERANCE, this.measure))) return drawing;
-    }
-    return null;
+    return ordered.find((drawing) => this.isOnDrawing(drawing, p, tolerance)) ?? null;
+  }
+
+  private isOnDrawing(drawing: SerializedDrawing, p: Pt, tolerance: number, canHitFill = false): boolean {
+    return this.shapesOf(drawing).shapes.some((shape) => hitShape(shape, p, tolerance, this.measure, canHitFill));
   }
 
   // Drawings visible on this timeframe.
@@ -3568,17 +4053,19 @@ export class MeridianChart {
     return this.drawingList.filter((drawing) => drawing.visible && isShownOn(drawing, this.interval));
   }
 
-  private anchorPoints(drawing: SerializedDrawing): Pt[] {
+  private anchorPoints(drawing: Pick<SerializedDrawing, 'anchors'>): Pt[] {
     const scale = this.panes[0].scale;
     return drawing.anchors.map((anchor) => ({ x: this.timeScale.timeToX(anchor.time), y: scale.priceToY(anchor.price) }));
   }
 
   private handlePoints(drawing: SerializedDrawing): Pt[] {
-    if (toolDefinitions.get(drawing.type)?.anchors === 'free') return [];
-    const scale = this.panes[0].scale;
+    return this.anchorPoints({ anchors: [...this.handleAnchors(drawing)] });
+  }
+
+  private handleAnchors(drawing: SerializedDrawing): readonly DrawingPoint[] {
     const definition = toolDefinitions.get(drawing.type);
-    const points = definition?.handles && drawing.anchors.length === definition.anchors ? definition.handles.at(drawing.anchors) : drawing.anchors;
-    return points.map((anchor) => ({ x: this.timeScale.timeToX(anchor.time), y: scale.priceToY(anchor.price) }));
+    if (definition?.anchors === 'free') return [];
+    return definition?.handles && drawing.anchors.length === definition.anchors ? definition.handles.at(drawing.anchors, this.createEnv()) : drawing.anchors;
   }
 
   // Where a drawing shows its handles. A freehand stroke has none to drag, so its ends only mark it.
@@ -3656,6 +4143,17 @@ export class MeridianChart {
       low = Math.min(low, focus.low);
       high = Math.max(high, focus.high);
     }
+    const base = this.barList[Math.max(0, Math.min(from, this.barList.length - 1))]?.close;
+    if (base) price.scale.base = base;
+    this.alignComparisons(from);
+    for (const comparison of this.comparisons) {
+      for (let index = from; index <= to; index++) {
+        const value = this.comparisonPrice(comparison, index);
+        if (value === null) continue;
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+      }
+    }
     const ranges = new Map<string, [number, number]>([[price.id, [low, high]]]);
     for (const study of this.studies) {
       if (!study.isVisible || !study.output) continue;
@@ -3677,8 +4175,6 @@ export class MeridianChart {
       }
       ranges.set(study.paneId, range);
     }
-    const base = this.barList[Math.max(0, Math.min(from, this.barList.length - 1))]?.close;
-    if (base) price.scale.base = base;
     for (const pane of this.panes) {
       const range = ranges.get(pane.id);
       if (range && Number.isFinite(range[0]) && Number.isFinite(range[1])) pane.scale.fit(range[0], range[1]);
@@ -3779,12 +4275,14 @@ export class MeridianChart {
         if (hasBars) {
           if (this.isVolumeShown) this.paintVolume(pane, from, to);
           this.paintSeries(pane, from, to);
+          this.paintComparisons(pane, from, to);
         }
         for (const study of this.studies) if (study.isVisible && study.paneId === pane.id) this.paintStudy(study, pane, from, to);
         this.paintPriceLines(pane);
         if (hasBars) this.paintTradeMarkers(pane);
         if (hasBars && settings.isLastPriceLineShown) this.paintLastPrice(pane);
         if (!this.isHidden) this.paintDrawings();
+        this.paintPriceLineLabels(pane);
       } else {
         for (const study of this.studies) if (study.isVisible && study.paneId === pane.id) this.paintStudy(study, pane, from, to);
       }
@@ -3868,6 +4366,7 @@ export class MeridianChart {
         widest = Math.max(widest, ctx.measureText(text).width);
       }
     }
+    for (const { market } of this.comparisons) widest = Math.max(widest, ctx.measureText(market.label).width);
     return Math.ceil(widest + 18);
   }
 
@@ -4290,16 +4789,22 @@ export class MeridianChart {
       ctx.lineTo(this.plotWidth, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (line.label) {
-        ctx.font = `11px ${this.theme.chart.fontFamily}`;
-        const width = ctx.measureText(line.label).width + 12;
-        ctx.fillStyle = line.color;
-        ctx.fillRect(8, y - 9, width, 18);
-        ctx.fillStyle = readableTextOn(line.color, this.theme);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(line.label, 14, y);
-      }
+    }
+  }
+
+  // Over the drawings: a line set at a drawing's own price would be struck through by it.
+  private paintPriceLineLabels(pane: Pane): void {
+    const ctx = this.context;
+    ctx.font = `11px ${this.theme.chart.fontFamily}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const { price, label, color } of this.priceLines) {
+      if (!label) continue;
+      const y = this.crisp(pane.scale.priceToY(price));
+      ctx.fillStyle = color;
+      ctx.fillRect(8, y - 9, ctx.measureText(label).width + 12, 18);
+      ctx.fillStyle = readableTextOn(color, this.theme);
+      ctx.fillText(label, 14, y);
     }
   }
 
@@ -4423,6 +4928,10 @@ export class MeridianChart {
     const pane = this.panes[0];
     const settings = this.chartSettings;
     for (const line of this.priceLines) this.axisTag(pane, line.price, this.axisText(pane, line.price), line.color);
+    for (const comparison of this.comparisons) {
+      const price = this.comparisonPrice(comparison, this.barList.length - 1);
+      if (price !== null) this.axisTag(pane, price, this.axisText(pane, price), comparison.market.color, comparison.market.label);
+    }
     for (const study of this.studies) {
       if (!settings.isStudyLabelsShown || !study.isVisible || !study.output) continue;
       const target = this.panes.find((candidate) => candidate.id === study.paneId);
@@ -4475,9 +4984,9 @@ export class MeridianChart {
     for (const drawing of ordered) paintShapes(ctx, this.shapesOf(drawing).shapes, defaults);
     if (this.draft) {
       const look = this.lookFor(this.draft.type);
-      const draft: SerializedDrawing = { id: 'draft', type: this.draft.type, paneId: 'price', anchors: this.draft.anchors, style: look?.style ?? styleFor(this.draft.type), locked: false, visible: true, zIndex: 0, createdAt: 0, ...(this.draft.definition.hasText ? { text: look?.text ?? this.draft.definition.defaultText ?? '' } : {}), ...(look?.props ? { props: look.props } : {}) };
+      const draft: SerializedDrawing = { id: 'draft', type: this.draft.type, paneId: 'price', anchors: this.completed(this.draft), style: look?.style ?? styleFor(this.draft.type), locked: false, visible: true, zIndex: 0, createdAt: 0, ...(this.draft.definition.hasText ? { text: look?.text ?? this.draft.definition.defaultText ?? '' } : {}), ...(look?.props ? { props: look.props } : {}) };
       paintShapes(ctx, this.shapesOf(draft, true).shapes, defaults);
-      if (this.draft.definition.anchors !== 'free') this.paintHandles(this.anchorPoints(draft).slice(0, -1), true, null);
+      if (this.draft.definition.anchors !== 'free') this.paintHandles(this.anchorPoints(this.draft).slice(0, -1), true, null);
     }
     // TradingView shows a drawing's handles while it is selected, or hovered when it can be edited,
     // and hides the one being dragged.
@@ -4598,7 +5107,7 @@ export class MeridianChart {
       this.paintExternalCrosshair(this.externalCrosshair);
       return;
     }
-    if (!hover || !isHoverOnPlot || this.drag?.kind === 'pan' || !this.barList.length) return;
+    if (!hover || !isHoverOnPlot || (this.drag?.kind === 'pan' && !this.isCrosshairHeld) || !this.barList.length) return;
     const ctx = this.context;
     const index = this.timeScale.slotAt(hover.x);
     const x = this.crisp(this.timeScale.indexToX(index));
@@ -4631,6 +5140,16 @@ export class MeridianChart {
     if (this.chartSettings.isTimeCrosshairLabelShown) this.timeTag(x, this.timeScale.timeAt(index));
   }
 
+  // A comparison's change since the first bar on screen, up to the bar at `index`.
+  private comparisonEntry(comparison: Comparison, index: number): LegendEntry {
+    const { bars, market, isExhausted } = comparison;
+    const price = this.comparisonPrice(comparison, index);
+    const percent = price === null ? null : (price / this.panes[0].scale.base - 1) * 100;
+    const missing = bars.length ? '\u2205' : isExhausted ? 'No prices' : 'Loading';
+    const text = percent === null ? missing : `${percent < 0 ? '\u2212' : '+'}${Math.abs(percent).toFixed(2)}%`;
+    return { id: `comparison-${market.symbol}`, title: market.label, values: [{ text, color: market.color }], isHidden: false, isReadOnly: true };
+  }
+
   private updateLegends(): void {
     const index = this.hover && this.hover.x < this.plotWidth && this.barList.length ? this.timeScale.barAt(this.hover.x) : this.barList.length - 1;
     const bar = this.displayBars[index];
@@ -4641,6 +5160,7 @@ export class MeridianChart {
         values: index >= 0 && this.chartSettings.isStudyValuesShown ? this.studyValues(study, index) : [],
         isHidden: !study.isVisible,
       }));
+      if (pane.id === 'price') entries.unshift(...this.comparisons.map((comparison) => this.comparisonEntry(comparison, index)));
       let title: { text: string; values: LegendValue[] } | null = null;
       const { isTitleShown, isOhlcShown, isBarChangeShown } = this.chartSettings;
       if (pane.id === 'price' && (isTitleShown || isOhlcShown || isBarChangeShown)) {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { Bar, DrawingPoint } from '../types';
 import { drawingToolInfo } from './catalogue';
 import { hitShape, ShapeList, type Shape } from './shapes';
-import { fieldValue, styleFor, toolDefinitions, type Level, type ToolDefinition, type ToolEnv } from './tools';
+import { clicksOf, fieldValue, styleFor, toolDefinitions, type CreateEnv, type Level, type ToolDefinition, type ToolEnv } from './tools';
 
 const T0 = 1_000_000;
 const MINUTE = 60_000;
@@ -446,4 +446,64 @@ test('the highlighter offers widths that suit it, its starting one included', ()
   assert.ok(highlighter.lineWidths!.includes(highlighter.defaults!.lineWidth!));
   assert.ok(highlighter.lineWidths!.every((width) => width >= 8));
   assert.equal(toolDefinitions.get('brush')!.lineWidths, undefined);
+});
+
+const createEnv: CreateEnv = {
+  xToTime: (x) => T0 + x * 10_000,
+  yToPrice: (y) => (400 - y) / 2,
+  timeToX,
+  priceToY,
+  bounds: { left: 0, top: 0, width: 800, height: 400 },
+};
+
+const isNear = (actual: number, expected: number, what: string) => assert.ok(Math.abs(actual - expected) < 1e-6, `${what}: ${actual} is not ${expected}`);
+
+test('tools take as many clicks as in TradingView, and keep all the anchors they are drawn from', () => {
+  const clicks = { curve: 2, ellipse: 3, 'trend-line': 2, 'double-curve': 2, 'bars-pattern': 2, 'disjoint-channel': 3, 'parallel-channel': 3, polyline: Infinity };
+  for (const [type, count] of Object.entries(clicks)) assert.equal(clicksOf(toolDefinitions.get(type)!), count, type);
+  for (const definition of toolDefinitions.values()) {
+    if (!definition.complete) continue;
+    const made = definition.complete(zigzag(clicksOf(definition)), createEnv);
+    assert.equal(made.length, definition.anchors, definition.type);
+    assertSane(build(definition.type, made), definition.type);
+  }
+});
+
+test('a disjoint channel mirrors its first line at the price of the third click', () => {
+  const [, , left, right] = toolDefinitions.get('disjoint-channel')!.complete!([at(5, 120), at(20, 110), at(12, 90)], createEnv);
+  assert.deepEqual([left, right], [at(5, 80), at(20, 90)]);
+});
+
+test('an ellipse lies along its axis, and saved ones with two anchors keep filling their box', () => {
+  const [tilted] = build('ellipse', [at(10, 100), at(20, 130), at(16, 90)]);
+  assert.ok(tilted.kind === 'ellipse');
+  isNear(tilted.rx, Math.hypot(60, 60) / 2, 'half the axis');
+  isNear(tilted.rotation, -Math.PI / 4, 'tilt');
+  const [boxed] = build('ellipse', [at(10, 100), at(20, 130)]);
+  assert.ok(boxed.kind === 'ellipse');
+  assert.deepEqual([boxed.rx, boxed.ry, boxed.rotation], [30, 30, 0]);
+});
+
+test("an ellipse's ends keep its width, and its sides change nothing else", () => {
+  const { handles } = toolDefinitions.get('ellipse')!;
+  const anchors = [at(10, 100), at(30, 100), at(20, 120)];
+  const ry = (points: DrawingPoint[]) => { const [shape] = build('ellipse', points); return shape.kind === 'ellipse' ? shape.ry : NaN; };
+  isNear(ry(anchors), 40, 'width');
+  isNear(ry(handles!.drag(anchors, 1, at(40, 140), createEnv)), 40, 'width after dragging an end');
+  assert.deepEqual(handles!.drag(anchors, 3, at(20, 90), createEnv), [anchors[0], anchors[1], at(20, 90)]);
+  const [, , one, other] = handles!.at(anchors, createEnv);
+  isNear(one.price + other.price, 200, 'sides mirrored');
+});
+
+test('a bars pattern starts on the bars it copies, whichever end was clicked first', () => {
+  const { complete } = toolDefinitions.get('bars-pattern')!;
+  assert.deepEqual(complete!([at(5, 100), at(14, 105)], createEnv)[2], at(5, 100));
+  assert.deepEqual(complete!([at(14, 105), at(5, 100)], createEnv)[2], at(5, 105));
+});
+
+test('a polyline is filled only once closed', () => {
+  const polyOf = (props?: Record<string, unknown>) => { const [shape] = build('polyline', zigzag(4), props); assert.ok(shape.kind === 'poly'); return shape; };
+  assert.deepEqual([polyOf().closed, polyOf().style.fill], [false, undefined]);
+  assert.equal(polyOf({ isClosed: true }).closed, true);
+  assert.ok(polyOf({ isClosed: true }).style.fill);
 });

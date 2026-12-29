@@ -709,6 +709,9 @@
 }
 
 .topbar > * { -webkit-app-region: no-drag; }
+/* The workspace strip fills what the rest of the bar leaves, so its empty part moves the window. */
+.topbar > .chart-bar { -webkit-app-region: drag; }
+.topbar > .chart-bar > * { -webkit-app-region: no-drag; }
 .a5 .topbar .cluster .bar-button, .a5 .topbar .workspace-button { background: var(--fill); }
 .chart-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; background: none; border: 0; overflow: visible; }
 .chart-bar-tabs { min-width: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }

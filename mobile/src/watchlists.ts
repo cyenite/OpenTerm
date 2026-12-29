@@ -61,15 +61,19 @@ export function useWatchlist(): OpenWatchlist {
 
 export const forgetSyncedWatchlists = (): void => watchlists.set((state) => signedOutWatchlists(state, marketNames(feed.state.get().markets)));
 
+export function changeOpenWatchlist(change: (list: Watchlist) => Watchlist): void {
+  watchlists.set((state) => {
+    const open = activeWatchlist(state);
+    const next = change(open);
+    return next === open ? {} : { lists: state.lists.map((list) => list.id === open.id ? next : list) };
+  });
+}
+
 export const openWatchlist = (id: string): void => watchlists.set({ activeId: id });
 
 export function toggleWatched(market: string): void {
   const available = marketNames(feed.state.get().markets);
   const resolve = (name: string) => marketFor(name, available);
   const name = desktopSymbol(market);
-  watchlists.set((state) => {
-    const open = activeWatchlist(state);
-    const next = hasSymbol(open, name, resolve) ? removeSymbols(open, [name], resolve) : addSymbols(open, [name], resolve);
-    return { lists: state.lists.map((list) => list.id === open.id ? next : list) };
-  });
+  changeOpenWatchlist((open) => hasSymbol(open, name, resolve) ? removeSymbols(open, [name], resolve) : addSymbols(open, [name], resolve));
 }

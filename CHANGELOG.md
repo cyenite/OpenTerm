@@ -8,14 +8,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Compare markets on the phone.** Put up to four other markets on the chart as lines and see each
+  one's move in percent.
+- **Go to a date on the phone.** Jump to any day the feed has prices for.
+- **Edit watchlists on the phone.** Create, rename and delete lists, drag markets into order, add
+  sections, or sort by top gainers, top losers or name.
+- **Alerts from a drawing on the phone.** Select a line or zone and press its bell. The alert moves with
+  the drawing. Tap any alert to change it.
+- **Indicator sets on the phone.** Save the indicators on the chart under a name and bring them back.
+- **A chart time zone on the phone.**
+- **Choose what each chart shows** when the phone has more than one on screen: its market and timeframe.
+
 ### Changed
 
 - **DXY and other synthetic symbols open sooner.** Their candles appear as soon as they are known, and the
   highs and lows are corrected a moment later. Before, the chart stayed empty until both were ready,
   which could take 20 seconds.
-  
+- **Drawing tools take the same clicks as TradingView's.** Curve, Double Curve and Bars Pattern take two
+  clicks, Disjoint Channel three. An ellipse takes three and can be tilted. Click a path's last point to
+  finish it, or a polyline's first point to close and fill it. Drawings you already have look the same.
+
 ### Fixed
 
+- **Drawings no longer set their second point by themselves.** With a mouse, a click that slipped a few
+  pixels set the first and second point at once. As in TradingView, only a press sets a point now, so
+  dragging a line out and letting go leaves the tool waiting for the next click.
 - **Hidden indicators stay hidden.** An indicator you hid with its eye button came back when the app was
   reopened, or when the chart was rebuilt by a layout change. The same is fixed in OpenTerm Charts on
   the web and on phones.
@@ -23,6 +42,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   OBV, MFI and MACD turned into their MT5 versions with default settings when the app was reopened. Charts
   already changed this way keep the MT5 version, so remove it and add the built-in one again.
 - **Removing several indicators at once** from outside a chart, such as by sync, no longer brings one back.
+- **The empty part of the top bar moves the window** on the desktop. It only worked at the bar's edges.
+- The phone's bar replay showed its time in UTC while the chart used local time.
+- The drawing toolbar ran off the sides of a phone's screen.
 - **Data feed charts load on slow connections.** On the desktop, a line that took more than a quarter of a
   second to connect left charts empty and markets marked "No longer listed", though prices kept moving.
 - **Data feed charts recover by themselves.** After a lost connection, candles, older history, the market

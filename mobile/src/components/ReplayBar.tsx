@@ -1,5 +1,8 @@
 import type { MeridianChart } from '@meridian/charts';
 import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../../../src/lib/store';
+import { barTimeLabel } from '../chart-clock';
+import { prefs, type Prefs } from '../prefs';
 import { Icon } from './Icon';
 
 interface ReplayBarProps {
@@ -10,11 +13,12 @@ interface ReplayBarProps {
 const speeds = [1, 2, 5, 10] as const;
 const BASE_STEP_MS = 1000;
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+const selectPrefs = (state: Prefs) => state;
 
 // Bar replay, driven from here rather than by the chart's own desktop controls: pick a start bar,
 // then play or step one bar at a time. Leaving puts the chart back on live data.
 export function ReplayBar({ chart, onDone }: ReplayBarProps) {
+  const { chartZone, timeframe } = useStore(prefs, selectPrefs);
   const [time, setTime] = useState<number | null>(null);
   const [speed, setSpeed] = useState<(typeof speeds)[number]>(1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -72,29 +76,16 @@ export function ReplayBar({ chart, onDone }: ReplayBarProps) {
   };
 
   const cycleSpeed = () => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
-  const hint = isPicking ? 'Tap the bar to replay from' : time === null ? '' : `Replaying, ${timeFormat.format(time)}`;
+  const hint = isPicking ? 'Tap the bar to replay from' : time === null ? '' : `Replaying, ${barTimeLabel(time, chartZone, timeframe)}`;
 
   return (
-    <div className="draw-bar replay-bar">
-      <p className="draw-hint is-shown num" aria-live="polite">{hint}</p>
-      <div className="draw-row replay-row">
-        <button className={isPicking ? 'draw-tool tap is-active' : 'draw-tool tap'} onClick={pickAgain}>
-          <span className="dock-glyph"><Icon name="pick" size={20} /></span>
-          <span className="dock-label">Start bar</span>
-        </button>
-        <button className="draw-tool tap" disabled={isPicking} onClick={cycleSpeed}>
-          <span className="dock-glyph num replay-speed">{speed}x</span>
-          <span className="dock-label">Speed</span>
-        </button>
-        <button className="replay-play tap" aria-label={isPlaying ? 'Pause' : 'Play'} disabled={isPicking} onClick={() => setIsPlaying(!isPlaying)}>
-          <Icon name={isPlaying ? 'pause' : 'play'} size={22} isFilled={!isPlaying} />
-        </button>
-        <button className="draw-tool tap" disabled={isPicking || isPlaying} onClick={step}>
-          <span className="dock-glyph"><Icon name="step" size={20} /></span>
-          <span className="dock-label">Step</span>
-        </button>
-        <button className="draw-done tap" onClick={onDone}>Done</button>
-      </div>
+    <div className="replay-bar">
+      <p className="replay-hint num" aria-live="polite">{hint}</p>
+      <button className={isPicking ? 'replay-key tap is-active' : 'replay-key tap'} aria-label="Pick the bar to start from" aria-pressed={isPicking} onClick={pickAgain}><Icon name="pick" size={19} /></button>
+      <button className="replay-key num tap" aria-label={`Speed: ${speed} times`} disabled={isPicking} onClick={cycleSpeed}>{speed}x</button>
+      <button className="replay-play tap" aria-label={isPlaying ? 'Pause' : 'Play'} disabled={isPicking} onClick={() => setIsPlaying(!isPlaying)}><Icon name={isPlaying ? 'pause' : 'play'} size={19} isFilled={!isPlaying} /></button>
+      <button className="replay-key tap" aria-label="Step one bar" disabled={isPicking || isPlaying} onClick={step}><Icon name="step" size={19} /></button>
+      <button className="draw-done tap" onClick={onDone}>Done</button>
     </div>
   );
 }

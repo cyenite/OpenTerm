@@ -1,13 +1,16 @@
-import { indicatorCatalogue, type MeridianChart, type MeridianIndicator } from '@meridian/charts';
-import { useEffect, useState } from 'react';
+import type { MeridianChart } from '@meridian/charts';
+import { useState } from 'react';
 import { indicatorFavorites, toggleFavoriteIndicator } from '../../../src/lib/indicator-favorites';
 import type { PineScript } from '../../../src/lib/pine/pine-record';
 import { pineStudyType } from '../../../src/lib/pine/pine-script';
 import { useStore } from '../../../src/lib/store';
-import { canSearchCommunity, community, isCommunityType } from '../community';
+import { canSearchCommunity, community } from '../community';
+import { captionOf, catalogue, labelOf } from '../indicator-names';
+import { useIndicators } from '../use-chart';
 import { CommunitySearch, SavedScripts } from './CommunityScripts';
 import { FavoriteStar } from './FavoriteStar';
 import { Icon } from './Icon';
+import { IndicatorSets } from './IndicatorSets';
 import { Sheet } from './Sheet';
 
 interface IndicatorSheetProps {
@@ -33,28 +36,6 @@ const MIN_COMMUNITY_QUERY = 2;
 
 // Shown first while nothing is searched for: the studies most charts start with.
 const popularTypes = ['ema', 'sma', 'bollinger-bands', 'vwap', 'rsi', 'macd', 'stochastic', 'atr', 'supertrend'];
-// Community scripts register as studies too; they are listed apart, from the phone's own store.
-const catalogue = indicatorCatalogue().filter((study) => !isCommunityType(study.type)).sort((left, right) => left.title.localeCompare(right.title));
-
-// "EMA 21": the short name and the numbers it was set up with, so two of a kind can be told apart.
-// A community script's inputs run long, so it shows its name only.
-function labelOf(indicator: MeridianIndicator, scripts: readonly PineScript[]): string {
-  if (isCommunityType(indicator.type)) return scriptOf(indicator, scripts)?.shortName || indicator.title;
-  const name = catalogue.find((study) => study.type === indicator.type)?.shortTitle ?? indicator.title;
-  return [name, ...Object.values(indicator.inputs).filter((value) => typeof value === 'number')].join(' ');
-}
-
-// A community script says who published it, or what of it the chart cannot draw yet.
-function captionOf(indicator: MeridianIndicator, scripts: readonly PineScript[], notes: Readonly<Record<string, string>>): string {
-  const origin = scriptOf(indicator, scripts)?.origin;
-  if (!origin) return indicator.title;
-  return notes[indicator.type] ?? (origin.kind === 'tradingview' && origin.author ? `Community, by ${origin.author}` : 'Community');
-}
-
-function scriptOf(indicator: MeridianIndicator, scripts: readonly PineScript[]): PineScript | undefined {
-  return scripts.find((script) => pineStudyType(script.id) === indicator.type);
-}
-
 const builtInChoice = (study: (typeof catalogue)[number]): IndicatorChoice => ({ type: study.type, title: study.title, isOverlay: study.overlay });
 
 // Favourites are study types shared with the desktop; a community script not on this phone is skipped.
@@ -82,11 +63,9 @@ function IndicatorRow({ chart, choice, isFavorite }: IndicatorRowProps) {
 
 export function IndicatorSheet({ chart, onClose }: IndicatorSheetProps) {
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState<MeridianIndicator[]>(() => chart.indicators());
+  const active = useIndicators(chart);
   const { scripts, notes, error } = useStore(community, (state) => state);
   const favorites = useStore(indicatorFavorites, (state) => state.types);
-
-  useEffect(() => chart.onIndicatorsChange(() => setActive(chart.indicators())), [chart]);
 
   const needle = query.trim().toLowerCase();
   const found = needle
@@ -112,6 +91,7 @@ export function IndicatorSheet({ chart, onClose }: IndicatorSheetProps) {
           </ul>
         </section>
       )}
+      {!needle && <IndicatorSets chart={chart} hasIndicators={active.length > 0} />}
       <label className="search-field">
         <Icon name="search" />
         <input type="search" placeholder={canSearchCommunity ? 'Search built-in and community' : `Search ${catalogue.length} indicators`} value={query} onChange={(event) => setQuery(event.target.value)} />

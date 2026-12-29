@@ -142,10 +142,15 @@ function update(alerts: DeviceAlerts): void {
   saveTimer = window.setTimeout(() => void push().catch(fail), SAVE_DELAY_MS);
 }
 
-export function addPriceAlert(symbol: string, condition: AlertCondition, price: number, note: string, isOnce: boolean): void {
+export function addPriceAlert(symbol: string, condition: AlertCondition, price: number, note: string, isOnce: boolean): string {
   const alert: PriceAlert = { id: crypto.randomUUID(), symbol, condition, price, note, isOnce, isEnabled: true, createdAt: Date.now(), triggeredAt: null };
   const { alerts } = alertsState.get();
   update({ ...alerts, prices: [...alerts.prices, alert] });
+  return alert.id;
+}
+
+export function replacePriceAlerts(prices: readonly PriceAlert[]): void {
+  update({ ...alertsState.get().alerts, prices });
 }
 
 export function changePriceAlert(id: string, patch: Partial<Pick<PriceAlert, 'price' | 'condition' | 'note' | 'isOnce' | 'isEnabled'>>): void {

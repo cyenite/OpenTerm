@@ -11,6 +11,8 @@ export interface LegendEntry {
   title: string;
   values: LegendValue[];
   isHidden: boolean;
+  // Set by the host rather than added on the chart, so it has no buttons.
+  isReadOnly?: boolean;
 }
 
 export interface LegendActions {
@@ -73,6 +75,7 @@ export class Legend {
       element('span', 'mc-legend-title', row).textContent = entry.title;
       const values = element('span', 'mc-legend-values', row);
       for (let index = 0; index < entry.values.length; index++) element('span', undefined, values);
+      if (entry.isReadOnly) continue;
       const actions = element('span', 'mc-legend-actions', row);
       const add = (icon: string, label: string, action: () => void) => {
         const button = element('button', undefined, actions);

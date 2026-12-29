@@ -2,24 +2,38 @@ import type { MeridianTheme } from '@meridian/charts';
 import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { alertSymbols, alertsState } from '../alerts';
+import { onBack } from '../back';
 import { feed, type MarketState } from '../feed';
 import { prefs, type Prefs } from '../prefs';
+import { onPushOpened } from '../push';
 import { themeStore } from '../theme';
 import { useWatchlist } from '../watchlists';
+import { AlertsPanel } from './AlertsPanel';
+import { CalendarSheet } from './CalendarSheet';
 import { ChartScreen } from './ChartScreen';
-import { MarketsSheet } from './MarketsSheet';
-import { SettingsSheet } from './SettingsSheet';
+import { FiredBanner } from './FiredBanner';
+import { HomePage } from './HomePage';
+import { MarketsSheet, type MarketView } from './MarketsSheet';
+import { MenuPage } from './MenuPage';
+import { Page } from './Page';
+import { TabBar, type AppTab } from './TabBar';
+import { WatchlistPage } from './WatchlistPage';
+import { WatchlistSheet } from './WatchlistSheet';
 import { WelcomeScreen } from './WelcomeScreen';
+import { ZoneSheet } from './ZoneSheet';
 
-type Panel = 'markets' | 'settings' | null;
+type Panel = 'markets' | 'search' | 'calendar' | 'lists' | 'zone' | null;
 
 const selectPrefs = (state: Prefs) => state;
 const selectMarkets = (state: MarketState) => state.markets;
 const selectTheme = (state: { theme: MeridianTheme }) => state.theme;
 
-// The chart is the only screen; the watchlist and settings rise over it as sheets.
+// The chart is always there; the other tabs open over it, so coming back finds it as it was left.
 export function App() {
+  const [tab, setTab] = useState<AppTab>('chart');
   const [panel, setPanel] = useState<Panel>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [marketView, setMarketView] = useState<MarketView>('watchlists');
   const { symbol, hasSeenWelcome } = useStore(prefs, selectPrefs);
   const { names } = useWatchlist();
   const markets = useStore(feed.state, selectMarkets);
@@ -31,18 +45,50 @@ export function App() {
   // markets say which prices a synthetic takes.
   useEffect(() => feed.watch(watchKey.split(' ').filter(Boolean)), [watchKey, markets]);
 
-  const openMarkets = useCallback(() => setPanel('markets'), []);
-  const openSettings = useCallback(() => setPanel('settings'), []);
+  const showChart = useCallback(() => setTab('chart'), []);
   const closePanel = useCallback(() => setPanel(null), []);
-  const openMarket = useCallback((name: string) => prefs.set({ symbol: name }), []);
+  const openMarket = useCallback((name: string) => {
+    prefs.set({ symbol: name });
+    setTab('chart');
+  }, []);
+  const openSearch = useCallback(() => setPanel('search'), []);
+  const openMarkets = useCallback(() => setPanel('markets'), []);
+  const openCalendar = useCallback(() => setPanel('calendar'), []);
+  const openLists = useCallback(() => setPanel('lists'), []);
+  const openZone = useCallback(() => setPanel('zone'), []);
+  const openWorkspaces = useCallback(() => {
+    setMarketView('workspaces');
+    setTab('markets');
+  }, []);
 
-  if (!hasSeenWelcome) return <WelcomeScreen onStart={() => prefs.set({ hasSeenWelcome: true })} onSignIn={() => { prefs.set({ hasSeenWelcome: true }); setPanel('settings'); }} />;
+  const pickTab = useCallback((picked: AppTab) => {
+    setMarketView('watchlists');
+    setTab(picked);
+  }, []);
+
+  useEffect(() => tab === 'chart' ? undefined : onBack(showChart), [tab, showChart]);
+
+  useEffect(() => onPushOpened((data) => {
+    if (data.kind === 'price' && data.symbol) prefs.set({ symbol: data.symbol });
+    if (data.kind === 'calendar') setPanel('calendar');
+    else setTab('alerts');
+  }), []);
+
+  if (!hasSeenWelcome) return <WelcomeScreen onStart={() => prefs.set({ hasSeenWelcome: true })} onSignIn={() => { prefs.set({ hasSeenWelcome: true }); setTab('menu'); }} />;
 
   return (
-    <div className="app">
-      <ChartScreen theme={theme} onMarkets={openMarkets} onSettings={openSettings} />
-      {panel === 'markets' && <MarketsSheet onOpen={openMarket} onSettings={openSettings} onClose={closePanel} />}
-      {panel === 'settings' && <SettingsSheet onClose={closePanel} />}
+    <div className={isExpanded && tab === 'chart' ? 'app is-expanded' : 'app'}>
+      <ChartScreen theme={theme} isCovered={tab !== 'chart'} isExpanded={isExpanded} onExpand={setIsExpanded} onMarkets={openMarkets} onCalendar={openCalendar} onWorkspaces={openWorkspaces} onZone={openZone} />
+      {tab === 'today' && <HomePage onOpen={openMarket} onSearch={openSearch} onCalendar={openCalendar} onWorkspaces={openWorkspaces} />}
+      {tab === 'markets' && <WatchlistPage key={marketView} view={marketView} onChart={showChart} onOpen={openMarket} onSearch={openSearch} onEdit={openLists} />}
+      {tab === 'alerts' && <Page title="Alerts"><AlertsPanel key={symbol} symbol={symbol} /></Page>}
+      {tab === 'menu' && <MenuPage onZone={openZone} onCalendar={openCalendar} />}
+      <TabBar value={tab} onPick={pickTab} />
+      {tab !== 'alerts' && <FiredBanner onOpen={() => setTab('alerts')} />}
+      {(panel === 'markets' || panel === 'search') && <MarketsSheet key={panel} isSearch={panel === 'search'} onOpen={openMarket} onEdit={openLists} onClose={closePanel} />}
+      {panel === 'lists' && <WatchlistSheet onAdd={openSearch} onClose={closePanel} />}
+      {panel === 'zone' && <ZoneSheet onClose={closePanel} />}
+      {panel === 'calendar' && <CalendarSheet onClose={closePanel} />}
     </div>
   );
 }

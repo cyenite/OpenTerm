@@ -7,26 +7,29 @@ import { MarketSearch } from './MarketSearch';
 import { WatchlistPanel } from './WatchlistPanel';
 import { WorkspacesPanel } from './WorkspacesPanel';
 
-interface MarketsSheetProps {
-  readonly onOpen: (name: string) => void;
-  readonly onSettings: () => void;
-  readonly onClose: () => void;
-}
-
-const marketViews = [
+export const marketViews = [
   { key: 'watchlists', label: 'Watchlists' },
   { key: 'workspaces', label: 'Workspaces' },
 ] as const;
 
-type MarketView = (typeof marketViews)[number]['key'];
+export type MarketView = (typeof marketViews)[number]['key'];
 
-// The watchlists over the chart, opened from the symbol, and beside them the workspaces synced from a computer. Typing in the search field, or tapping
-// plus, swaps the watchlist for every market and raises the sheet to full height.
-export function MarketsSheet({ onOpen, onSettings, onClose }: MarketsSheetProps) {
-  const [detent, setDetent] = useState<Detent>('half');
+interface MarketsSheetProps {
+  readonly startView?: MarketView;
+  readonly isSearch?: boolean;
+  readonly onOpen: (name: string) => void;
+  readonly onEdit: () => void;
+  readonly onClose: () => void;
+}
+
+// The watchlists over the chart, opened from the symbol, and beside them the workspaces synced
+// from a computer. Typing in the search field, or tapping plus, swaps them for every market and
+// raises the sheet to full height.
+export function MarketsSheet({ startView = 'watchlists', isSearch = false, onOpen, onEdit, onClose }: MarketsSheetProps) {
+  const [detent, setDetent] = useState<Detent>(isSearch ? 'full' : 'half');
   const [query, setQuery] = useState('');
-  const [isSearching, setIsSearching] = useState(false);
-  const [view, setView] = useState<MarketView>('watchlists');
+  const [isSearching, setIsSearching] = useState(isSearch);
+  const [view, setView] = useState<MarketView>(startView);
   const hasWorkspaces = useWorkspaces().length > 0;
   const field = useRef<HTMLInputElement>(null);
 
@@ -36,21 +39,20 @@ export function MarketsSheet({ onOpen, onSettings, onClose }: MarketsSheetProps)
     field.current?.focus();
   };
 
-  const stopSearching = () => {
+  const stopSearching = (close: () => void) => {
+    if (isSearch) return close();
     setQuery('');
     setIsSearching(false);
     field.current?.blur();
   };
 
-  const head = () => (
+  const head = (close: () => void) => (
     <div className="markets-head">
       <label className="search-field">
         <Icon name="search" />
-        <input ref={field} type="search" inputMode="search" placeholder="Search markets" value={query} onFocus={search} onChange={(event) => setQuery(event.target.value)} />
+        <input ref={field} type="search" inputMode="search" placeholder="Search markets" autoFocus={isSearch} value={query} onFocus={search} onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {isSearching
-        ? <button className="text-button tap" onClick={stopSearching}>Cancel</button>
-        : <button className="icon-button tap" aria-label="Settings" onClick={onSettings}><Icon name="sliders" size={20} /></button>}
+      {isSearching && <button className="text-button tap" onClick={() => stopSearching(close)}>Cancel</button>}
     </div>
   );
 
@@ -65,7 +67,7 @@ export function MarketsSheet({ onOpen, onSettings, onClose }: MarketsSheetProps)
         return (
           <>
             {hasWorkspaces && <Segmented label="Show" value={view} options={marketViews} onChange={setView} />}
-            {hasWorkspaces && view === 'workspaces' ? <WorkspacesPanel onDone={close} /> : <WatchlistPanel onOpen={open} onAdd={search} />}
+            {hasWorkspaces && view === 'workspaces' ? <WorkspacesPanel onDone={close} /> : <WatchlistPanel onOpen={open} onAdd={search} onEdit={onEdit} />}
           </>
         );
       }}

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { changeDrawingTools, useDrawingTools } from '../drawing-tools';
 import { favoriteTools, toggleFavoriteTool } from '../drawings';
-import { DrawToggle, MagnetButton } from './DrawControls';
+import { DrawToggle, groupLabels, MagnetButton } from './DrawControls';
 import { Sheet } from './Sheet';
 import { FavoriteStar } from './FavoriteStar';
 import { ToolIcon } from './ToolIcon';
@@ -14,16 +14,6 @@ interface DrawToolsSheetProps {
 }
 
 const FAVORITES = 'favorites';
-
-// The engine's group names are written for a desktop flyout; these fit a chip.
-const chipLabels: Readonly<Record<string, string>> = {
-  lines: 'Lines',
-  fibonacci: 'Fib and Gann',
-  patterns: 'Patterns',
-  forecasting: 'Forecast',
-  shapes: 'Shapes',
-  annotation: 'Text',
-};
 
 // The whole drawing catalogue, a group at a time, with stars for the drawing bar, and how
 // drawings behave on this chart.
@@ -55,7 +45,7 @@ export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
       <div className="chips draw-groups" role="tablist" aria-label="Tool groups">
         <GroupChip id={FAVORITES} label="Favorites" icon="favorite" isOn={groupId === FAVORITES} onPick={setGroupId} />
         {toolGroups.map((each) => (
-          <GroupChip key={each.id} id={each.id} label={chipLabels[each.id] ?? each.label} icon={`group-${each.id}`} isOn={groupId === each.id} onPick={setGroupId} />
+          <GroupChip key={each.id} id={each.id} label={groupLabels[each.id] ?? each.label} icon={`group-${each.id}`} isOn={groupId === each.id} onPick={setGroupId} />
         ))}
       </div>
       {group ? group.sections.map((section) => (

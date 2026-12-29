@@ -1,9 +1,9 @@
 import type { SerializedDrawing } from '@meridian/charts';
 import { feedSymbol } from '../../shared/feeds';
 import type { Json, SyncSourceChange } from '../../shared/sync';
-import { layoutCount } from '../../src/lib/chart-layouts';
 import { workspaceColors } from '../../src/lib/chart-tabs';
 import { isObject, restoreDrawingMap, restoreIdList, restoreLayoutDrawings, restoreLayoutRecord, type Records } from '../../src/lib/sync-model';
+import type { Watchlist } from '../../src/lib/watchlist-model';
 import { marketFor } from './sync-records';
 
 // The desktop's workspaces as the phone shows them. The records stay exactly as they came; the
@@ -23,12 +23,25 @@ export interface WorkspaceChart {
   readonly timeframe: string;
 }
 
+// An instrument a workspace holds drawings for, or lists. Several of its charts can be on one.
+export interface WorkspaceSymbol {
+  readonly symbol: string;
+  readonly drawingCount: number;
+  readonly timeframe: string | null;
+}
+
 export interface PhoneWorkspace {
   readonly id: string;
   readonly name: string;
   readonly color: string;
   readonly charts: readonly WorkspaceChart[];
+  readonly symbols: readonly WorkspaceSymbol[];
   readonly drawingCount: number;
+}
+
+// One row of a workspace on the phone; `market` is null when the feed has no prices for it.
+export interface WorkspaceMarket extends WorkspaceSymbol {
+  readonly market: string | null;
 }
 
 export function restoreWorkspaceRecords(value: unknown): WorkspaceRecords {
@@ -57,26 +70,56 @@ function chartOf(records: WorkspaceRecords, id: string): WorkspaceChart[] {
   return isObject(chart) && typeof chart.symbol === 'string' && typeof chart.timeframe === 'string' ? [{ id, symbol: chart.symbol, timeframe: chart.timeframe }] : [];
 }
 
+// The desktop opens a workspace with the list that carries its name. A list it was paired with by
+// hand is not synced, so the name is all the phone can go by.
+function listedSymbols(name: string | undefined, lists: readonly Watchlist[]): string[] {
+  const wanted = name?.trim().toLowerCase();
+  const list = wanted ? lists.find((candidate) => candidate.name.trim().toLowerCase() === wanted) : undefined;
+  return list?.entries.flatMap((entry) => entry.kind === 'symbol' ? [entry.name] : []) ?? [];
+}
+
 // The forex market's workspaces in the desktop's order; an exchange's contracts have no market here.
-export function workspacesOf(records: WorkspaceRecords): PhoneWorkspace[] {
+// Each has every chart it holds, those past its layout's slots too, and every symbol it was drawn on
+// or lists: a chart moved to another symbol leaves its drawings behind under the first.
+export function workspacesOf(records: WorkspaceRecords, lists: readonly Watchlist[] = []): PhoneWorkspace[] {
   const order = read(records.layoutOrder.fx, restoreIdList, []);
   const listed = order.filter((id) => id in records.layout);
   const rest = Object.keys(records.layout).filter((id) => !listed.includes(id)).sort();
   return [...listed, ...rest].flatMap((id, index): PhoneWorkspace[] => {
     const layout = read(records.layout[id], restoreLayoutRecord, null);
     if (layout?.market !== 'fx') return [];
-    const charts = read(records.layoutCharts[id], restoreIdList, []).slice(0, layoutCount(layout.layout)).flatMap((chartId) => chartOf(records, chartId));
-    if (!charts.length) return [];
-    const shared = Object.values(read(records.layoutDrawings[id], restoreLayoutDrawings, {})).flat().length;
-    const own = charts.flatMap((chart) => read(records.chartDrawings[chart.id], restoreDrawingMap, [])).length;
+    const charts = read(records.layoutCharts[id], restoreIdList, []).flatMap((chartId) => chartOf(records, chartId));
+    const drawn = Object.entries(read(records.layoutDrawings[id], restoreLayoutDrawings, {})).filter(([, drawings]) => drawings.length);
+    if (!charts.length && !drawn.length) return [];
+    const symbols = [
+      ...charts.map(({ id: chartId, symbol, timeframe }) => ({ symbol, timeframe, drawingCount: read(records.chartDrawings[chartId], restoreDrawingMap, []).length })),
+      ...drawn.map(([symbol, drawings]) => ({ symbol, timeframe: null, drawingCount: drawings.length })),
+      ...listedSymbols(layout.name, lists).map((symbol) => ({ symbol, timeframe: null, drawingCount: 0 })),
+    ];
     return [{
       id,
       charts,
-      name: layout.name ?? `${feedSymbol(charts[0].symbol)} ${charts[0].timeframe}`,
+      symbols,
+      name: layout.name ?? (charts.length ? `${feedSymbol(charts[0].symbol)} ${charts[0].timeframe}` : feedSymbol(symbols[0].symbol)),
       color: (workspaceColors.find((color) => color.key === layout.color) ?? workspaceColors[index % workspaceColors.length]).value,
-      drawingCount: shared + own,
+      drawingCount: symbols.reduce((total, item) => total + item.drawingCount, 0),
     }];
   });
+}
+
+// A workspace's symbols as the phone's markets, each once, with the drawings of all its names. It
+// opens on the timeframe of its first chart.
+export function workspaceMarkets(workspace: PhoneWorkspace, available: readonly string[]): WorkspaceMarket[] {
+  const byMarket = new Map<string, WorkspaceMarket>();
+  for (const item of workspace.symbols) {
+    const market = marketFor(item.symbol, available);
+    const key = market ?? feedSymbol(item.symbol);
+    const known = byMarket.get(key);
+    byMarket.set(key, known
+      ? { ...known, timeframe: known.timeframe ?? item.timeframe, drawingCount: known.drawingCount + item.drawingCount }
+      : { ...item, market });
+  }
+  return [...byMarket.values()];
 }
 
 // What the desktop would draw on charts of `market` in these workspaces: each one's shared drawings,

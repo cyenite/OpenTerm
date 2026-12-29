@@ -1,0 +1,64 @@
+/* The tabs and the chart's controls are panels of glass resting on the app's own ground, as they
+   are on the desktop. The tabs float over a page that scrolls under them. */
+.app { --tabs-height: 56px; --tabs-space: calc(var(--tabs-height) + 8px + max(8px, env(safe-area-inset-bottom))); }
+.app.is-expanded { --tabs-space: max(8px, env(safe-area-inset-bottom)); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.tab-bar { position: absolute; z-index: 12; left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); height: var(--tabs-height); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 4px; border-radius: calc(20px * var(--rs)); background: var(--glass); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--glass-edge-s); }
+.tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: calc(16px * var(--rs)); color: var(--label2); font-size: 11px; font-weight: 500; transition: background-color 0.22s, color 0.22s; }
+.tab.is-on { background: var(--card-hi); color: var(--label); }
+.tab.is-on .icon { color: var(--accent-ink); }
+.tab:active .icon { transform: scale(0.9); }
+.is-expanded .tab-bar { display: none; }
+
+.page { position: absolute; inset: 0; z-index: 11; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: calc(env(safe-area-inset-top) + 10px) calc(16px + env(safe-area-inset-right)) calc(var(--tabs-space) + 20px) calc(16px + env(safe-area-inset-left)); background: var(--bg); animation: page-in 0.22s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+.page-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 10px; }
+.page-head h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.page-section { margin-top: 20px; }
+.page-section h2 { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: 6px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.page-section h2 .text-button { height: 32px; font-size: 14px; }
+.search-button { width: 100%; font-size: 16px; text-align: left; }
+.move-strip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-16px - env(safe-area-inset-right)) 0 calc(-16px - env(safe-area-inset-left)); padding: 0 16px; }
+.move-strip::-webkit-scrollbar { display: none; }
+.move-card { flex: none; width: 132px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 7px; padding: 12px; border-radius: calc(16px * var(--rs)); background: var(--card); text-align: left; }
+.move-card b { font-size: 14.5px; font-weight: 600; }
+.move-card .sparkline { width: 100%; height: 30px; }
+.move-card > .num:not(.watch-change) { font-size: 15px; font-weight: 500; }
+.move-card .watch-change { height: 24px; padding: 0 8px; font-size: 12.5px; }
+.workspace-card { flex: none; width: 168px; display: flex; flex-direction: column; gap: 3px; padding: 12px 12px 12px 13px; border-left: 3px solid; border-radius: calc(14px * var(--rs)); background: var(--card); text-align: left; }
+.workspace-card b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-card span { font-size: 12.5px; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-card small { margin-top: 5px; font-size: 12px; color: var(--label2); }
+.workspace-card[aria-current] { background: var(--card-hi); }
+.info-event { width: 100%; text-align: left; }
+.card-hint { padding: 14px; font-size: 14px; color: var(--label2); }
+
+.menu-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 14px; text-align: left; }
+.menu-row + .menu-row, .list-row + .menu-row { box-shadow: inset 0 1px 0 var(--sep); }
+.menu-row:disabled { opacity: 0.6; }
+.menu-row b { display: block; font-size: 15.5px; font-weight: 500; }
+.menu-row > .icon { color: var(--label2); }
+.menu-tile { width: 34px; height: 34px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: calc(11px * var(--rs)); background: var(--accent-soft); color: var(--accent-ink); }
+
+.watch-item { display: flex; align-items: center; }
+.watch-item .watch-row { flex: 1; min-width: 0; }
+.watch-item.has-star .watch-row { grid-template-columns: minmax(0, 1fr) 48px auto 68px; gap: 10px; }
+.watch-item.has-star .sparkline { width: 48px; }
+.watch-item.has-star .icon-button { margin-right: -10px; color: var(--label2); }
+.watch-item.has-star .icon-button.is-on { color: var(--orange-t); }
+.fold-mark { display: inline-flex; transition: transform 0.2s; }
+.workspace-row .fold-mark .icon { color: var(--label2); }
+.fold-mark.is-open { transform: rotate(180deg); }
+.workspace-markets { margin: 0 0 10px 4px; padding-left: 16px; border-left: 2px solid; }
+.workspace-markets li + li .watch-row { border-top: 1px solid var(--sep); }
+
+.sheet-layer { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; background: rgba(0, 0, 0, 0.42); transition: background-color 0.2s; animation: fade-in 0.18s ease-out; }
+.sheet-layer.is-closing { background-color: transparent; }
+.sheet { position: relative; width: 100%; max-height: 78dvh; display: flex; flex-direction: column; background: var(--menu); box-shadow: var(--menu-shadow); border-radius: calc(22px * var(--rs)) calc(22px * var(--rs)) 0 0; padding-bottom: env(safe-area-inset-bottom); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); animation: sheet-rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sheet.is-pulled { transition: none; }
+.sheet.is-tall { height: calc(100dvh - env(safe-area-inset-top) - 24px); max-height: none; }
+.sheet-grab { display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--fill); margin: 8px auto 0; flex: none; }
+.sheet-head { flex: none; touch-action: none; }
+.sheet-title-row { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 2px 16px 4px 20px; }
+.sheet-title-row h2 { flex: 1; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }

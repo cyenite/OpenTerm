@@ -350,18 +350,9 @@ function positionAnchors(points: readonly DrawingPoint[], state: Readonly<Record
   return [entry, { time, price: entry.price + direction * profit * tickSize }, { time, price: entry.price - direction * stop * tickSize }];
 }
 
-// TradingView defines an ellipse by its axis and a point on its edge; Meridian by its bounding box.
-function ellipseAnchors(points: readonly DrawingPoint[]): DrawingPoint[] {
-  const [a, b, edge] = points;
-  if (!edge) return [a, b];
-  const middle = (a.price + b.price) / 2;
-  const half = Math.max(Math.abs(a.price - b.price) / 2, Math.abs(edge.price - middle));
-  return [{ time: a.time, price: middle + half }, { time: b.time, price: middle - half }];
-}
-
 function anchorsFor(type: string, points: readonly DrawingPoint[], state: Readonly<Record<string, unknown>>, options: TradingViewImportOptions): DrawingPoint[] | string {
   if (type === 'long-position' || type === 'short-position') return positionAnchors(points, state, type === 'long-position', options.tickSize);
-  if (type === 'ellipse' && points.length >= 2) return ellipseAnchors(points);
+  if (type === 'ellipse' && points.length === 2) return [...points];
   const wanted = toolDefinitions.get(type)?.anchors;
   if (wanted === 'free') return points.length >= 2 ? [...points] : 'TradingView sends only the first point of its stroke';
   if (wanted === 'multi') return points.length >= 2 ? [...points] : 'it has fewer than two points';
@@ -661,8 +652,8 @@ function pointsFor(type: string, anchors: readonly DrawingPoint[], state: Record
     });
     return [...moved, ...extra];
   }
-  // A three-point ellipse is its axis and a point on its edge; the import made it a bounding box.
-  if (type === 'ellipse' && base.length >= 3 && anchors.length >= 2) {
+  // Imports used to turn a three-point ellipse, its axis and a point on its edge, into a bounding box.
+  if (type === 'ellipse' && base.length >= 3 && anchors.length === 2) {
     const [top, bottom] = anchors;
     const middle = (top.price + bottom.price) / 2;
     return [

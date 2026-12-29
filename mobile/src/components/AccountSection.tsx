@@ -241,28 +241,6 @@ function SyncedCard({ view }: SyncedCardProps) {
 }
 
 // The settings sheet's account group: signing in, and once signed in what sync is doing.
-interface AccountRowProps {
-  readonly onOpen: () => void;
-}
-
-// The way to the account from the chart, first in the More sheet.
-export function AccountRow({ onOpen }: AccountRowProps) {
-  const view = useStore(syncState, selectView);
-  if (!canSync || (view && !view.canUseAccount)) return null;
-  const isSignedIn = view?.phase === 'on';
-  return (
-    <div className="list card account-row">
-      <button className="list-row tap" onClick={onOpen}>
-        <Icon name="person" />
-        {isSignedIn
-          ? <span className="grow">OpenTerm account<small>{view.repository ?? 'Syncing'}</small></span>
-          : <span className="grow">Sign in<small>Keep watchlists, drawings and your look on every device</small></span>}
-        <Icon name="chevr" />
-      </button>
-    </div>
-  );
-}
-
 export function AccountSection() {
   const view = useStore(syncState, selectView);
   return (

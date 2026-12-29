@@ -24,7 +24,7 @@ export class ReplayBar {
     this.bar.setAttribute('aria-label', 'Bar replay');
     this.bar.addEventListener('pointerdown', (event) => event.stopPropagation());
     this.hint = element('div', 'mc-replay-hint', host);
-    this.hint.textContent = 'Click a bar to start the replay from it';
+    this.hint.textContent = 'Pick the bar to start the replay from';
     const button = (icon: string, label: string, action: () => void) => {
       const node = element('button', 'mc-btn', this.bar);
       node.type = 'button';

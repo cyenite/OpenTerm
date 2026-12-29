@@ -62,8 +62,10 @@ export function fieldValue<T>(env: { drawing: SerializedDrawing }, definition: T
 export type HandleCursor = 'default' | 'ns-resize' | 'ew-resize' | 'diagonal';
 
 export interface ToolHandles {
-  at: (anchors: readonly DrawingPoint[]) => DrawingPoint[];
-  drag: (anchors: readonly DrawingPoint[], handle: number, point: DrawingPoint) => DrawingPoint[];
+  at: (anchors: readonly DrawingPoint[], env: CreateEnv) => DrawingPoint[];
+  drag: (anchors: readonly DrawingPoint[], handle: number, point: DrawingPoint, env: CreateEnv) => DrawingPoint[];
+  // How many of the first handles line up with their neighbour while Shift is held.
+  alignedCount?: number;
   // By handle index; a handle without one is a free point.
   cursors?: readonly HandleCursor[];
 }
@@ -72,6 +74,11 @@ export interface ToolDefinition {
   type: string;
   // Points the user places: a fixed count, a freehand stroke, or clicks until a double-click.
   anchors: number | 'free' | 'multi';
+  // Points the user places when that is not how many are kept, and the anchors they make.
+  clicks?: number;
+  complete?: (placed: readonly DrawingPoint[], env: CreateEnv) => DrawingPoint[];
+  // Moving the drawing carries the anchors from this one on; the ones before stay.
+  movesFrom?: number;
   // One-click tools that need several anchors build them from the first click.
   create?: (first: DrawingPoint, env: CreateEnv) => DrawingPoint[];
   // Handles placed elsewhere than on the anchors, and the anchors that dragging one gives.
@@ -688,6 +695,58 @@ const boxHandles: ToolHandles = {
   cursors: ['diagonal', 'diagonal', 'diagonal', 'diagonal', 'ew-resize', 'ew-resize', 'ns-resize', 'ns-resize'],
 };
 
+const pixelOf = (point: DrawingPoint, env: CreateEnv): Pt => ({ x: env.timeToX(point.time), y: env.priceToY(point.price) });
+const pointOf = ({ x, y }: Pt, env: CreateEnv): DrawingPoint => ({ time: env.xToTime(x), price: env.yToPrice(y) });
+
+// How far `p` is from the line a-b, in pixels, and on which side.
+function axisOffset(a: Pt, b: Pt, p: Pt): number {
+  const length = distance(a, b);
+  return length ? ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / length : 0;
+}
+
+// The point `along` of the way from a to b, moved off the line by `aside` of its length.
+const offLine = (a: Pt, b: Pt, along: number, aside: number): Pt => ({ x: a.x + (b.x - a.x) * along - (b.y - a.y) * aside, y: a.y + (b.y - a.y) * along + (b.x - a.x) * aside });
+
+const CURVE_BEND = 0.15;
+
+function bentCurve([start, end]: readonly DrawingPoint[], env: CreateEnv): DrawingPoint[] {
+  return [start, end, pointOf(offLine(pixelOf(start, env), pixelOf(end, env), 0.5, CURVE_BEND), env)];
+}
+
+function bentDoubleCurve([start, end]: readonly DrawingPoint[], env: CreateEnv): DrawingPoint[] {
+  const [a, b] = [pixelOf(start, env), pixelOf(end, env)];
+  return [start, end, pointOf(offLine(a, b, 0.25, 0.35), env), pointOf(offLine(a, b, 0.75, -0.35), env)];
+}
+
+// The far line mirrors the first, at the price of the third point.
+function mirroredChannel([a, b, far]: readonly DrawingPoint[]): DrawingPoint[] {
+  return [a, b, { time: a.time, price: far.price + b.price - a.price }, { time: b.time, price: far.price }];
+}
+
+// An ellipse's axis runs between its first two anchors; the third only says how wide it is.
+const ellipseHandles: ToolHandles = {
+  at: ([start, end, edge], env) => {
+    const [a, b] = [pixelOf(start, env), pixelOf(end, env)];
+    const aside = axisOffset(a, b, pixelOf(edge, env)) / (distance(a, b) || 1);
+    return [start, end, pointOf(offLine(a, b, 0.5, aside), env), pointOf(offLine(a, b, 0.5, -aside), env)];
+  },
+  drag: ([start, end, edge], handle, point, env) => {
+    if (handle > 1) return [start, end, point];
+    const width = axisOffset(pixelOf(start, env), pixelOf(end, env), pixelOf(edge, env));
+    const [first, last] = handle ? [start, point] : [point, end];
+    const [a, b] = [pixelOf(first, env), pixelOf(last, env)];
+    const length = distance(a, b);
+    return [first, last, length ? pointOf(offLine(a, b, 0.5, width / length), env) : edge];
+  },
+  alignedCount: 2,
+};
+
+// The copy comes first: it starts out on top of the bars it was taken from.
+const patternHandles: ToolHandles = {
+  at: ([a, b, copy]) => [copy, a, b],
+  drag: ([a, b, copy], handle, point) => (handle === 0 ? [a, b, point] : handle === 1 ? [point, b, copy] : [a, point, copy]),
+};
+
 // Deterministic noise in [0, 1) for the ghost feed, so a drawing looks the same on every paint.
 const noise = (seed: number) => {
   const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
@@ -1015,7 +1074,7 @@ const definitions: ToolDefinition[] = [
     const end = d ?? { x: b.x, y: c.y };
     g.poly([a, b, end, c], true, area(env));
     g.line(c, end, stroke(env));
-  }, { isFillable: true }),
+  }, { isFillable: true, clicks: 3, complete: mirroredChannel }),
 
   // Pitchforks
   ...(['pitchfork', 'schiff-pitchfork', 'modified-schiff-pitchfork', 'inside-pitchfork'] as const).map((type) => three(type, pitchforkBuild(type), { isFillable: true, fields: pitchforkFields })),
@@ -1440,7 +1499,7 @@ const definitions: ToolDefinition[] = [
     const low = Math.min(...source.map((bar) => bar.low));
     const x0 = env.timeToX(source[0].time);
     const x1 = env.timeToX(source[source.length - 1].time);
-    g.poly([{ x: x0, y: env.priceToY(high) }, { x: x1, y: env.priceToY(high) }, { x: x1, y: env.priceToY(low) }, { x: x0, y: env.priceToY(low) }], true, guide(env));
+    if (!c || env.isSelected) g.poly([{ x: x0, y: env.priceToY(high) }, { x: x1, y: env.priceToY(high) }, { x: x1, y: env.priceToY(low) }, { x: x0, y: env.priceToY(low) }], true, guide(env));
     if (!c) return;
     // The copy starts at the third anchor: its first open sits on that anchor's price. Mirrored
     // runs the bars backwards in time; flipped turns them upside down around that price.
@@ -1461,7 +1520,13 @@ const definitions: ToolDefinition[] = [
       return { x: xAt(index), open, close, high: Math.max(...ends), low: Math.min(...ends) };
     });
     candles(g, env, list, list.length > 1 ? Math.abs(list[1].x - list[0].x) : Math.abs(pixelStep), o.str('mode'), 0.5);
-  }, { fields: [selectField('mode', 'Mode', ['Candles', 'Bars', 'Line']), checkbox('mirrored', 'Mirrored'), checkbox('flipped', 'Flipped')] }),
+  }, {
+    clicks: 2,
+    complete: ([a, b]) => [a, b, a.time <= b.time ? a : { time: b.time, price: a.price }],
+    movesFrom: 2,
+    handles: patternHandles,
+    fields: [selectField('mode', 'Mode', ['Candles', 'Bars', 'Line']), checkbox('mirrored', 'Mirrored'), checkbox('flipped', 'Flipped')],
+  }),
   define('ghost-feed', 'multi', (g, env, o) => {
     const { points, anchors } = env;
     if (points.length < 2) {
@@ -1731,12 +1796,22 @@ const definitions: ToolDefinition[] = [
     const radius = distance(a, b);
     g.ellipse(a.x, a.y, radius, radius, outlined(env));
   }, { isFillable: true }),
-  two('ellipse', (g, env) => {
-    const [a, b] = env.points;
+  three('ellipse', (g, env) => {
+    const [a, b, edge] = env.points;
     if (!b) return;
+    if (edge) {
+      const middle = midpoint(a, b);
+      g.ellipse(middle.x, middle.y, distance(a, b) / 2, Math.abs(axisOffset(a, b, edge)), outlined(env), Math.atan2(b.y - a.y, b.x - a.x));
+      return;
+    }
+    if (env.isDraft) { g.line(a, b, stroke(env)); return; }
+    // Ellipses saved when the tool took two points fill the box between them.
     g.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, outlined(env));
+  }, { isFillable: true, handles: ellipseHandles, anchorNames: ['Axis start', 'Axis end', 'Edge'] }),
+  define('polyline', 'multi', (g, env) => {
+    const isClosed = env.drawing.props?.isClosed === true;
+    g.poly(env.points, isClosed, isClosed ? outlined(env) : stroke(env));
   }, { isFillable: true }),
-  define('polyline', 'multi', (g, env) => g.poly(env.points, false, stroke(env)), { isFillable: true }),
   three('triangle', (g, env) => {
     if (env.points.length < 3) { g.poly(env.points, false, stroke(env)); return; }
     g.poly(env.points, true, outlined(env));
@@ -1755,13 +1830,13 @@ const definitions: ToolDefinition[] = [
     if (!c) { g.line(a, b, stroke(env)); return; }
     const control = { x: 2 * c.x - (a.x + b.x) / 2, y: 2 * c.y - (a.y + b.y) / 2 };
     g.poly(quadratic(a, control, b), false, stroke(env));
-  }),
+  }, { clicks: 2, complete: bentCurve }),
   define('double-curve', 4, (g, env) => {
     const [a, b, c, d] = env.points;
     if (!b) return;
     if (!c) { g.line(a, b, stroke(env)); return; }
     g.poly(cubic(a, c, d ?? c, b), false, stroke(env));
-  }),
+  }, { clicks: 2, complete: bentDoubleCurve }),
 
   // Text and notes. Multi-line text is stacked line by line; only bold is offered as the shapes
   // have no italic face.
@@ -1833,6 +1908,17 @@ const definitions: ToolDefinition[] = [
 ];
 
 export const toolDefinitions: ReadonlyMap<string, ToolDefinition> = new Map(definitions.map((definition) => [definition.type, definition]));
+
+// How a tool is drawn: a set number of points, points until a double click, or one stroke.
+export type ToolPlacement = 'points' | 'path' | 'stroke';
+
+export function toolPlacement(type: string): ToolPlacement {
+  const anchors = toolDefinitions.get(type)?.anchors;
+  return anchors === 'free' ? 'stroke' : anchors === 'multi' ? 'path' : 'points';
+}
+
+// How many points the user places: without end for a path, which finishes some other way.
+export const clicksOf = ({ anchors, clicks }: ToolDefinition): number => (typeof anchors === 'number' ? clicks ?? anchors : Infinity);
 
 export const defaultStyle: DrawingStyle = { lineColor: '#2962ff', lineWidth: 2, lineStyle: 'solid', fillOpacity: 0.15 };
 

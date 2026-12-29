@@ -148,6 +148,8 @@ export class MobileFeed {
     getSymbolInfo: async (symbol) => {
       // A formula's prices have no decimals of their own to read the tick size from.
       if (isSyntheticSymbol(symbol)) await this.whenPlanned(symbol).catch(() => undefined);
+      // The chart can open before the markets are listed, and asks for its decimals only once.
+      else await this.whenListed();
       const market = this.market(symbol);
       return market && { description: market.description, tickSize: 10 ** -market.digits };
     },
@@ -161,6 +163,18 @@ export class MobileFeed {
     for (const name of changed) this.days.delete(name);
     if (changed.size) this.quotes.set(({ quotes }) => ({ quotes: Object.fromEntries(Object.entries(quotes).filter(([name]) => !changed.has(name))) }));
     this.state.set({ status: 'ready', markets: [...this.listed, ...worked] });
+  }
+
+  private whenListed(): Promise<void> {
+    return new Promise((resolve) => {
+      const isListed = () => this.state.get().status !== 'loading';
+      if (isListed()) return resolve();
+      const off = this.state.subscribe(() => {
+        if (!isListed()) return;
+        off();
+        resolve();
+      });
+    });
   }
 
   private whenPlanned(ticker: string): Promise<ReadyPlan> {

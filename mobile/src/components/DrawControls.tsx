@@ -10,6 +10,21 @@ const magnets: readonly { key: Magnet; name: string; label: string; icon: string
   { key: 'strong', name: 'Strong', label: 'Strong magnet', icon: 'magnet-strong' },
 ];
 
+// The engine's group names are written for a desktop flyout; these fit a chip.
+export const groupLabels: Readonly<Record<string, string>> = {
+  lines: 'Lines',
+  fibonacci: 'Fib and Gann',
+  patterns: 'Patterns',
+  forecasting: 'Forecast',
+  shapes: 'Shapes',
+  annotation: 'Text',
+};
+
+export function nextMagnet(magnet: Magnet) {
+  const at = Math.max(0, magnets.findIndex((each) => each.key === magnet));
+  return { current: magnets[at], next: magnets[(at + 1) % magnets.length] };
+}
+
 interface MagnetButtonProps {
   readonly chart: MeridianChart;
   readonly magnet: Magnet;
@@ -18,9 +33,7 @@ interface MagnetButtonProps {
 
 // One tap steps the magnet off, weak, strong and off again, as TradingView's does.
 export function MagnetButton({ chart, magnet, hasLabel = false }: MagnetButtonProps) {
-  const at = Math.max(0, magnets.findIndex((each) => each.key === magnet));
-  const current = magnets[at];
-  const next = magnets[(at + 1) % magnets.length];
+  const { current, next } = nextMagnet(magnet);
   return (
     <DrawToggle
       icon={current.icon}
