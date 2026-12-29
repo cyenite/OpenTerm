@@ -41,7 +41,7 @@ import { ChartStatus } from './ChartStatus';
 import { SyntheticStatus } from './SyntheticStatus';
 import { netOf } from '../../lib/backtest/stats';
 import { isWeb } from '../../lib/platform';
-import { pricedSymbol } from '../../lib/web-markets';
+import { hasOpenTermMarkets, pricedSymbol } from '../../lib/web-markets';
 
 interface ChartWindowProps {
   chart: ChartConfig;
@@ -106,7 +106,7 @@ export function ChartWindow({ chart, isActive, isLite = false }: ChartWindowProp
   const priced = useStore(feedSymbols, (state) => pricedSymbol(chart.symbol, state.symbols));
   const isBroker = isBrokerSymbol(priced);
   const isSynthetic = isSyntheticSymbol(priced);
-  const hasMarkets = useStore(feedSymbols, (state) => state.isLoaded);
+  const hasMarkets = useStore(feedSymbols, (state) => hasOpenTermMarkets(state.symbols));
   const planState = useStore(syntheticSources, (state) => planOf(priced, state.sources));
   const planKey = planState?.state === 'ready' ? planState.key : planState?.state === 'failed' ? '' : null;
   const hasBrokerClock = useStore(syntheticSources, () => isOnBrokerClock(chart.symbol));

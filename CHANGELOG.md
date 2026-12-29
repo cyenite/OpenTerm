@@ -23,6 +23,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   OBV, MFI and MACD turned into their MT5 versions with default settings when the app was reopened. Charts
   already changed this way keep the MT5 version, so remove it and add the built-in one again.
 - **Removing several indicators at once** from outside a chart, such as by sync, no longer brings one back.
+- **Data feed charts load on slow connections.** On the desktop, a line that took more than a quarter of a
+  second to connect left charts empty and markets marked "No longer listed", though prices kept moving.
+- **Data feed charts recover by themselves.** After a lost connection, candles, older history, the market
+  list and the watchlist's small charts are asked for again until they load. Before, you had to reopen the
+  chart or the app. This also applies on the web.
 
 ## [2.7.0] - 2026-12-26
 

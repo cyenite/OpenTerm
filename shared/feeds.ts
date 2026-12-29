@@ -17,6 +17,13 @@ export interface FeedSymbol {
   readonly description: string;
 }
 
+// What the data feeds list between them. A feed that could not be reached leaves its problem here and
+// its markets out, so the list is only complete without one.
+export interface FeedListing {
+  readonly symbols: readonly FeedSymbol[];
+  readonly problems: readonly string[];
+}
+
 export interface FeedQuote {
   readonly bid: number;
   readonly ask: number;
@@ -47,4 +54,13 @@ export const canTradeSymbol = (symbol: string) => isBrokerSymbol(symbol);
 
 export function dataOnlyHint(symbol: string): string {
   return `${feeds.find((feed) => feed.key === feedOf(symbol))!.label} charts are data only, so trading is off`;
+}
+
+// One feed failing leaves the other's markets listed.
+export async function listFeedMarkets(sources: readonly { symbols(): Promise<FeedSymbol[]> }[]): Promise<FeedListing> {
+  const results = await Promise.allSettled(sources.map((source) => source.symbols()));
+  return {
+    symbols: results.flatMap((result) => result.status === 'fulfilled' ? result.value : []),
+    problems: results.flatMap((result) => result.status === 'rejected' ? [(result.reason as Error).message] : []),
+  };
 }

@@ -1,6 +1,6 @@
 import type { TradingViewAccount, TradingViewChanges, TradingViewChartSettingsScan, TradingViewDrawings, TradingViewDrawingTemplate, TradingViewPush, TradingViewScan, TradingViewScript, TradingViewScriptFeed, TradingViewScriptPage, TradingViewStreamStatus, TradingViewSymbol, TradingViewWatchedLayout } from './tradingview';
 import type { ArchiveDownload, ArchiveLive, ArchiveProbe, ArchiveRows, ArchiveStatus, ArchiveTimeframe } from './bar-archive';
-import type { FeedQuote, FeedSymbol } from './feeds';
+import type { FeedListing, FeedQuote } from './feeds';
 import type { Valuation } from './valuation';
 import type { ZoomStep } from './zoom';
 
@@ -465,7 +465,7 @@ export interface TerminalMethods {
   'symbols.leverage': [{ symbol: string }, LeverageState];
   'symbols.setLeverage': [{ symbol: string; leverage: number }, LeverageState];
   // Data feeds other than the broker (shared/feeds.ts) need no account and never trade.
-  'feeds.symbols': [Record<string, never>, FeedSymbol[]];
+  'feeds.symbols': [Record<string, never>, FeedListing];
   // `count` bars before `to` (epoch seconds, exclusive), or the latest when it is missing.
   'feeds.bars': [{ symbol: string; timeframe: Timeframe; count: number; to?: number }, Bar[]];
   'feeds.subscribe': [{ symbol: string; timeframe: Timeframe }, boolean];

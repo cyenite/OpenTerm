@@ -15,6 +15,7 @@ export interface OpenTermFeedOptions {
 
 interface ChartFeed {
   viewers: number;
+  seedTimer?: ReturnType<typeof setTimeout>;
   readonly name: string;
   readonly symbol: string;
   readonly forming: FormingBar;
@@ -32,6 +33,7 @@ interface FeedListeners {
 
 const MAX_BARS = 5_000;
 const MAX_WATCHED = 200;
+const SEED_RETRY_MS = 10_000;
 const LISTING_LIFETIME = 5 * 60_000;
 
 // Charts on the data-only OpenTerm Feed: closed bars from its published files, and every
@@ -82,7 +84,7 @@ export class OpenTermFeed {
     const feed: ChartFeed = { viewers: 1, name, symbol, forming, timeframe };
     this.charts.set(key, feed);
     this.retick();
-    void this.seed(feed).catch((error: Error) => this.journal(`Chart ${name},${timeframe} could not load its current bar: ${error.message}`));
+    void this.seed(feed);
     return true;
   }
 
@@ -91,6 +93,7 @@ export class OpenTermFeed {
     const feed = this.charts.get(key);
     if (feed && feed.viewers > 1) feed.viewers--;
     else if (feed) {
+      clearTimeout(feed.seedTimer);
       this.charts.delete(key);
       this.retick();
     }
@@ -112,6 +115,7 @@ export class OpenTermFeed {
   stop(): void {
     for (const leave of this.ticks.values()) leave();
     this.ticks.clear();
+    for (const feed of this.charts.values()) clearTimeout(feed.seedTimer);
     this.charts.clear();
     this.watched.clear();
     this.client?.close();
@@ -166,9 +170,15 @@ export class OpenTermFeed {
     for (const name of wanted) if (!this.ticks.has(name)) this.ticks.set(name, this.client.subscribe([name], (tick) => this.onTick(tick)));
   }
 
-  private async seed(feed: ChartFeed): Promise<void> {
+  // The bar in progress stays off the chart until its earlier minutes are in, so this keeps trying.
+  private async seed(feed: ChartFeed, isRetry = false): Promise<void> {
     const now = Math.floor((this.options.now?.() ?? Date.now()) / 1000);
-    this.publishBar(feed, await feed.forming.seed(this.client!, feed.name, now));
+    try {
+      this.publishBar(feed, await feed.forming.seed(this.client!, feed.name, now));
+    } catch (error) {
+      if (!isRetry) this.journal(`Chart ${feed.name},${feed.timeframe} could not load its current bar: ${(error as Error).message}`);
+      if (this.charts.get(`${feed.symbol}:${feed.timeframe}`) === feed) feed.seedTimer = setTimeout(() => void this.seed(feed, true), SEED_RETRY_MS);
+    }
   }
 
   private onTick(tick: FeedTick): void {

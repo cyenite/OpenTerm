@@ -1,4 +1,5 @@
 import './storage-identity';
+import './connect-timeout';
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, type MenuItemConstructorOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -18,7 +19,7 @@ import { grantCode } from './ctrader-signin';
 import { HyperliquidFeed } from './hyperliquid-feed';
 import { OpenTermFeed } from '../shared/openterm-feed';
 import { shippedEndpoints } from './shipped-endpoints';
-import { feedOf, type FeedSymbol } from '../shared/feeds';
+import { feedOf, listFeedMarkets } from '../shared/feeds';
 import { UiLink } from './ui-link';
 import { BotCheckError } from './bot-check';
 import { browserFetch, openBrowserSocket, verifyBrokerAccess } from './browser-network';
@@ -714,7 +715,7 @@ ipcMain.handle('terminal:request', async (_event, method: TerminalMethod, params
     }) };
     if (method.startsWith('tradingview.')) return { result: await handleTradingView(method, params, send, window) };
     // Data feeds answer without an account, so they never wait for the broker connection.
-    if (method === 'feeds.symbols') return { result: await dataFeedSymbols() };
+    if (method === 'feeds.symbols') return { result: await listFeedMarkets([hyperliquid, openTermFeed]) };
     if (method === 'feeds.bars') return { result: await dataFeedOf((params as TerminalMethods['feeds.bars'][0]).symbol).bars(params as TerminalMethods['feeds.bars'][0]) };
     if (method === 'feeds.subscribe') return { result: await dataFeedOf((params as TerminalMethods['feeds.subscribe'][0]).symbol).subscribe(params as TerminalMethods['feeds.subscribe'][0]) };
     if (method === 'feeds.unsubscribe') return { result: dataFeedOf((params as TerminalMethods['feeds.unsubscribe'][0]).symbol).unsubscribe(params as TerminalMethods['feeds.unsubscribe'][0]) };
@@ -830,16 +831,6 @@ hyperliquid.on('event', (event: TerminalEvent, data: unknown) => send(event, dat
 hyperliquid.on('journal', (message: string) => journal(message, 'Hyperliquid'));
 openTermFeed.on('event', (event, data) => send(event, data));
 openTermFeed.on('journal', (message: string) => journal(message, 'OpenTerm Feed'));
-
-// Every data feed's markets for symbol search. One feed failing leaves the others listed; the
-// window asks again later only when nothing could be listed.
-async function dataFeedSymbols(): Promise<FeedSymbol[]> {
-  const results = await Promise.allSettled([hyperliquid.symbols(), openTermFeed.symbols()]);
-  const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason as Error] : []);
-  if (failures.length === results.length || (failures.length && !openTermFeed.isConfigured)) throw failures[0];
-  for (const failure of failures) journal(failure.message, 'Data feeds');
-  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
-}
 
 direct.on('event', (event: TerminalEvent, data: unknown) => {
   send(event, data);

@@ -33,6 +33,9 @@ export interface DataProvider {
   getBars(symbol: string, timeframe: string, range: BarRange): Promise<Bar[]>;
   // The exact form of bars `getBars` gave as a draft for the same range; null when they already are.
   refineBars?(symbol: string, timeframe: string, bars: readonly Bar[], range: BarRange): Promise<Bar[]> | null;
+  // Whether a failed `getBars` may work later, such as after a lost connection. The chart then keeps
+  // trying while it is open; without this a failure is final.
+  canRetry?(symbol: string, timeframe: string): boolean;
   // Streams the bar in progress (and each new bar) for the symbol and timeframe.
   subscribe?(symbol: string, timeframe: string, onBar: (bar: Bar) => void): () => void;
   // Streams quotes (epoch ms, in the bars' time base) that move the bar in progress between bars.
