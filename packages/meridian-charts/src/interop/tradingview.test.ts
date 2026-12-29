@@ -346,3 +346,19 @@ test('a newer four-point position moves its stop point with the stop, and every 
   const state = tool.state as Record<string, unknown>;
   assert.deepEqual([state.profitLevel, state.stopLevel], [2440, 374]);
 });
+
+test('an ellipse keeps its axis and edge both ways, and one imported as a box still goes back', () => {
+  const points = [{ time_t: T, price: 1 }, { time_t: T + 7200, price: 2 }, { time_t: T + 3600, price: 3 }];
+  const source = tool('LineToolEllipse', points);
+  const options = { serverOffsetAt: () => 0 };
+  const drawing = drawingOf(fromTradingViewLineTool(source, options));
+  assert.deepEqual(drawing.anchors, points.map(({ time_t, price }) => ({ time: time_t * 1000, price })));
+  const pointsAfter = (previous: typeof drawing, next: typeof drawing) => {
+    const patch = patchTradingViewLineTool({ ...source }, previous, next, options);
+    return JSON.parse(JSON.stringify(patch)).tool.points.map((point: { time_t: number; price: number }) => [point.time_t, point.price]);
+  };
+  const [start, end, edge] = drawing.anchors;
+  assert.deepEqual(pointsAfter(drawing, { ...drawing, anchors: [start, end, { ...edge, price: 4 }] }), [[T, 1], [T + 7200, 2], [T + 3600, 4]]);
+  const boxed = { ...drawing, anchors: [{ time: T * 1000, price: 3 }, { time: (T + 7200) * 1000, price: 1 }] };
+  assert.deepEqual(pointsAfter(boxed, { ...boxed, anchors: [{ time: T * 1000, price: 5 }, boxed.anchors[1]] }), [[T, 3], [T + 7200, 3], [T + 3600, 5]]);
+});

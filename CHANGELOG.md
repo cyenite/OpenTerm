@@ -26,9 +26,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **DXY and other synthetic symbols open sooner.** Their candles appear as soon as they are known, and the
   highs and lows are corrected a moment later. Before, the chart stayed empty until both were ready,
   which could take 20 seconds.
+- **Drawing tools take the same clicks as TradingView's.** Curve, Double Curve and Bars Pattern take two
+  clicks, Disjoint Channel three. An ellipse takes three and can be tilted. Click a path's last point to
+  finish it, or a polyline's first point to close and fill it. Drawings you already have look the same.
 
 ### Fixed
 
+- **Drawings no longer set their second point by themselves.** With a mouse, a click that slipped a few
+  pixels set the first and second point at once. As in TradingView, only a press sets a point now, so
+  dragging a line out and letting go leaves the tool waiting for the next click.
 - **Hidden indicators stay hidden.** An indicator you hid with its eye button came back when the app was
   reopened, or when the chart was rebuilt by a layout change. The same is fixed in OpenTerm Charts on
   the web and on phones.

@@ -11,7 +11,7 @@ import { drawingToolInfo } from './drawings/catalogue';
 import { rebaseDrawings } from './drawings/history';
 import { applyDrawingFields, drawingFields, isShownOn, lookOf, templateOf, visibilityForInterval, withTemplate, type IntervalChoice } from './drawings/settings';
 import { alignTo45, hitShape, paintShapes, ShapeList, type Pt } from './drawings/shapes';
-import { styleFor, toolDefinitions, type CreateEnv, type ToolDefinition, type ToolEnv } from './drawings/tools';
+import { clicksOf, styleFor, toolDefinitions, type CreateEnv, type ToolDefinition, type ToolEnv } from './drawings/tools';
 import { applySettingsFields, backgroundGradientOf, defaultSettings, restoreSettings, settingsFields, themeSettings, type ChartSettings } from './settings';
 import { shiftOutput } from './studies/output';
 import { isVisibleColor, paintMarkers, paintObjects, paintTables, type StudyView } from './studies/paint';
@@ -360,7 +360,7 @@ type Drag =
   | { kind: 'anchor'; id: string; index: number; grip: Pt }
   // The crosshair steered by a finger anywhere on the plot, from `origin`.
   | { kind: 'crosshair'; start: Pt; origin: Pt }
-  | { kind: 'place'; startX: number; startY: number; hasMoved: boolean }
+  | { kind: 'place'; start: Pt }
   | { kind: 'freehand' }
   | { kind: 'zoom'; start: Pt; current: Pt };
 
@@ -406,6 +406,8 @@ const RETURN_MS = 360;
 const TOUCH_REACH = 13;
 const TOUCH_HANDLE_REACH = HANDLE_RADIUS + TOUCH_REACH;
 const TOUCH_BORDER_REACH = 8;
+// How near a path's end, or a polyline's start, a press finishes it.
+const PATH_END_REACH = 5;
 const BORDER_REACH = 3;
 // Browsers follow a touch with mouse events of their own for this long.
 const TOUCH_ECHO_MS = 800;
@@ -567,6 +569,7 @@ export class MeridianChart {
   // A finger held to draw: the line starts under it once it moves.
   private isHeldToDraw = false;
   private isHoldTool = false;
+  private isPlacingPress = false;
   private readonly gestures = new TouchGestures({
     press: () => this.onTouchPress(),
     tap: (p) => this.onTouchTap(p),
@@ -1173,7 +1176,7 @@ export class MeridianChart {
       return {
         ...structuredClone(drawing),
         id: this.newDrawingId(),
-        anchors: drawing.anchors.map((anchor) => ({ time: shift ? this.timeScale.timeAt(this.timeScale.indexOf(anchor.time) + shift) : anchor.time, price: anchor.price })),
+        anchors: shift ? this.shiftedAnchors(drawing.type, drawing.anchors, shift, 0) : structuredClone(drawing.anchors),
         locked: false,
         zIndex: ++top,
         createdAt: Date.now(),
@@ -2270,6 +2273,7 @@ export class MeridianChart {
     this.canvas.setPointerCapture(event.pointerId);
     this.dropCrosshair();
     this.removeTransient();
+    this.isPlacingPress = false;
     if (this.isOnAxis(p)) {
       this.drag = this.axisDrag(p, p);
       return;
@@ -2289,6 +2293,7 @@ export class MeridianChart {
     if (!this.tool && event.shiftKey && pane === this.panes[0] && !this.hoverTarget(p)) this.applyTool(MEASURE, true);
     if (this.tool) {
       if (pane !== this.panes[0]) return;
+      this.isPlacingPress = true;
       this.startPlacing(p);
       return;
     }
@@ -2399,7 +2404,9 @@ export class MeridianChart {
 
   private finishDrag(drag: Drag, p: Pt, releasedAt: number): void {
     if (drag.kind === 'place') {
-      if (drag.hasMoved && this.draft) this.fixDraftAnchor(p);
+      // As in TradingView a point is set by a press, never by letting go: a click that slips would
+      // set two. Only a line held out with a finger ends where it lifts.
+      if (this.isHoldTool && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 4) this.fixDraftAnchor(p);
     } else if (drag.kind === 'freehand' && this.draft) {
       this.commit(this.draft.type, this.draft.anchors, true);
       this.draft = null;
@@ -2667,10 +2674,10 @@ export class MeridianChart {
     }
     const aim = this.hover!;
     // A second tap on the point just placed would make a drawing without a size.
-    const placed = this.draft ? this.anchorPoints(this.draft).at(-2) : undefined;
+    const placed = this.draft && this.draft.definition.anchors !== 'multi' ? this.anchorPoints(this.draft).at(-2) : undefined;
     if (placed && Math.hypot(placed.x - aim.x, placed.y - aim.y) < TOUCH_SLOP) return;
     this.isAimed = false;
-    if (this.draft) this.fixDraftAnchor(aim);
+    if (this.draft) this.fixDraftAnchor(aim, TOUCH_REACH);
     else this.startPlacing(aim);
     this.drag = null;
     this.invalidate();
@@ -2713,6 +2720,8 @@ export class MeridianChart {
 
   private onDoubleClick = (event: MouseEvent): void => {
     if (this.isTouchEcho(event)) return;
+    // Its second press may just have finished a drawing, whose settings nobody asked for.
+    if (this.isPlacingPress && !this.draft) return;
     const p = this.point(event);
     this.actOnDouble(p, () => this.hitDrawing(p));
   };
@@ -3245,7 +3254,7 @@ export class MeridianChart {
         const deltaPrice = this.panes[0].scale.yToPrice(to.y) - drag.origin.price;
         for (const item of drag.items) {
           const drawing = this.drawingList.find((candidate) => candidate.id === item.id);
-          if (drawing) drawing.anchors = item.anchors.map((anchor) => ({ time: this.timeScale.timeAt(this.timeScale.indexOf(anchor.time) + shift), price: anchor.price + deltaPrice }));
+          if (drawing) drawing.anchors = this.shiftedAnchors(drawing.type, item.anchors, shift, deltaPrice);
         }
         drag.hasMoved = true;
         break;
@@ -3258,8 +3267,8 @@ export class MeridianChart {
         const definition = drawing && toolDefinitions.get(drawing.type);
         if (!drawing || !definition) break;
         const point = this.anchorPoint({ x: p.x + drag.grip.x, y: p.y + drag.grip.y }, definition, drawing.anchors, drag.index);
-        if (definition.handles) {
-          drawing.anchors = definition.handles.drag(drawing.anchors, drag.index, point);
+        if (definition.handles && drawing.anchors.length === definition.anchors) {
+          drawing.anchors = definition.handles.drag(drawing.anchors, drag.index, point, this.createEnv());
           break;
         }
         const anchors = [...drawing.anchors];
@@ -3268,7 +3277,6 @@ export class MeridianChart {
         break;
       }
       case 'place':
-        if (!drag.hasMoved && Math.hypot(p.x - drag.startX, p.y - drag.startY) > 4) drag.hasMoved = true;
         this.moveDraftAnchor(p);
         break;
       case 'freehand':
@@ -3329,11 +3337,17 @@ export class MeridianChart {
     return price === null ? hover.y : this.panes[0].scale.priceToY(price);
   }
 
+  private shiftedAnchors(type: string, anchors: readonly DrawingPoint[], bars: number, price: number): DrawingPoint[] {
+    const movesFrom = toolDefinitions.get(type)?.movesFrom ?? 0;
+    return anchors.map((anchor, index) => (index < movesFrom ? anchor : { time: this.timeScale.timeAt(this.timeScale.indexOf(anchor.time) + bars), price: anchor.price + price }));
+  }
+
   // Anchor `index` of `anchors` under the pointer. With Shift it sits at a 45° step from its
-  // neighbour, as TradingView aligns lines; tools with handles of their own are left free.
+  // neighbour, as TradingView aligns lines; tools with handles of their own are left free,
+  // but for the handles they say line up.
   private anchorPoint(p: Pt, definition: ToolDefinition, anchors: readonly DrawingPoint[], index: number): DrawingPoint {
     const neighbour = anchors[index === 0 ? 1 : index - 1];
-    const canAlign = this.isShiftDown && definition.anchors !== 'free' && !definition.handles && this.tool !== MEASURE;
+    const canAlign = this.isShiftDown && definition.anchors !== 'free' && index < (definition.handles ? definition.handles.alignedCount ?? 0 : Infinity) && this.tool !== MEASURE;
     return canAlign && neighbour ? this.alignedPoint(p, neighbour) : this.dataPoint(p, definition.anchors !== 'free');
   }
 
@@ -3370,11 +3384,11 @@ export class MeridianChart {
     }
     if (!this.draft) {
       this.draft = { type, definition, anchors: [point, point] };
-      this.drag = { kind: 'place', startX: p.x, startY: p.y, hasMoved: false };
+      this.drag = { kind: 'place', start: p };
       return;
     }
     this.fixDraftAnchor(p);
-    if (this.draft) this.drag = { kind: 'place', startX: p.x, startY: p.y, hasMoved: false };
+    if (this.draft) this.drag = { kind: 'place', start: p };
   }
 
   private moveDraftAnchor(p: Pt): void {
@@ -3384,25 +3398,41 @@ export class MeridianChart {
   }
 
   // Fixes the anchor following the pointer; the drawing is complete once it has all its anchors.
-  private fixDraftAnchor(p: Pt): void {
+  private fixDraftAnchor(p: Pt, reach = PATH_END_REACH): void {
     const draft = this.draft;
     if (!draft) return;
+    if (draft.definition.anchors === 'multi' && this.endPath(draft, p, reach)) return;
     draft.anchors[draft.anchors.length - 1] = this.anchorPoint(p, draft.definition, draft.anchors, draft.anchors.length - 1);
-    const needed = draft.definition.anchors;
-    if (typeof needed === 'number' && draft.anchors.length >= needed) {
+    if (draft.anchors.length >= clicksOf(draft.definition)) {
       this.draft = null;
-      this.commit(draft.type, draft.anchors, true);
+      this.commit(draft.type, this.completed(draft), true);
       return;
     }
     draft.anchors.push(draft.anchors[draft.anchors.length - 1]);
   }
 
-  private commit(type: string, anchors: DrawingPoint[], isFromUser: boolean): void {
+  // Pressing a path's last point again ends it, and pressing a polyline's first point closes it.
+  private endPath({ type, anchors }: Draft, p: Pt, reach: number): boolean {
+    const placed = anchors.slice(0, -1);
+    const points = this.anchorPoints({ anchors: placed });
+    const isOn = (point: Pt) => Math.hypot(point.x - p.x, point.y - p.y) <= reach;
+    const isClosing = type === 'polyline' && placed.length > 2 && isOn(points[0]);
+    if (!isClosing && !isOn(points[points.length - 1])) return false;
+    if (placed.length > 1) this.commit(type, placed, true, isClosing ? { isClosed: true } : {});
+    return true;
+  }
+
+  // The anchors a draft would be kept with if its last point were set now.
+  private completed({ definition, anchors }: Draft): DrawingPoint[] {
+    return definition.complete && anchors.length === clicksOf(definition) ? definition.complete(anchors, this.createEnv()) : anchors;
+  }
+
+  private commit(type: string, anchors: DrawingPoint[], isFromUser: boolean, extra: Record<string, unknown> = {}): void {
     const definition = toolDefinitions.get(type)!;
     const isMeasure = this.tool === MEASURE;
     if (!isMeasure) this.checkpoint();
     const look = isMeasure ? undefined : this.lookFor(type);
-    const props = { ...(look?.props ? structuredClone(look.props) : {}), ...(isMeasure ? { isTransient: true } : {}) };
+    const props = { ...(look?.props ? structuredClone(look.props) : {}), ...(isMeasure ? { isTransient: true } : {}), ...extra };
     const drawing: SerializedDrawing = {
       id: this.newDrawingId(),
       type,
@@ -4010,7 +4040,7 @@ export class MeridianChart {
   private handleAnchors(drawing: SerializedDrawing): readonly DrawingPoint[] {
     const definition = toolDefinitions.get(drawing.type);
     if (definition?.anchors === 'free') return [];
-    return definition?.handles && drawing.anchors.length === definition.anchors ? definition.handles.at(drawing.anchors) : drawing.anchors;
+    return definition?.handles && drawing.anchors.length === definition.anchors ? definition.handles.at(drawing.anchors, this.createEnv()) : drawing.anchors;
   }
 
   // Where a drawing shows its handles. A freehand stroke has none to drag, so its ends only mark it.
@@ -4929,9 +4959,9 @@ export class MeridianChart {
     for (const drawing of ordered) paintShapes(ctx, this.shapesOf(drawing).shapes, defaults);
     if (this.draft) {
       const look = this.lookFor(this.draft.type);
-      const draft: SerializedDrawing = { id: 'draft', type: this.draft.type, paneId: 'price', anchors: this.draft.anchors, style: look?.style ?? styleFor(this.draft.type), locked: false, visible: true, zIndex: 0, createdAt: 0, ...(this.draft.definition.hasText ? { text: look?.text ?? this.draft.definition.defaultText ?? '' } : {}), ...(look?.props ? { props: look.props } : {}) };
+      const draft: SerializedDrawing = { id: 'draft', type: this.draft.type, paneId: 'price', anchors: this.completed(this.draft), style: look?.style ?? styleFor(this.draft.type), locked: false, visible: true, zIndex: 0, createdAt: 0, ...(this.draft.definition.hasText ? { text: look?.text ?? this.draft.definition.defaultText ?? '' } : {}), ...(look?.props ? { props: look.props } : {}) };
       paintShapes(ctx, this.shapesOf(draft, true).shapes, defaults);
-      if (this.draft.definition.anchors !== 'free') this.paintHandles(this.anchorPoints(draft).slice(0, -1), true, null);
+      if (this.draft.definition.anchors !== 'free') this.paintHandles(this.anchorPoints(this.draft).slice(0, -1), true, null);
     }
     // TradingView shows a drawing's handles while it is selected, or hovered when it can be edited,
     // and hides the one being dragged.

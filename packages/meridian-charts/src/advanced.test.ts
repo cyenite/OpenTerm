@@ -150,3 +150,11 @@ test('a removed label stays removed in templates and in the next drawing\'s look
   const note = { ...drawing('anchored-text', [{ time: 0, price: 1 }]), text: 'Hello' };
   assert.equal(withTemplate(note, { name: 'Plain', style: note.style }, note.style, toolDefinitions.get('anchored-text')!).text, 'Hello', 'a note keeps what it says');
 });
+
+test('a closed polyline stays closed when restyled, and does not close the next one', () => {
+  const anchors = [{ time: 1, price: 1 }, { time: 2, price: 2 }, { time: 3, price: 1 }];
+  const definition = toolDefinitions.get('polyline')!;
+  const closed: SerializedDrawing = { id: 'p', type: 'polyline', paneId: 'price', anchors, style: styleFor('polyline'), props: { isClosed: true }, locked: false, visible: true, zIndex: 0, createdAt: 0 };
+  assert.equal(lookOf(closed, definition).props?.isClosed, undefined);
+  assert.equal(withTemplate(closed, templateOf(closed, 'Mine'), closed.style, definition).props?.isClosed, true);
+});

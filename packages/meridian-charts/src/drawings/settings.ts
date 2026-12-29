@@ -122,7 +122,7 @@ export function drawingFields(drawing: SerializedDrawing, definition: ToolDefini
   }
   if (definition.anchors !== 'free') {
     drawing.anchors.forEach((anchor, index) => {
-      const name = definition.anchorNames?.[index] ?? (drawing.anchors.length > 1 ? `#${index + 1}` : '');
+      const name = (drawing.anchors.length === definition.anchors ? definition.anchorNames?.[index] : undefined) ?? (drawing.anchors.length > 1 ? `#${index + 1}` : '');
       const label = name ? `${name} (price, time)` : 'Price, time';
       fields.push({ key: `price:${index}`, label, tab: 'Coordinates', row: `anchor:${index}`, type: 'number', value: anchor.price });
       fields.push({ key: `time:${index}`, label: 'Time', tab: 'Coordinates', row: `anchor:${index}`, type: 'datetime', value: anchor.time });
@@ -172,10 +172,11 @@ export function applyDrawingFields(drawing: SerializedDrawing, definition: ToolD
   };
 }
 
-// A drawing's look as a named template: style, options and text, never its place or visibility.
+// A drawing's look as a named template: style, options and text, never its place, visibility or
+// whether a polyline is closed.
 // A removed label is kept as '', so the template removes it too.
 export function templateOf(drawing: SerializedDrawing, name: string): DrawingTemplate {
-  const { visibility, isTransient, ...props } = drawing.props ?? {};
+  const { visibility, isTransient, isClosed, ...props } = drawing.props ?? {};
   return { name, style: structuredClone(drawing.style), ...(Object.keys(props).length ? { props: structuredClone(props) } : {}), ...(drawing.text !== undefined ? { text: drawing.text } : {}) };
 }
 
@@ -185,8 +186,8 @@ const hasOptionalLabel = (definition: ToolDefinition | undefined) => !!definitio
 // The drawing restyled by a template; with no template, by the tool's defaults. A label is part
 // of a template's look, so one without a label (saved before empty labels were kept) clears it.
 export function withTemplate(drawing: SerializedDrawing, template: DrawingTemplate | null, defaultStyle: SerializedDrawing['style'], definition?: ToolDefinition): SerializedDrawing {
-  const visibility = drawing.props?.visibility;
-  const props = { ...(template?.props ?? {}), ...(visibility ? { visibility } : {}) };
+  const { visibility, isClosed } = drawing.props ?? {};
+  const props = { ...(template?.props ?? {}), ...(visibility ? { visibility } : {}), ...(isClosed ? { isClosed } : {}) };
   const text = template?.text ?? (template && hasOptionalLabel(definition) ? '' : undefined);
   return { ...drawing, style: structuredClone(template?.style ?? defaultStyle), props, ...(text !== undefined ? { text } : {}) };
 }
