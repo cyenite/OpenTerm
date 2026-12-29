@@ -135,3 +135,36 @@ test('an older Market Watch set that finishes loading last does not replace a ne
   assert.deepEqual(stream.synced.at(-1), [{ coin: '@107', type: 'bbo' }]);
   feed.stop();
 });
+
+test('a bar in progress that could not start is tried again while its chart is open', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const info = new FakeInfo();
+  const { feed } = feedWith(info);
+  const journal: string[] = [];
+  const candles = info.candles.bind(info);
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  let attempts = 0;
+  feed.on('journal', (message: string) => journal.push(message));
+  info.candles = async (...asked) => {
+    attempts++;
+    if (attempts < 3) throw new Error('fetch failed');
+    return candles(...asked);
+  };
+  const chart = { symbol: 'HYPERLIQUID:BTC', timeframe: 'H6' } as const;
+  await feed.subscribe(chart);
+  for (let round = 0; round < 4; round++) {
+    await settled();
+    t.mock.timers.tick(10_000);
+  }
+  assert.equal(attempts, 3);
+  assert.equal(journal.length, 1);
+
+  attempts = 0;
+  feed.unsubscribe(chart);
+  await feed.subscribe(chart);
+  await settled();
+  feed.unsubscribe(chart);
+  t.mock.timers.tick(60_000);
+  await settled();
+  assert.equal(attempts, 1);
+});

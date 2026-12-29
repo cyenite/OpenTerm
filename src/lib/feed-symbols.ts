@@ -1,4 +1,4 @@
-import { isBrokerSymbol, isSyntheticSymbol, type FeedQuote, type FeedSymbol } from '../../shared/feeds';
+import { isBrokerSymbol, isSyntheticSymbol, type FeedListing, type FeedQuote, type FeedSymbol } from '../../shared/feeds';
 import type { SymbolSpec } from '../../shared/protocol';
 import { log, session, terminal, type Direction } from './session';
 import { Store } from './store';
@@ -9,7 +9,7 @@ import { pricedSymbol } from './web-markets';
 // Markets and quotes of the data feeds other than the broker. Kept apart from the session's
 // symbols and ticks, which the trading panels read: a feed's quote must never make one tradable.
 export interface FeedState {
-  // The feeds have answered with their markets; the synthetic symbols are here without them.
+  // Every feed has answered with its markets; the synthetic symbols are here without them.
   isLoaded: boolean;
   loadError: string | null;
   symbols: Readonly<Record<string, FeedSymbol>>;
@@ -21,21 +21,35 @@ export const feedSymbols = new Store<FeedState>({ isLoaded: false, loadError: nu
 
 const QUOTE_BATCH_MS = 16;
 const WATCH_RETRY_MS = 30_000;
+const FIRST_LISTING_RETRY_MS = 2_000;
+const LONGEST_LISTING_RETRY_MS = 60_000;
 
 let loading: Promise<void> | null = null;
+let listingTimer: ReturnType<typeof setTimeout> | undefined;
+let listingRetryMs = FIRST_LISTING_RETRY_MS;
 
+// A feed that could not be reached keeps the markets it listed before, and is asked again until it
+// answers. A chart or search that needs the list meanwhile asks at once.
 export function loadFeedSymbols(): Promise<void> {
+  clearTimeout(listingTimer);
   loading ??= terminal.request('feeds.symbols', {})
-    .then((symbols) => feedSymbols.set({
-      isLoaded: true,
-      loadError: null,
-      symbols: { ...Object.fromEntries(symbols.map((symbol) => [symbol.name, symbol])), ...syntheticMarkets(customSynthetics.get().definitions) },
-    }))
-    .catch((error: Error) => {
-      // A later chart or search tries again.
+    .catch((error: Error): FeedListing => ({ symbols: [], problems: [error.message] }))
+    .then(({ symbols, problems }) => {
+      const { loadError, symbols: known } = feedSymbols.get();
+      const problem = problems.join('; ') || null;
+      // The same record while nothing new is listed: charts and synthetics follow every new one.
+      const isUnchanged = !!problem && symbols.every((symbol) => known[symbol.name]);
+      const listed = { ...(problem ? known : {}), ...Object.fromEntries(symbols.map((symbol) => [symbol.name, symbol])), ...syntheticMarkets(customSynthetics.get().definitions) };
+      feedSymbols.set({ isLoaded: !problem, loadError: problem, symbols: isUnchanged ? known : listed });
+      if (!problem) {
+        if (isWatchFailing) watchFeedQuotes();
+        return;
+      }
+      if (problem !== loadError) log(problem, 'Data feeds');
       loading = null;
-      feedSymbols.set({ loadError: error.message });
-      log(error.message, 'Data feeds');
+      clearTimeout(listingTimer);
+      listingTimer = setTimeout(() => void loadFeedSymbols(), listingRetryMs);
+      listingRetryMs = Math.min(LONGEST_LISTING_RETRY_MS, listingRetryMs * 2);
     });
   return loading;
 }

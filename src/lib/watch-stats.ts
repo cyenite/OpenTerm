@@ -1,5 +1,6 @@
 import { isBrokerSymbol, isSyntheticSymbol } from '../../shared/feeds';
 import type { Bar } from '../../shared/protocol';
+import { chartProvider } from './feed-provider';
 import { session, terminal } from './session';
 import { Store } from './store';
 import { planOf, syntheticSources } from './synthetics/plans';
@@ -18,6 +19,7 @@ export interface WatchStat {
 export const watchStats = new Store<{ bySymbol: Readonly<Record<string, WatchStat>> }>({ bySymbol: {} });
 
 const refreshMs = 5 * 60_000;
+const retryMs = 30_000;
 const hours = 48;
 const sparkBars = 24;
 const daySeconds = 86_400;
@@ -51,6 +53,7 @@ function hoursOf(symbol: string): Promise<Bar[]> {
 
 let isRunning = false;
 let isAgainWanted = false;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function refresh(isOnlyMissing = false): Promise<void> {
   const state = session.get();
@@ -59,6 +62,8 @@ async function refresh(isOnlyMissing = false): Promise<void> {
   if (isRunning || document.hidden) return;
   isRunning = true;
   isAgainWanted = false;
+  clearTimeout(retryTimer);
+  let canRetry = false;
   try {
     for (const symbol of state.watchedSymbols) {
       const key = isSyntheticSymbol(symbol) ? planKey(symbol) : '';
@@ -70,11 +75,13 @@ async function refresh(isOnlyMissing = false): Promise<void> {
         if (stat) watchStats.set((current) => ({ bySymbol: { ...current.bySymbol, [symbol]: stat } }));
       } catch {
         // A symbol the broker has no hourly bars for keeps its row without the extras.
+        canRetry ||= chartProvider.canRetry!(symbol, '60');
       }
     }
   } finally {
     isRunning = false;
     if (isAgainWanted) void refresh(true);
+    else if (canRetry) retryTimer = setTimeout(() => void refresh(true), retryMs);
   }
 }
 

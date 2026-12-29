@@ -22,6 +22,8 @@ export function feedMarketFor(symbol: string, markets: Markets): string | null {
   return match ? qualifiedSymbol('openterm', match) : syntheticFor(symbol);
 }
 
+export const hasOpenTermMarkets = (markets: Markets): boolean => openTermNames(markets).length > 0;
+
 // Where a symbol's prices come from. The web has no broker, so a chart or watchlist row synced from
 // a computer shows the feed's prices. Its own name stays: a changed one would sync back.
 export const pricedSymbol = (symbol: string, markets: Markets): string => isWeb ? feedMarketFor(symbol, markets) ?? symbol : symbol;

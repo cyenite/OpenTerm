@@ -9,7 +9,7 @@ import { Store } from '../store';
 import { SyntheticCharts, whileBusy } from './charts';
 import { definitionOf } from './definitions';
 import type { BarRequest } from './history';
-import { whenPlanned } from './plans';
+import { planOf, whenPlanned } from './plans';
 import { onSyntheticQuote } from './quotes';
 
 const SOURCE = 'Synthetic';
@@ -66,6 +66,12 @@ export const syntheticProvider: DataProvider = {
       log(`${feedSymbol(ticker)},${timeframe}: history could not be worked out: ${message}`, SOURCE);
       throw error;
     }
+  },
+
+  // One that has no plan yet is loaded again when it gets one.
+  canRetry(ticker, chartTimeframe) {
+    const plan = planOf(ticker);
+    return plan?.state === 'ready' && plan.symbols.every((symbol) => dataFeedProvider.canRetry!(symbol, chartTimeframe));
   },
 
   async refineBars(ticker, chartTimeframe, bars, { to }) {

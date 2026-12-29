@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FeedSymbol } from '../../../shared/feeds';
+import type { FeedListing } from '../../../shared/feeds';
 import type { Bar, SymbolSpec, TerminalApi } from '../../../shared/protocol';
 
 type Listener = (data: unknown) => void;
@@ -16,7 +16,7 @@ const bars = (symbol: string, count: number, to?: number): Bar[] => Array.from({
   .map((time) => ({ time, open: prices[symbol], high: prices[symbol], low: prices[symbol], close: prices[symbol], volume: 1 }));
 
 const answers: Record<string, (params: never) => unknown> = {
-  'feeds.symbols': () => Object.keys(prices).map((name): FeedSymbol => ({ digits: 5, name: `OPENTERM:${name}`, path: `OpenTerm Feed\\Forex\\${name}`, description: name })),
+  'feeds.symbols': (): FeedListing => ({ problems: [], symbols: Object.keys(prices).map((name) => ({ digits: 5, name: `OPENTERM:${name}`, path: `OpenTerm Feed\\Forex\\${name}`, description: name })) }),
   'feeds.bars': ({ symbol, count, to }: { symbol: string; count: number; to?: number }) => bars(symbol.replace('OPENTERM:', ''), Math.min(count, 100), to),
   'feeds.watchQuotes': () => true,
   'accounts.list': () => [],
