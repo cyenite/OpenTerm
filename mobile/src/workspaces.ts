@@ -5,9 +5,9 @@ import { checkWorkspaceRecord } from '../../src/lib/sync-model';
 import type { RendererSource } from '../../src/lib/sync-source-kit';
 import { Store, useStore } from '../../src/lib/store';
 import { feedTimeframes } from './chart-options';
-import { prefs } from './prefs';
-import { watchlists } from './watchlists';
-import { changedRecords, noWorkspaces, restoreWorkspaceRecords, workspacesOf, type PhoneWorkspace, type ViewedKind, type WorkspaceMarket, type WorkspaceRecords } from './workspace-view';
+import { prefs, type Prefs } from './prefs';
+import { useMarketNames, watchlists } from './watchlists';
+import { changedRecords, noWorkspaces, restoreWorkspaceRecords, shownRow, workspaceRows, workspacesOf, type PhoneWorkspace, type ViewedKind, type WorkspaceRecords, type WorkspaceRow } from './workspace-view';
 
 // A desktop's drawings can outgrow local storage, so these records are kept in IndexedDB.
 const file = new JsonStore<WorkspaceRecords>('/openterm-phone/workspaces.json', restoreWorkspaceRecords, () => noWorkspaces);
@@ -52,11 +52,30 @@ export function useOpenWorkspace(): PhoneWorkspace | null {
   return useWorkspaces().find((workspace) => workspace.id === openId) ?? null;
 }
 
-// Opens a workspace on one of its markets. A market without a chart of its own keeps the timeframe
-// on screen.
-export function openWorkspace(workspace: PhoneWorkspace, { market, timeframe: shown }: WorkspaceMarket): void {
-  const timeframe = feedTimeframes.find((period) => period.key === shown)?.key;
-  prefs.set({ workspaceId: workspace.id, ...(market ? { symbol: market } : {}), ...(timeframe ? { timeframe } : {}) });
+const selectShown = ({ symbol, workspaceRowId }: Prefs) => [workspaceRowId, symbol] as const;
+
+export interface OpenRows {
+  readonly rows: readonly WorkspaceRow[];
+  // Null on a market the workspace does not have.
+  readonly shown: WorkspaceRow | null;
 }
 
-export const closeWorkspace = (): void => prefs.set({ workspaceId: null });
+const noRows: OpenRows = { rows: [], shown: null };
+
+// The open workspace's rows and the one on screen; empty with none open.
+export function useOpenRows(): OpenRows {
+  const workspace = useOpenWorkspace();
+  const available = useMarketNames();
+  const [rowId, symbol] = useStore(prefs, selectShown);
+  const rows = useMemo(() => workspace ? workspaceRows(workspace, available) : noRows.rows, [workspace, available]);
+  return useMemo(() => ({ rows, shown: shownRow(rows, rowId, symbol) }), [rows, rowId, symbol]);
+}
+
+// Opens a workspace on one of its rows. A market without a chart of its own keeps the timeframe on
+// screen.
+export function openWorkspace(workspace: PhoneWorkspace, { id, market, timeframe: shown }: WorkspaceRow): void {
+  const timeframe = feedTimeframes.find((period) => period.key === shown)?.key;
+  prefs.set({ workspaceId: workspace.id, workspaceRowId: id, ...(market ? { symbol: market } : {}), ...(timeframe ? { timeframe } : {}) });
+}
+
+export const closeWorkspace = (): void => prefs.set({ workspaceId: null, workspaceRowId: null });

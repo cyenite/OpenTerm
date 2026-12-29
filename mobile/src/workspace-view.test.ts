@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { defaultSettings } from '@meridian/charts/settings';
 import { migrateDrawing, type Drawing } from '../../src/lib/chart-model';
 import { makeTab, type ChartTab } from '../../src/lib/chart-tabs';
 import { drawingMap, workspaceKinds, workspaceRecords } from '../../src/lib/sync-model';
 import { makeChart, workspace as desktop, type ChartConfig } from '../../src/lib/workspace';
-import { changedRecords, noWorkspaces, restoreWorkspaceRecords, viewedKinds, workspaceDrawings, workspaceMarkets, workspacesOf, type WorkspaceRecords } from './workspace-view';
+import { changedRecords, chartStyleOf, noWorkspaces, restoreWorkspaceRecords, rowDrawings, shownRow, viewedKinds, workspaceDrawings, workspaceMarkets, workspaceRows, workspacesOf, type WorkspaceRecords } from './workspace-view';
 
 const available = ['EURUSD', 'XAUUSD', 'USTEC'];
 
@@ -32,16 +33,16 @@ test('the phone lists the desktop\'s workspaces in its order, with the charts ea
   assert.deepEqual(second.charts.map((item) => item.id), ['c2', 'c3', 'c4'], 'a chart past the layout\'s slots still belongs to the workspace');
 });
 
-test('a workspace lists every symbol it charts, was drawn on or watches, each once', () => {
+test('a workspace lists every chart it has, then what else it was drawn on or watches, each once', () => {
   const lists = [{ id: 'w1', name: ' swing ', entries: [{ kind: 'section', id: 's', name: 'Metals', isCollapsed: false }, { kind: 'symbol', name: 'GOLD.r' }, { kind: 'symbol', name: 'EURUSD' }] }, { id: 'w2', name: 'Other', entries: [{ kind: 'symbol', name: 'GBPUSD' }] }] as const;
   const [first, second] = workspacesOf(records, lists);
-  assert.deepEqual(workspaceMarkets(first, available).map(({ market, timeframe, drawingCount }) => [market, timeframe, drawingCount]), [
+  assert.deepEqual(workspaceRows(first, available).map(({ market, timeframe, drawingCount }) => [market, timeframe, drawingCount]), [
     ['XAUUSD', 'H1', 2],
     ['USTEC', null, 1],
     ['SYNTHETIC:DXY', null, 1],
     ['EURUSD', null, 0],
   ]);
-  assert.deepEqual(workspaceMarkets(second, available).map(({ market, symbol }) => [market, symbol]), [['EURUSD', 'EURUSD.m'], ['XAUUSD', 'OPENTERM:XAUUSD'], [null, 'GBPUSD']], 'a symbol the feed lacks is listed, not dropped');
+  assert.deepEqual(workspaceRows(second, available).map(({ market, symbol }) => [market, symbol]), [['EURUSD', 'EURUSD.m'], ['XAUUSD', 'OPENTERM:XAUUSD'], [null, 'GBPUSD']], 'a symbol the feed lacks is listed, not dropped');
 });
 
 test('drawings show from a hidden chart, and from a symbol no chart is on', () => {
@@ -99,4 +100,43 @@ test('records are kept exactly as they came', () => {
   assert.deepEqual(Object.keys(changedRecords(kept, 'layout', { upserts: {}, deletes: ['t-pair'] }).layout), ['t-swing']);
   assert.deepEqual(restoreWorkspaceRecords('damaged'), noWorkspaces);
   assert.ok(viewedKinds.every((kind) => (workspaceKinds as readonly string[]).includes(kind)));
+});
+
+test('two charts on one market are two rows, each with only its own drawings and the shared ones', () => {
+  const dollar: ChartTab = { ...makeTab('t-cfds', ['fast', 'slow', 'aussie']), drawings: { USDX: [line('shared')], AUDUSD: [line('elsewhere')] } };
+  const on = recordsOf([dollar], [chart('fast', 'SYNTHETIC:DXY', [line('fast-only')]), { ...chart('slow', 'SYNTHETIC:DXY'), timeframe: 'H4' }, chart('aussie', 'AUDUSD')]);
+  const [workspace] = workspacesOf(on);
+  const rows = workspaceRows(workspace, [...available, 'AUDUSD']);
+  assert.deepEqual(rows.map(({ id, market, timeframe, drawingCount }) => [id, market, timeframe, drawingCount]), [['fast', 'SYNTHETIC:DXY', 'H1', 2], ['slow', 'SYNTHETIC:DXY', 'H4', 1], ['aussie', 'AUDUSD', 'H1', 1]]);
+  const idsOf = (id: string) => rowDrawings(on, { USDX: drawingMap([line('everywhere')]) }, workspace.id, rows.find((row) => row.id === id)!).map((drawing) => drawing.id);
+  assert.deepEqual(idsOf('fast'), ['fast-only', 'shared', 'everywhere']);
+  assert.deepEqual(idsOf('slow'), ['shared', 'everywhere']);
+  assert.deepEqual(workspaceMarkets(workspace, [...available, 'AUDUSD']), ['SYNTHETIC:DXY', 'AUDUSD']);
+  assert.ok(rowDrawings(on, {}, workspace.id, rows[0]).every((drawing) => drawing.locked));
+});
+
+test('a chart shows what is filed under its own instrument, and the rest of the market stays in reach', () => {
+  const gold: ChartTab = { ...makeTab('t-gold', ['feed']), drawings: { 'OPENTERM:XAUUSD': [line('on-feed')], XAUUSD: [line('on-broker')] } };
+  const on = recordsOf([gold], [chart('feed', 'OPENTERM:XAUUSD')]);
+  const [workspace] = workspacesOf(on);
+  const rows = workspaceRows(workspace, available);
+  assert.deepEqual(rows.map((row) => [row.id, rowDrawings(on, {}, workspace.id, row).map((drawing) => drawing.id)]), [['feed', ['on-feed']], ['XAUUSD', ['on-broker']]]);
+});
+
+test('the row on screen is the one opened, else the first on the market', () => {
+  const [workspace] = workspacesOf(recordsOf([makeTab('t', ['a', 'b', 'c'])], [chart('a', 'EURUSD'), chart('b', 'EURUSD'), chart('c', 'XAUUSD')]));
+  const rows = workspaceRows(workspace, available);
+  assert.equal(shownRow(rows, 'b', 'EURUSD')?.id, 'b');
+  assert.equal(shownRow(rows, 'b', 'XAUUSD')?.id, 'c', 'the market was changed since');
+  assert.equal(shownRow(rows, null, 'EURUSD')?.id, 'a');
+  assert.equal(shownRow(rows, 'b', 'USTEC'), null);
+});
+
+test('a chart keeps the theme and colours it has on the desktop', () => {
+  const settings = { ...defaultSettings, background: '#02111f' };
+  const on = recordsOf([makeTab('t', ['navy', 'themed', 'plain'])], [{ ...chart('navy', 'XAUUSD'), settings }, { ...chart('themed', 'EURUSD'), theme: 'kanagawa' }, chart('plain', 'EURUSD')]);
+  assert.deepEqual(chartStyleOf(on, 'navy'), { themeId: null, settings });
+  assert.deepEqual(chartStyleOf(on, 'themed'), { themeId: 'kanagawa', settings: defaultSettings });
+  assert.deepEqual(chartStyleOf(on, 'plain'), { themeId: null, settings: defaultSettings });
+  assert.equal(chartStyleOf(on, 'gone'), null);
 });

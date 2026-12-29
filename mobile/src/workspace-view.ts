@@ -1,5 +1,7 @@
-import type { SerializedDrawing } from '@meridian/charts';
+import type { ChartSettings, SerializedDrawing } from '@meridian/charts';
+import { restoreSettings } from '@meridian/charts/settings';
 import { feedSymbol } from '../../shared/feeds';
+import { instrumentKey } from '../../shared/symbol-match';
 import type { Json, SyncSourceChange } from '../../shared/sync';
 import { workspaceColors } from '../../src/lib/chart-tabs';
 import { isObject, restoreDrawingMap, restoreIdList, restoreLayoutDrawings, restoreLayoutRecord, type Records } from '../../src/lib/sync-model';
@@ -23,10 +25,11 @@ export interface WorkspaceChart {
   readonly timeframe: string;
 }
 
-// An instrument a workspace holds drawings for, or lists. Several of its charts can be on one.
+// A chart of a workspace, an instrument it holds shared drawings for, or one it lists.
 export interface WorkspaceSymbol {
   readonly symbol: string;
   readonly drawingCount: number;
+  readonly chartId: string | null;
   readonly timeframe: string | null;
 }
 
@@ -39,9 +42,19 @@ export interface PhoneWorkspace {
   readonly drawingCount: number;
 }
 
-// One row of a workspace on the phone; `market` is null when the feed has no prices for it.
-export interface WorkspaceMarket extends WorkspaceSymbol {
+// One row of a workspace on the phone: a chart, or a market none of its charts shows. `market` is
+// null when the feed has no prices for it.
+export interface WorkspaceRow extends WorkspaceSymbol {
+  readonly id: string;
   readonly market: string | null;
+  // The instruments whose shared drawings it shows, as the desktop files them.
+  readonly instruments: readonly string[];
+}
+
+// How the desktop paints one chart; a chart without a theme of its own follows the window's.
+export interface ChartStyle {
+  readonly themeId: string | null;
+  readonly settings: ChartSettings;
 }
 
 export function restoreWorkspaceRecords(value: unknown): WorkspaceRecords {
@@ -92,9 +105,9 @@ export function workspacesOf(records: WorkspaceRecords, lists: readonly Watchlis
     const drawn = Object.entries(read(records.layoutDrawings[id], restoreLayoutDrawings, {})).filter(([, drawings]) => drawings.length);
     if (!charts.length && !drawn.length) return [];
     const symbols = [
-      ...charts.map(({ id: chartId, symbol, timeframe }) => ({ symbol, timeframe, drawingCount: read(records.chartDrawings[chartId], restoreDrawingMap, []).length })),
-      ...drawn.map(([symbol, drawings]) => ({ symbol, timeframe: null, drawingCount: drawings.length })),
-      ...listedSymbols(layout.name, lists).map((symbol) => ({ symbol, timeframe: null, drawingCount: 0 })),
+      ...charts.map(({ id: chartId, symbol, timeframe }) => ({ symbol, chartId, timeframe, drawingCount: read(records.chartDrawings[chartId], restoreDrawingMap, []).length })),
+      ...drawn.map(([symbol, drawings]) => ({ symbol, chartId: null, timeframe: null, drawingCount: drawings.length })),
+      ...listedSymbols(layout.name, lists).map((symbol) => ({ symbol, chartId: null, timeframe: null, drawingCount: 0 })),
     ];
     return [{
       id,
@@ -107,29 +120,68 @@ export function workspacesOf(records: WorkspaceRecords, lists: readonly Watchlis
   });
 }
 
-// A workspace's symbols as the phone's markets, each once, with the drawings of all its names. It
-// opens on the timeframe of its first chart.
-export function workspaceMarkets(workspace: PhoneWorkspace, available: readonly string[]): WorkspaceMarket[] {
-  const byMarket = new Map<string, WorkspaceMarket>();
-  for (const item of workspace.symbols) {
+// A workspace's charts, each a row of its own as each has its own drawings and colours, then every
+// other market it was drawn on or lists, once.
+export function workspaceRows(workspace: PhoneWorkspace, available: readonly string[]): WorkspaceRow[] {
+  const shared = workspace.symbols.filter((item) => item.chartId === null);
+  const charts = workspace.symbols.flatMap((item): WorkspaceRow[] => {
     const market = marketFor(item.symbol, available);
-    const key = market ?? feedSymbol(item.symbol);
-    const known = byMarket.get(key);
-    byMarket.set(key, known
-      ? { ...known, timeframe: known.timeframe ?? item.timeframe, drawingCount: known.drawingCount + item.drawingCount }
-      : { ...item, market });
+    if (item.chartId === null || market === null) return [];
+    const instrument = instrumentKey(item.symbol);
+    const sharedCount = shared.reduce((total, { symbol, drawingCount }) => symbol === instrument ? total + drawingCount : total, 0);
+    return [{ ...item, market, id: item.chartId, instruments: [instrument], drawingCount: item.drawingCount + sharedCount }];
+  });
+  const chartIds = new Set(charts.map((row) => row.id));
+  const chartMarkets = new Set(charts.map((row) => row.market));
+  const chartInstruments = new Set(charts.flatMap((row) => row.instruments));
+  const others = new Map<string, WorkspaceRow>();
+  for (const item of workspace.symbols) {
+    const instrument = instrumentKey(item.symbol);
+    if (item.chartId === null ? chartInstruments.has(instrument) : chartIds.has(item.chartId)) continue;
+    const market = marketFor(item.symbol, available);
+    if (!item.drawingCount && chartMarkets.has(market)) continue;
+    const id = market ?? feedSymbol(item.symbol);
+    const known = others.get(id);
+    others.set(id, known
+      ? { ...known, timeframe: known.timeframe ?? item.timeframe, drawingCount: known.drawingCount + item.drawingCount, instruments: [...new Set([...known.instruments, instrument])] }
+      : { ...item, id, market, chartId: null, instruments: [instrument] });
   }
-  return [...byMarket.values()];
+  return [...charts, ...others.values()];
 }
 
-// What the desktop would draw on charts of `market` in these workspaces: each one's shared drawings,
-// those of its charts on that market, and the symbol's own from broker charts. They are locked,
-// since a change made on the phone has nowhere to go.
+// The row on screen: the one opened, or the first on a market reached some other way.
+export const shownRow = (rows: readonly WorkspaceRow[], id: string | null, market: string): WorkspaceRow | null =>
+  rows.find((row) => row.id === id && row.market === market) ?? rows.find((row) => row.market === market) ?? null;
+
+// The markets of a workspace the feed has prices for, each once.
+export const workspaceMarkets = (workspace: PhoneWorkspace, available: readonly string[]): string[] => [...new Set(workspaceRows(workspace, available).flatMap((row) => row.market ?? []))];
+
+// They are locked, since a change made on the phone has nowhere to go.
+const viewedOnce = (drawings: readonly SerializedDrawing[]): SerializedDrawing[] => [...new Map(drawings.map((drawing) => [drawing.id, { ...drawing, locked: true }])).values()];
+
+// Exactly what the desktop draws on one chart: its own drawings, then its workspace's and the
+// symbol's for that instrument.
+export function rowDrawings(records: WorkspaceRecords, symbolDrawings: Records, workspaceId: string, row: WorkspaceRow): SerializedDrawing[] {
+  const own = row.chartId === null ? [] : read(records.chartDrawings[row.chartId], restoreDrawingMap, []);
+  const shared = read(records.layoutDrawings[workspaceId], restoreLayoutDrawings, {});
+  return viewedOnce([
+    ...own,
+    ...row.instruments.flatMap((instrument) => shared[instrument] ?? []),
+    ...row.instruments.flatMap((instrument) => read(symbolDrawings[instrument], restoreDrawingMap, [])),
+  ]);
+}
+
+export function chartStyleOf(records: WorkspaceRecords, chartId: string): ChartStyle | null {
+  const chart = records.chart[chartId];
+  return isObject(chart) ? { themeId: typeof chart.theme === 'string' ? chart.theme : null, settings: restoreSettings(chart.settings) } : null;
+}
+
+// Every drawing on `market` in these workspaces together: each one's shared drawings, those of its
+// charts on that market, and the symbol's own from broker charts.
 export function workspaceDrawings(records: WorkspaceRecords, brokerDrawings: Records, shown: readonly PhoneWorkspace[], market: string, available: readonly string[]): SerializedDrawing[] {
   const isShown = (name: string) => marketFor(name, available) === market;
   const shared = shown.flatMap((workspace) => Object.entries(read(records.layoutDrawings[workspace.id], restoreLayoutDrawings, {})).flatMap(([symbol, drawings]) => isShown(symbol) ? drawings : []));
   const own = shown.flatMap((workspace) => workspace.charts).flatMap((chart) => isShown(chart.symbol) ? read(records.chartDrawings[chart.id], restoreDrawingMap, []) : []);
   const bySymbol = Object.entries(brokerDrawings).flatMap(([symbol, drawings]) => isShown(symbol) ? read(drawings, restoreDrawingMap, []) : []);
-  const byId = new Map([...own, ...shared, ...bySymbol].map((drawing) => [drawing.id, { ...drawing, locked: true }]));
-  return [...byId.values()];
+  return viewedOnce([...own, ...shared, ...bySymbol]);
 }

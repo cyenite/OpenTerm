@@ -1,8 +1,10 @@
+import type { ThemePatch } from '@meridian/charts/themes';
 import type { Json, SyncSourceChange } from '../../shared/sync';
 import { restoreSynthetic, type SyntheticDefinition } from '../../shared/synthetics';
 import { restorePineScript, type PineScript } from './pine/pine-record';
 import { pineSourceProblem } from './pine/pine-script';
 import { isObject, SINGLETON, toJson, type Records } from './sync-model';
+import { restoreThemePatches } from './theme-patches';
 
 // The pieces of a renderer sync source that the desktop and the phone app share. Nothing here
 // reads a store, so the phone app can use them without the desktop's.
@@ -56,6 +58,13 @@ export function checkPineScript(value: Json, id: string): void {
   const origin = script?.origin;
   const isFetchable = origin?.kind === 'tradingview' && typeof origin.scriptId === 'string' && Number.isInteger(origin.version) && source === undefined;
   if (!script || !(isFetchable || (typeof source === 'string' && !pineSourceProblem(source)))) fail(`Pine script ${id} is not readable.`);
+}
+
+export const themeRecords = (themes: readonly ThemePatch[]): Records => Object.fromEntries(restoreThemePatches(themes).map((theme) => [theme.id, toJson(theme)]));
+
+export function syncedTheme(id: string, value: Json): ThemePatch {
+  const [theme] = restoreThemePatches([value]);
+  return theme?.id === id ? theme : fail(`Theme ${id} is not readable.`);
 }
 
 export const syntheticRecords = (definitions: readonly SyntheticDefinition[]): Records => Object.fromEntries(definitions.map(({ name, ...definition }) => [name, toJson(definition)]));
