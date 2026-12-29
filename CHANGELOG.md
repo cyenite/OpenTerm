@@ -42,6 +42,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   OBV, MFI and MACD turned into their MT5 versions with default settings when the app was reopened. Charts
   already changed this way keep the MT5 version, so remove it and add the built-in one again.
 - **Removing several indicators at once** from outside a chart, such as by sync, no longer brings one back.
+- **The empty part of the top bar moves the window** on the desktop. It only worked at the bar's edges.
 - The phone's bar replay showed its time in UTC while the chart used local time.
 - The drawing toolbar ran off the sides of a phone's screen.
 
