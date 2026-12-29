@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { feedSymbol, isSyntheticSymbol } from '../../../shared/feeds';
 import { useStore } from '../../../src/lib/store';
-import type { PriceAlert } from '../../../shared/feed-alerts';
+import { conditionLabel, type PriceAlert } from '../../../shared/feed-alerts';
 import { alertsState, changePriceAlert, clearFired, removePriceAlert, type AlertSync } from '../alerts';
 import { drawingAlerts } from '../drawing-alerts';
 import type { DrawingLink } from '../drawing-alerts-model';
@@ -56,7 +56,7 @@ export function AlertsPanel({ symbol, start, onCreated }: AlertsPanelProps) {
             <div key={alert.id} className="alert-row is-fired">
               <span className="alert-icon"><Icon name="check" size={16} /></span>
               <span className="alert-copy">
-                <span className="alert-title">{alert.symbol} {alert.condition} <b className="num">{formatPrice(alert.price, feed.market(alert.symbol)?.digits ?? 5)}</b></span>
+                <span className="alert-title">{alert.symbol} {conditionLabel(alert.condition)} <b className="num">{formatPrice(alert.price, feed.market(alert.symbol)?.digits ?? 5)}</b></span>
                 <span className="alert-meta">{firedFormat.format(alert.triggeredAt!)}{alert.note ? `, ${alert.note}` : ''}</span>
               </span>
               <button className="text-button tap" onClick={() => changePriceAlert(alert.id, { isEnabled: true })}>Re-arm</button>
@@ -85,7 +85,7 @@ function AlertRow({ bid, alert, hasDrawing, onEdit }: AlertRowProps) {
     <div className={alert.isEnabled ? 'alert-row' : 'alert-row is-paused'}>
       <span className="alert-icon"><Icon name="bell" size={16} /></span>
       <button className="alert-copy tap" onClick={onEdit}>
-        <span className="alert-title">{alert.symbol} {alert.condition} <b className="num">{formatPrice(alert.price, digits)}</b></span>
+        <span className="alert-title">{alert.symbol} {conditionLabel(alert.condition)} <b className="num">{formatPrice(alert.price, digits)}</b></span>
         <span className="alert-gauge" aria-hidden="true"><i style={{ transform: `scaleX(${closeness})` }} /></span>
         <span className="alert-meta num">
           {distance === null ? 'No price yet' : `${Math.abs(distance).toFixed(2)}% ${distance > 0 ? 'above' : 'below'} the bid`}

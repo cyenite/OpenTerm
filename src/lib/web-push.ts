@@ -13,7 +13,7 @@ export interface PushRequest {
 type Registering = Promise<ServiceWorkerRegistration | undefined>;
 
 const OPENED_HASH = '#push=';
-const SUBSCRIBE_TIMEOUT_MS = 30_000;
+const SUBSCRIBE_TIMEOUT_MS = 120_000;
 
 let worker: Registering | null = null;
 
@@ -45,8 +45,8 @@ async function activeWorker(): Promise<ServiceWorkerRegistration> {
   return registration;
 }
 
-// Chrome waits for Google's push service without a limit, usually seconds, and longer in a browser
-// that never had push. Given up here, it is tried again with the next poll.
+// Chrome waits for Google's push service without a limit: seconds as a rule, but around half a minute
+// the first time in a new browser. Given up here, it is tried again with the next poll.
 function inTime<T>(work: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => reject(new Error('The push service did not answer')), SUBSCRIBE_TIMEOUT_MS);

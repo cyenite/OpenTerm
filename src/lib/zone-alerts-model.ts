@@ -1,3 +1,4 @@
+import type { AlertSpan } from '../../shared/feed-alerts';
 import type { Drawing } from './chart-model';
 import { conditionFor, isArmed, type AlertQuote, type AlertZone, type PriceAlert } from './price-alerts-model';
 
@@ -24,6 +25,9 @@ export function rangeOf({ type, anchors }: Drawing, digits: number): PriceRange 
   const low = Math.min(...prices);
   return Number.isFinite(low) && low > 0 ? { low, high: Math.max(...prices) } : null;
 }
+
+// Undefined for a line, whose edges are the same.
+export const spanOf = (zone: AlertSpan | undefined): AlertSpan | undefined => zone && zone.high > zone.low ? { low: zone.low, high: zone.high } : undefined;
 
 // Waits at the edge price would reach first. With price already between the edges, or no price yet,
 // it waits for price to leave, so it never fires the moment it is set or moved.

@@ -13,6 +13,7 @@ test('an armed alert on a feed market goes to the server under the feed\'s own n
     ['one', 'EURUSD', 'above', undefined, ''],
     ['two', 'EURUSD', 'below', 'ask', '1H POI'],
   ]);
+  assert.deepEqual(pushed.map((item) => item.zone), [undefined, { low: 1.08, high: 1.1 }]);
   assert.deepEqual(readDeviceAlerts({ prices: pushed }).prices, pushed);
 });
 

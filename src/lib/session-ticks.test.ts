@@ -93,6 +93,10 @@ test('an alert sees a price that lasted less than a frame, and quotes the price 
   paint();
   off();
   assert.equal(quote, 11);
+  const { firedMessage } = await import('./alert-messages');
+  const { title, body } = firedMessage(priceAlerts.get().alerts[0]);
+  assert.match(title, /^EURUSD Crossing Up 10/);
+  assert.match(body, /^Price is now 11/);
   assert.notEqual(priceAlerts.get().alerts[0].triggeredAt, null);
   assert.equal(session.get().ticks.EURUSD.bid, 4);
 });
