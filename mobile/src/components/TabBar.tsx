@@ -19,7 +19,7 @@ export function TabBar({ value, onPick }: TabBarProps) {
   return (
     <nav className="tab-bar" aria-label="Main">
       {appTabs.map((tab) => (
-        <button key={tab.key} className={tab.key === value ? 'tab tap is-on' : 'tab tap'} aria-current={tab.key === value ? 'page' : undefined} onClick={() => onPick(tab.key)}>
+        <button key={tab.key} data-tour={`tab-${tab.key}`} className={tab.key === value ? 'tab tap is-on' : 'tab tap'} aria-current={tab.key === value ? 'page' : undefined} onClick={() => onPick(tab.key)}>
           <Icon name={tab.icon} size={21} />
           <span>{tab.label}</span>
         </button>

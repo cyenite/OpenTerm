@@ -20,6 +20,7 @@ import { prefs, type Prefs } from '../prefs';
 import { shareChart } from '../share-chart';
 import { shownSplitCharts, swappedWithMain } from '../split-charts';
 import { synced, type SyncedState } from '../sync';
+import { shownStep, tour } from '../tour';
 import { useDrawingCount } from '../use-chart';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice, useWatchedPrices } from '../use-market';
 import { useNow } from '../use-now';
@@ -50,6 +51,7 @@ import { Sheet } from './Sheet';
 import { SplitChartSheet } from './SplitChartSheet';
 import { TimeframeSheet } from './TimeframeSheet';
 import { TopBar, type Crosshair } from './TopBar';
+import { TourOffer } from './TourOffer';
 
 interface ChartScreenProps {
   readonly theme: MeridianTheme;
@@ -93,6 +95,8 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
   const [goNotice, setGoNotice] = useState('');
   const [changedSplit, setChangedSplit] = useState<number | null>(null);
   const { symbol, layout, chartLook, timeframe, priceStyle, holdAction, compared, chartZone, indicators, splitCharts, pinnedFrames } = useStore(prefs, selectChart);
+  const isDockLent = useStore(tour, (state) => !!shownStep(state)?.hasDrawDock);
+  const hasDrawDock = isDrawing || isDockLent;
   const price = useMarketPrice(symbol);
   const { rows, columns } = chartLayouts.find((option) => option.key === layout)!;
   const { names: watchlist } = useWatchlist();
@@ -240,6 +244,7 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
     <main className="chart-screen" inert={isCovered}>
       <TopBar symbol={symbol} description={[workspace?.name, market?.description].filter(Boolean).join(' · ')} mark={workspace?.color} crosshair={crosshair} onMarkets={onMarkets} onSwipe={swipe} />
       <FeedNotice />
+      <TourOffer />
       <SyntheticNotice symbol={symbol} />
       {goNotice && <p className="notice is-quiet go-notice" role="status"><span className="grow">{goNotice}</span><button className="icon-button tap" aria-label="Dismiss" onClick={() => setGoNotice('')}><Icon name="close" size={14} /></button></p>}
       <div className="chart-stage" data-columns={columns} style={{ gridTemplate: `repeat(${rows}, minmax(0, 1fr)) / repeat(${columns}, minmax(0, 1fr))` }}>
@@ -266,14 +271,14 @@ export function ChartScreen({ theme, isCovered, isExpanded, onExpand, onMarkets,
       </div>
       <section className="control-panel" aria-label="Chart controls">
         {chart && isReplaying ? <ReplayBar chart={chart} onDone={stopReplay} />
-          : chart && isDrawing ? <DrawDock chart={chart} holdAction={holdAction} onAllTools={() => setSheet('drawTools')} onDone={stopDrawing} />
+          : chart && hasDrawDock ? <DrawDock chart={chart} holdAction={holdAction} onAllTools={() => setSheet('drawTools')} onDone={stopDrawing} />
           : <SessionTray next={next} onOpen={() => setSheet('market')} />}
         <CommandRow
           timeframe={timeframe}
           priceStyle={priceStyle}
           pinnedFrames={pinnedFrames}
           badges={{ indicators: indicators.length, objects: drawingCount }}
-          activeTool={isDrawing ? 'draw' : null}
+          activeTool={hasDrawDock ? 'draw' : null}
           canDraw={!!chart && !isReplaying}
           onTool={pickTool}
           onFrames={() => setSheet('frames')}

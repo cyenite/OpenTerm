@@ -1,9 +1,9 @@
+import type { TourSide } from './tour-layout';
 import { panelSizes, stageMinWidth, type WorkspaceState } from './workspace';
 
-// The walkthrough's steps and the arithmetic of where its highlight and card go. Nothing here
-// touches the window, so it is tested as it stands; `onboarding.ts` runs it.
+// The walkthrough's steps and the panels they need. Nothing here touches the window, so it is
+// tested as it stands; `onboarding.ts` runs it.
 
-export type TourSide = 'right' | 'left' | 'below' | 'above';
 type TourPanel = 'side' | 'inspector';
 
 export interface TourStep {
@@ -38,28 +38,23 @@ export const analysisTourSteps: readonly TourStep[] = [
   { key: 'agent', title: 'The agent', body: 'Ask it to read the chart, mark levels or test a rule on history.', side: 'below', panel: null, targets: ['.agent-button'] },
 ];
 
-// The browser build has no accounts page and no agent.
-export const webTourSteps: readonly TourStep[] = analysisTourSteps
-  .filter((step) => step.key !== 'agent')
-  .map((step) => step.key === 'pages' ? { ...step, title: 'Settings and search', body: 'Settings and search open from here.' } : step);
+const analysisStep = (key: string): TourStep => analysisTourSteps.find((step) => step.key === key)!;
+
+// The browser build has no accounts page and no agent. The people who open it have often not used
+// OpenTerm before, so each part of the chart's bar gets a step of its own.
+export const webTourSteps: readonly TourStep[] = [
+  analysisStep('symbol'),
+  analysisStep('watchlist'),
+  { key: 'timeframes', title: 'Timeframes', body: 'Each button sets how much time one candle covers. The arrow lists them all; star one to keep it here. On the chart, drag to look back and scroll to zoom.', side: 'below', panel: null, targets: ['.chart-toolbar .tf-group'] },
+  { key: 'indicators', title: 'Indicators', body: 'Moving averages, RSI, MACD and dozens more. Search TradingView community scripts here too, or write your own under My scripts.', side: 'below', panel: null, targets: ['.chart-toolbar .tool-split'] },
+  { key: 'alerts', title: 'Alerts and events', body: 'Alert tells you when price reaches a level, while this page is open. Calendar lists the week\'s economic releases and how much each may matter.', side: 'below', panel: null, targets: ['.chart-toolbar [data-tour="alert"]', '.chart-toolbar [data-tour="calendar"]'] },
+  { key: 'replay', title: 'Replay the past', body: 'Press Replay and pick a candle. The later ones are hidden, and you play the chart forward to practise reading it.', side: 'below', panel: null, targets: ['.chart-toolbar [data-tour="replay"]'] },
+  { key: 'layouts', title: 'Several charts at once', body: 'Put charts side by side and choose what they keep in sync. The tabs at the top are your workspaces, and + adds another.', side: 'below', panel: null, targets: ['.chart-toolbar [data-tour="layouts"]'] },
+  { ...analysisStep('drawing'), body: 'Pick a tool, then click the chart to place each point. The small arrow beside a tool opens the rest of its group. Drawings stay with their chart.' },
+  { key: 'pages', title: 'Settings and help', body: 'Settings, search and this walkthrough are in this menu. Ctrl K finds any market or command from anywhere.', side: 'below', panel: null, targets: ['.topbar > .bar-button'] },
+];
 
 export const tourStepsFor = (hasTradingAccount: boolean, isWeb = false): readonly TourStep[] => isWeb ? webTourSteps : hasTradingAccount ? tourSteps : analysisTourSteps;
-
-export interface Size {
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface Box extends Size {
-  readonly top: number;
-  readonly left: number;
-}
-
-export interface Placement {
-  readonly top: number;
-  readonly left: number;
-  readonly side: TourSide;
-}
 
 export const hasSeenOnboarding = (value: unknown): boolean => typeof value === 'object' && value !== null && (value as { isSeen?: unknown }).isSeen === true;
 
@@ -73,20 +68,6 @@ export function restorePanels(value: unknown): TourPanels | null {
   return { isSideShown: panels.isSideShown, isToolboxShown: panels.isToolboxShown, isAgentPanelShown: panels.isAgentPanelShown };
 }
 
-export function unionBox(boxes: readonly Box[]): Box | null {
-  const shown = boxes.filter((box) => box.width > 0 && box.height > 0);
-  if (!shown.length) return null;
-  const top = Math.min(...shown.map((box) => box.top));
-  const left = Math.min(...shown.map((box) => box.left));
-  return { top, left, width: Math.max(...shown.map((box) => box.left + box.width)) - left, height: Math.max(...shown.map((box) => box.top + box.height)) - top };
-}
-
-// The step after `index` in the direction of travel, or null past either end.
-export function stepFrom(index: number, direction: 1 | -1, count: number): number | null {
-  const next = index + direction;
-  return next < 0 || next >= count ? null : next;
-}
-
 // Which panels a step needs on screen. A window too narrow for both keeps only the one the step
 // is about, the same rule the shell uses when it lets the left panel step aside.
 export function panelsFor(panel: TourPanel | null, windowWidth: number): Partial<Pick<WorkspaceState, 'isSideShown' | 'isToolboxShown'>> {
@@ -94,27 +75,4 @@ export function panelsFor(panel: TourPanel | null, windowWidth: number): Partial
   if (canFitBoth) return { isSideShown: true, isToolboxShown: true };
   if (!panel) return {};
   return { isSideShown: true, isToolboxShown: panel === 'inspector' };
-}
-
-const opposite: Record<TourSide, TourSide> = { right: 'left', left: 'right', below: 'above', above: 'below' };
-const crossways: Record<TourSide, readonly TourSide[]> = { right: ['below', 'above'], left: ['below', 'above'], below: ['right', 'left'], above: ['right', 'left'] };
-
-// Where the card goes: beside the target on the side asked for, on another side when it does not
-// fit there, and always inside the window.
-export function placeCard(target: Box, card: Size, view: Size, side: TourSide, gap = 14, margin = 12): Placement {
-  const room: Record<TourSide, number> = {
-    right: view.width - (target.left + target.width) - gap - margin,
-    left: target.left - gap - margin,
-    below: view.height - (target.top + target.height) - gap - margin,
-    above: target.top - gap - margin,
-  };
-  const fits = (candidate: TourSide) => (candidate === 'right' || candidate === 'left' ? room[candidate] >= card.width : room[candidate] >= card.height);
-  const chosen = [side, opposite[side], ...crossways[side]].find(fits) ?? side;
-  const clamp = (value: number, size: number, limit: number) => Math.max(margin, Math.min(value, limit - size - margin));
-  const along = (start: number, span: number, size: number) => (span > size ? start + (span - size) / 2 : start);
-  const raw = chosen === 'right' ? { left: target.left + target.width + gap, top: along(target.top, target.height, card.height) }
-    : chosen === 'left' ? { left: target.left - gap - card.width, top: along(target.top, target.height, card.height) }
-      : chosen === 'below' ? { left: target.left + (target.width - card.width) / 2, top: target.top + target.height + gap }
-        : { left: target.left + (target.width - card.width) / 2, top: target.top - gap - card.height };
-  return { side: chosen, top: Math.round(clamp(raw.top, card.height, view.height)), left: Math.round(clamp(raw.left, card.width, view.width)) };
 }

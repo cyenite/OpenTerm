@@ -29,6 +29,7 @@ export function LayoutPicker({ tabId }: LayoutPickerProps) {
         ref={anchor}
         type="button"
         className={`tbtn tap tool-button${isOpen ? ' is-on' : ''}`}
+        data-tour="layouts"
         aria-label="Layout Setup"
         aria-haspopup="dialog"
         aria-expanded={isOpen}

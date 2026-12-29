@@ -2,8 +2,9 @@ import { chooseMode, modeOf } from './backtest/runtime';
 import { isWeb } from './platform';
 import { confirmStore } from './confirm';
 import { closePalette, palette } from './palette';
-import { hasSeenOnboarding, panelsFor, restorePanels, stepFrom, tourStepsFor, type TourPanels } from './onboarding-model';
+import { hasSeenOnboarding, panelsFor, restorePanels, tourStepsFor, type TourPanels } from './onboarding-model';
 import { Store } from './store';
+import { stepFrom } from './tour-layout';
 import { openDialog, workspace, type WorkspaceState } from './workspace';
 
 // The first-run welcome and the walkthrough: a short tour that points at the real parts of the

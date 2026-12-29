@@ -1,0 +1,20 @@
+/* The walkthrough: over the tabs, the sheets and the alert banner, since it points at the first two. */
+.tour { position: fixed; inset: 0; z-index: 40; touch-action: none; }
+.tour-spot { position: absolute; pointer-events: none; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.56), 0 0 0 2px var(--accent); transition: top 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.36s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tour-card { position: absolute; top: 0; left: 0; width: 346px; max-width: calc(100% - 24px); padding: 16px; border-radius: calc(20px * var(--rs)); background: var(--menu); box-shadow: var(--menu-shadow); visibility: hidden; opacity: 0; }
+.tour-card.is-placed { visibility: visible; opacity: 1; transition: transform 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease-out; }
+.tour-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-dots { display: flex; gap: 4px; }
+.tour-dots > i { width: 14px; height: 4px; border-radius: 2px; background: var(--fill); }
+.tour-dots > i.is-past { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.tour-dots > i.is-on { background: var(--accent); }
+.tour-count { font-size: 12.5px; color: var(--label2); }
+.tour-card h2 { margin-top: 12px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.tour-card p { margin-top: 4px; font-size: 15px; line-height: 1.45; color: var(--label2); }
+.tour-acts { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.tour-acts .btn { height: 44px; padding: 0 18px; font-size: 15px; }
+.tour-skip { height: 44px; margin-right: auto; padding: 0 6px; font-size: 15px; font-weight: 500; color: var(--label2); }
+.tour-offer { display: flex; align-items: center; }
+.chart-screen > .notice.tour-offer { padding: 2px 4px 2px 12px; }
+.welcome-skip { align-self: center; margin-top: 6px; padding: 10px 16px; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card.is-placed { transition: none; } }

@@ -1,65 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { isWeb } from '../../lib/platform';
 import { endTour, nextStep, onboarding, previousStep, skipMissingStep } from '../../lib/onboarding';
-import { placeCard, tourStepsFor, unionBox, type Box, type Size, type TourStep } from '../../lib/onboarding-model';
+import { tourStepsFor, type TourStep } from '../../lib/onboarding-model';
 import { useStore } from '../../lib/store';
+import { placeCard } from '../../lib/tour-layout';
 import { workspace } from '../../lib/workspace';
+import { useBoxSize, useLit } from './useLit';
 import { useModalKeys } from './useModalKeys';
-
-// How long a step waits for its target (a panel sliding in) before it is passed over.
-const TARGET_WAIT_MS = 900;
-const SPOT_PAD = 6;
-const SPOT_EDGE = 4;
-
-interface Spot extends Box {
-  readonly radius: number;
-}
-
-function measure(step: TourStep): Spot | null {
-  const found = step.targets.map((selector) => document.querySelector<HTMLElement>(selector)).filter((element): element is HTMLElement => !!element);
-  const box = unionBox(found.map((element) => element.getBoundingClientRect()));
-  if (!box) return null;
-  const top = Math.max(SPOT_EDGE, box.top - SPOT_PAD);
-  const left = Math.max(SPOT_EDGE, box.left - SPOT_PAD);
-  const right = Math.min(window.innerWidth - SPOT_EDGE, box.left + box.width + SPOT_PAD);
-  const bottom = Math.min(window.innerHeight - SPOT_EDGE, box.top + box.height + SPOT_PAD);
-  const corner = found.length === 1 ? Number.parseFloat(getComputedStyle(found[0]).borderTopLeftRadius) || 0 : 12;
-  return { top: Math.round(top), left: Math.round(left), width: Math.round(right - left), height: Math.round(bottom - top), radius: Math.round(Math.min(corner, 22) + SPOT_PAD) };
-}
-
-interface Lit {
-  readonly spot: Spot;
-  readonly step: TourStep;
-}
-
-const isSameSpot = (first: Spot, second: Spot) => first.top === second.top && first.left === second.left && first.width === second.width && first.height === second.height && first.radius === second.radius;
-
-// Follows the step's real elements every frame, so the highlight stays on a panel while it slides
-// in and after the window is resized. The step before stays lit until the new one's target is on
-// screen, so the card never describes one thing while pointing at another. A step whose target
-// never shows is passed over.
-function useLit(step: TourStep): Lit | null {
-  const [lit, setLit] = useState<Lit | null>(null);
-  useEffect(() => {
-    const startedAt = performance.now();
-    let frame = 0;
-    let hasFound = false;
-    const tick = () => {
-      const next = measure(step);
-      if (next) {
-        hasFound = true;
-        setLit((current) => (current?.step === step && isSameSpot(current.spot, next) ? current : { spot: next, step }));
-      } else if (!hasFound && performance.now() - startedAt > TARGET_WAIT_MS) {
-        skipMissingStep();
-        return;
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [step]);
-  return lit;
-}
 
 interface TourDotsProps {
   index: number;
@@ -80,26 +27,16 @@ export function Tour() {
   const index = useStore(onboarding, (state) => state.index);
   const tourSteps = useStore(workspace, (state) => tourStepsFor(state.hasTradingAccount, isWeb));
   const step = tourSteps[index];
-  const lit = useLit(step);
+  const lit = useLit(step, skipMissingStep);
   const card = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const [size, setSize] = useState<Size | null>(null);
+  const size = useBoxSize(card);
   const spot = lit?.spot ?? null;
   const shown = lit?.step ?? null;
   const shownIndex = shown ? tourSteps.indexOf(shown) : index;
   const isLast = shownIndex === tourSteps.length - 1;
   const actions = useMemo(() => ({ Escape: endTour, Enter: nextStep, ArrowRight: nextStep, ArrowLeft: previousStep }), []);
   useModalKeys(card, actions);
-
-  useLayoutEffect(() => {
-    const box = card.current;
-    if (!box) return;
-    const read = () => setSize((current) => (current?.width === box.offsetWidth && current.height === box.offsetHeight ? current : { width: box.offsetWidth, height: box.offsetHeight }));
-    const observer = new ResizeObserver(read);
-    observer.observe(box);
-    read();
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     if (shown) next.current?.focus({ preventScroll: true });

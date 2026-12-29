@@ -7,6 +7,7 @@ import { TopBarPrice } from './TradeHeader';
 import { Glyph } from '../ui/Glyph';
 import { Popover } from '../ui/Popover';
 import { useStore } from '../../lib/store';
+import { startTour } from '../../lib/onboarding';
 import { openPalette } from '../../lib/palette';
 import { modeOf } from '../../lib/backtest/runtime';
 import { listedPages, openSettings, workspace } from '../../lib/workspace';
@@ -29,6 +30,7 @@ function PagesMenu({ onDone }: PagesMenuProps) {
         {!isWeb && <button type="button" className="row mi tap" onClick={() => { workspace.set({ page: 'accounts' }); onDone(); }}><Glyph name="accounts" />Accounts</button>}
         <button type="button" className="row mi tap" onClick={() => { openSettings(); onDone(); }}><Glyph name="cog" />Settings<span className="kbd">Ctrl ,</span></button>
         <button type="button" className="row mi tap" onClick={() => { openPalette(); onDone(); }}><Glyph name="search" />Search commands<span className="kbd">Ctrl K</span></button>
+        {isWeb && <button type="button" className="row mi tap" onClick={() => { onDone(); startTour(); }}><Glyph name="info" />Show the walkthrough</button>}
         {isWeb && isTouchPhone() && <button type="button" className="row mi tap" onClick={openPhoneLayout}><Glyph name="phone" />Phone layout</button>}
       </div>
     </>

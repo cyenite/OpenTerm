@@ -409,6 +409,9 @@ address bar. On a phone the same address opens a layout made for touch, the one 
 on an iPhone, **Share → Add to Home Screen** installs it. The apps for Android and iOS are in testing
 and not in the stores yet. All of them are analysis only: nothing in them places an order.
 
+The first visit offers a short walkthrough. To see it again, open the menu at the top left and choose
+**Show the walkthrough**, or **Menu > Show me around** on a phone.
+
 | | Desktop app | OpenTerm Charts on the web | On a phone: the web's phone layout, and the apps in testing |
 |---|---|---|---|
 | Market data | Your broker or exchange, the OpenTerm Feed and Hyperliquid | The OpenTerm Feed and Hyperliquid | The OpenTerm Feed, and synthetic symbols worked out from it |

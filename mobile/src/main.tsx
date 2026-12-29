@@ -7,6 +7,7 @@ import './shell.css';
 import './chart.css';
 import './indicators.css';
 import './lists.css';
+import './tour.css';
 import { startIndicatorFavorites } from '../../src/lib/indicator-favorites';
 import { startAlerts } from './alerts';
 import { startDrawingAlerts } from './drawing-alerts';
