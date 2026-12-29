@@ -100,6 +100,19 @@ test('every directory entry is an HTTPS terminal page and names each server once
   }
 });
 
+test('Exness Kenya servers resolve on exness.ke, including the one whose page gives the group server name', async () => {
+  const calls: string[] = [];
+  const brokers = await directory({
+    'https://mt5real9.exness.ke/terminal': page('Exness Technologies Ltd', ['Exness-MT5Real9']),
+    'https://mt5real10.exness.ke/terminal': page('Exness (KE) Limited', ['ExnessKE-MT5Real10']),
+  }, calls);
+  const real9 = await brokers.resolve('ExnessKE-MT5Real9');
+  assert.deepEqual([real9.server, real9.webEndpoint, real9.source, real9.isListed], ['ExnessKE-MT5Real9', 'wss://mt5real9.exness.ke/terminal', 'known', false]);
+  const real10 = await brokers.resolve('ExnessKE-MT5Real10');
+  assert.deepEqual([real10.webEndpoint, real10.source, real10.isListed], ['wss://mt5real10.exness.ke/terminal', 'known', true]);
+  assert.equal(calls.length, 2);
+});
+
 test('terminals on a port or a domain other than the broker website resolve from the directory', async () => {
   const calls: string[] = [];
   const brokers = await directory({

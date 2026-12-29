@@ -26,11 +26,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **About 260 more broker servers have a built-in address.** HFM's global and South African servers, XMTrading,
+  AvaTrade, CMC Markets, Capital.com, FP Markets, tastyfx, Titan FX and nearly 200 more brokers and prop firms
+  are found straight away. Some 90 of these servers could not be found before; the rest asked you to approve the
+  address first. The [user guide](docs/user-guide/accounts-and-brokers.md#brokers-with-verified-addresses) lists them.
 - **The web app's walkthrough covers more.** Timeframes, indicators, alerts and events, replay, and
   several charts each have a step of their own. The menu at the top left has **Show the walkthrough**.
 
 ### Fixed
 
+- **Exness Kenya accounts find their server.** Choosing ExnessKE-MT5Real9, -MT5Real10 or -MT5Real21 said
+  "Could not find the address". So did Exness-MT5Real16, -MT5Trial15 and -MT5Trial16. All six addresses are now built in.
+- **MEXAtlantic-Real is found.** MultiBank's address was listed only under MEXIntGroup-Real, but the server
+  there now calls itself MEXAtlantic-Real. Both names now lead to it.
 - **Workspaces on the phone match the desktop.** Each chart of a workspace has its own row, so two charts
   of one symbol no longer share their drawings, and opening one shows only what the desktop shows on it.
 - **A workspace's charts keep their colours on the phone.** The theme, background and candle colours come

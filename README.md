@@ -390,9 +390,9 @@ also while signed out. These charts are for analysis only and never trade.
 talks to, and what each one can do.
 
 Regional entities matter, because each one runs its own servers. Kenyan accounts are supported at
-IC Markets, HFM, XM, FP Markets and Scope Markets; XM South Africa, HFM Seychelles, Tickmill UK and
-EU, and Vantage Mauritius are covered too. A few servers have no working web terminal (for example
-ExnessKE, FXTM, Octa and FXPesa). The full server list, and the brokers we could not verify, are in
+Exness (Real9, Real10 and Real21), IC Markets, HFM, XM, FP Markets and Scope Markets; XM South Africa,
+HFM South Africa and Seychelles, Tickmill UK and EU, and Vantage Mauritius are covered too. A few servers have no working web terminal (for example
+Exness Kenya's demo servers, FXTM, Octa and FXPesa). The full server list, and the brokers we could not verify, are in
 [Accounts and brokers](docs/user-guide/accounts-and-brokers.md#brokers-with-verified-addresses).
 
 <sub>Broker and exchange names and logos are trademarks of their owners, shown only to say which

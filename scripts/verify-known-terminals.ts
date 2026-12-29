@@ -23,9 +23,10 @@ function classify(error: unknown): Outcome {
 }
 
 async function verify(terminal: KnownTerminal): Promise<Verification> {
+  const expected = terminal.pageServer ?? terminal.servers[0];
   try {
     const listed = parseServerMetadata(await fetchTerminalPage(terminal.webUrl), terminal.webUrl).map((entry) => entry.server);
-    if (!listed.includes(terminal.servers[0])) return { terminal, outcome: 'failed', detail: `page lists ${listed.join(', ')}, not ${terminal.servers[0]}` };
+    if (!listed.includes(expected)) return { terminal, outcome: 'failed', detail: `page lists ${listed.join(', ')}, not ${expected}` };
     const client = new Mt5WebClient(new URL('/terminal', terminal.webUrl.replace(/^https:/, 'wss:')).href);
     const timer = setTimeout(() => client.close(), handshakeTimeout);
     try {
