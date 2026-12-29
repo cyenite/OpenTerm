@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-29
+
 ### Added
 
 - **Compare markets on the phone.** Put up to four other markets on the chart as lines and see each
@@ -23,6 +25,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **New touch controls** on phones and tablets. Tap to place a drawing point, or drag to aim first. Hold
+  for a crosshair that stays after you lift your finger. Small finger rolls no longer move things, and
+  panning carries on with the finger left over from a pinch.
+- **A new layout on the phone,** with Today, Markets, Chart, Alerts and Menu tabs, a sessions tray under
+  the chart, and a list to hide, lock or delete what is on it.
 - **DXY and other synthetic symbols open sooner.** Their candles appear as soon as they are known, and the
   highs and lows are corrected a moment later. Before, the chart stayed empty until both were ready,
   which could take 20 seconds.
@@ -35,6 +42,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Drawings no longer set their second point by themselves.** With a mouse, a click that slipped a few
   pixels set the first and second point at once. As in TradingView, only a press sets a point now, so
   dragging a line out and letting go leaves the tool waiting for the next click.
+- **Workspaces on the phone show all their symbols and drawings,** not only those open in a chart.
 - **Hidden indicators stay hidden.** An indicator you hid with its eye button came back when the app was
   reopened, or when the chart was rebuilt by a layout change. The same is fixed in OpenTerm Charts on
   the web and on phones.
@@ -1148,7 +1156,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/cyenite/OpenTerm/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/cyenite/OpenTerm/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/cyenite/OpenTerm/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/cyenite/OpenTerm/compare/v2.4.0...v2.5.0
