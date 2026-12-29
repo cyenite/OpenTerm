@@ -117,7 +117,7 @@ Rules for using this list:
 | Indicator settings dialog: inputs, source, colours, defaults | Missing | Not drawn. |
 | Indicator panes; remove an indicator | Drawn | Workspace board. |
 | Apply indicators to all charts | Missing | Not drawn. |
-| Pine scripts: import by link or source, checks, My scripts, bulk import of Popular with progress, remove | Missing | The agent's Pine tool is listed. The import screens are not drawn. |
+| Pine scripts: import by link or source, write and edit, checks, My scripts, bulk import of Popular with progress, remove | Missing | The agent's Pine tool is listed. The import screens are not drawn. The editor was designed in the app. |
 | Price Alerts dialog: add by symbol, condition and price; list with Armed, Triggered, Inactive; remove | Partly | The Alert button drops an alert line. There is no list. |
 | Alert lines on the chart | Drawn | Workspace board. |
 | Layout setup: 55 arrangements for 1 to 16 charts | Partly | Layouts board shows the picker. The workspace menu offers four and links to the rest. |

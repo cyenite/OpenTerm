@@ -1,4 +1,5 @@
 import type { Bar } from '@meridian/charts';
+import type { PineFinding } from './pine-lint';
 import type { PineConversion } from './pine-output';
 import type { PineDeclaration, PineReply, PineRequest, PineRun } from './pine-protocol';
 
@@ -100,6 +101,12 @@ export async function inspectPine(source: string): Promise<PineDeclaration> {
   const reply = await send((id) => ({ kind: 'inspect', id, source }));
   if (reply.kind !== 'inspect' || !reply.declaration) throw new Error(reply.kind === 'inspect' && reply.error ? reply.error : 'The script could not be read.');
   return reply.declaration;
+}
+
+export async function lintPine(source: string): Promise<PineFinding[]> {
+  const reply = await send((id) => ({ kind: 'lint', id, source }));
+  if (reply.kind !== 'lint' || !reply.findings) throw new Error(reply.kind === 'lint' && reply.error ? reply.error : 'The script could not be checked.');
+  return reply.findings;
 }
 
 export async function runPine(run: PineRun, signal?: AbortSignal): Promise<PineConversion> {

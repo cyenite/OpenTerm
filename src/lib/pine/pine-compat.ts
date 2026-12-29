@@ -8,13 +8,13 @@ const reservedNames = ['context'];
 // PineTS's parser refuses a comment straight after a `switch` that has no subject.
 const bareSwitch = /(?:^|[^\w.])switch\s*$/;
 
-interface Token {
+export interface PineToken {
   kind: 'code' | 'string' | 'comment';
   text: string;
 }
 
-function tokens(source: string): Token[] {
-  const found: Token[] = [];
+export function pineTokens(source: string): PineToken[] {
+  const found: PineToken[] = [];
   let code = '';
   let index = 0;
   const flush = () => {
@@ -55,7 +55,7 @@ export function pineCompatSource(source: string): string {
   const pattern = renames.size ? new RegExp(`\\b(${[...renames.keys()].join('|')})\\b`, 'g') : null;
   // The current line up to the token being read.
   let line = '';
-  return tokens(source).map((token) => {
+  return pineTokens(source).map((token) => {
     if (token.kind === 'comment') return bareSwitch.test(line) ? '' : token.text;
     const text = token.kind === 'code' && pattern ? token.text.replace(pattern, (name) => renames.get(name) ?? name) : token.text;
     const lineStart = text.lastIndexOf('\n');

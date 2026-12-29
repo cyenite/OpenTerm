@@ -3,7 +3,8 @@ import type { PineDeclaration, PineReply, PineRequest, PineRun, PineSymbolInfo }
 import { readPineInputs } from './pine-inputs';
 import { BarClock, toStudyOutput, type PinePlot } from './pine-output';
 import { feedSymbol } from '../../../shared/feeds';
-import { chartTimeframeOf, pineSymbolOf } from './pine-script';
+import { compileFinding, inOrder, readPineNames, unknownNames, withRunFailure, type PineFinding, type PineNames } from './pine-lint';
+import { chartTimeframeOf, pineSourceProblem, pineSymbolOf, readPineHeader } from './pine-script';
 import { dropNestedRequestSlices, pineCompatSource } from './pine-compat';
 
 // Runs Pine scripts with PineTS. PineTS turns a script into JavaScript and runs it with `new
@@ -118,15 +119,21 @@ function declaredTitle(source: string): Omit<PineDeclaration, 'inputs'> {
   return { title, shortTitle, overlay: /overlay\s*=\s*true/.test(call) };
 }
 
+type PineIndicator = Awaited<ReturnType<typeof indicatorOf>>;
+
+// A script run on sample bars, without a chart.
+function sampleRun(module: PineTsModule, indicator: PineIndicator, source: string, bars: Bar[]) {
+  const run: PineRun = { bars, source, symbol: 'SAMPLE', timeframe: '60', intervalMs: 3_600_000, info: { tickSize: 0.01, description: 'Sample' }, inputs: {} };
+  const sample = { ...chartProvider(module, run), getMarketData: async () => klines(bars, run.intervalMs) };
+  return new module.PineTS(sample, 'SAMPLE', '60', bars.length).run(indicator);
+}
+
 async function inspect(source: string): Promise<PineDeclaration> {
   const module = await loadPineTs();
   const indicator = await indicatorOf(module, source);
   const inputs = readPineInputs(indicator.getInputsMeta());
-  const bars = sampleBars();
-  const run: PineRun = { bars, source, symbol: 'SAMPLE', timeframe: '60', intervalMs: 3_600_000, info: { tickSize: 0.01, description: 'Sample' }, inputs: {} };
-  const sample = { ...chartProvider(module, run), getMarketData: async () => klines(bars, run.intervalMs) };
   try {
-    const context = await new module.PineTS(sample, 'SAMPLE', '60', bars.length).run(indicator);
+    const context = await sampleRun(module, indicator, source, sampleBars());
     const declaration = context.indicator as { title?: string; shorttitle?: string; overlay?: boolean };
     return { title: declaration.title || 'Pine Script', shortTitle: declaration.shorttitle ?? '', overlay: declaration.overlay === true, inputs };
   } catch (error) {
@@ -134,6 +141,47 @@ async function inspect(source: string): Promise<PineDeclaration> {
     // compile cannot.
     if (!(error instanceof module.PineRuntimeError)) throw error;
     return { ...declaredTitle(source), inputs };
+  }
+}
+
+const knownNames = new Map<number, Promise<PineNames>>();
+
+// PineTS makes its built-ins for a run, so a script that does nothing is run to read them.
+function namesOf(module: PineTsModule, version: number): Promise<PineNames> {
+  let names = knownNames.get(version);
+  if (!names) {
+    const source = `//@version=${version}\nindicator("Names")\nplot(close)\n`;
+    names = indicatorOf(module, source).then((indicator) => sampleRun(module, indicator, source, sampleBars().slice(0, 2))).then((context) => readPineNames(context.pine));
+    names.catch(() => knownNames.delete(version));
+    knownNames.set(version, names);
+  }
+  return names;
+}
+
+const warningOf = (text: string): PineFinding => ({ severity: 'warning', text, line: null, column: null });
+
+// Everything that can be said about a script without a chart. Its errors are what `inspect` and
+// `pineSourceProblem` refuse a script for.
+async function lint(source: string): Promise<PineFinding[]> {
+  const problem = pineSourceProblem(source);
+  if (problem) return [{ ...warningOf(problem), severity: 'error' }];
+  const module = await loadPineTs();
+  const names = await namesOf(module, readPineHeader(source).version!);
+  const unknown = unknownNames(source, names);
+  let indicator: PineIndicator;
+  try {
+    indicator = await indicatorOf(module, source);
+  } catch (error) {
+    return inOrder([compileFinding(source, messageOf(error), names), ...unknown]);
+  }
+  const bars = sampleBars();
+  try {
+    const context = await sampleRun(module, indicator, source, bars);
+    const { unsupported } = toStudyOutput(context.plots as Record<string, PinePlot>, new BarClock(bars.map((bar) => bar.time), 3_600_000));
+    const notes = new Set((context.warnings as { message: string }[]).map((warning) => warning.message));
+    return inOrder([...unknown, ...[...notes].map(warningOf), ...unsupported.map((name) => warningOf(`OpenTerm does not draw ${name} yet.`))]);
+  } catch (error) {
+    return inOrder(withRunFailure(unknown, messageOf(error), error instanceof module.PineRuntimeError ? 'warning' : 'error'));
   }
 }
 
@@ -162,6 +210,11 @@ scope.onmessage = (event) => {
     if (request.kind === 'inspect') {
       try { scope.postMessage({ kind: 'inspect', id: request.id, declaration: await inspect(request.source) }); }
       catch (error) { scope.postMessage({ kind: 'inspect', id: request.id, error: messageOf(error) }); }
+      return;
+    }
+    if (request.kind === 'lint') {
+      try { scope.postMessage({ kind: 'lint', id: request.id, findings: await lint(request.source) }); }
+      catch (error) { scope.postMessage({ kind: 'lint', id: request.id, error: messageOf(error) }); }
       return;
     }
     try { scope.postMessage({ kind: 'run', id: request.id, conversion: await execute(request.run) }); }

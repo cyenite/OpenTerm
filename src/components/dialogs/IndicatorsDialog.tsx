@@ -1,12 +1,14 @@
 import { indicatorCatalogue } from '@meridian/charts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { feedSymbol } from '../../../shared/feeds';
 import { entryLabel, indicatorEntries, indicatorSections, searchEntries, sectionEntries, type IndicatorEntry, type IndicatorSection } from '../../lib/indicator-catalog';
 import { indicatorFavorites, toggleFavoriteIndicator } from '../../lib/indicator-favorites';
 import { cancelPopularImport, importPopularScripts, popularCounts, popularImport, type PopularImport, type SkippedScript } from '../../lib/pine/pine-popular';
 import { importPineScript, pineScripts, removePineScripts, type PineScript } from '../../lib/pine/pine-scripts';
 import { useStore } from '../../lib/store';
 import { tradingViewScript } from '../../lib/tradingview';
-import { activeChart, addIndicator, workspace } from '../../lib/workspace';
+import { activeChart, addIndicator, openDialog, workspace } from '../../lib/workspace';
+import { Glyph } from '../ui/Glyph';
 import { Icon, type IconName } from '../ui/Icon';
 import { Dialog } from './Dialog';
 
@@ -23,7 +25,7 @@ const sectionIcons: Record<IndicatorSection, IconName> = { favorites: 'star', sc
 
 const emptyTexts: Record<IndicatorSection, string> = {
   favorites: 'Star an indicator to keep it here and in the toolbar\'s favourites menu.',
-  scripts: 'Pine scripts you import appear here.',
+  scripts: 'Pine scripts you write or import appear here.',
   technicals: 'No built-in indicators.',
   popular: 'Import TradingView\'s popular open-source indicators to list them here.',
 };
@@ -164,12 +166,13 @@ interface IndicatorRowProps {
   isHighlighted: boolean;
   isAddable: boolean;
   onAdd: () => void;
+  onEdit: () => void;
   onHover: () => void;
   onRemove: () => void;
   onConfirm: (isConfirming: boolean) => void;
 }
 
-function IndicatorRow({ entry, index, top, isFavorite, isConfirming, isHighlighted, isAddable, onAdd, onHover, onRemove, onConfirm }: IndicatorRowProps) {
+function IndicatorRow({ entry, index, top, isFavorite, isConfirming, isHighlighted, isAddable, onAdd, onEdit, onHover, onRemove, onConfirm }: IndicatorRowProps) {
   const details = [entry.author && `by ${entry.author}`, entry.license && `licence ${entry.license}`].filter(Boolean).join(', ');
   return (
     <div
@@ -203,7 +206,12 @@ function IndicatorRow({ entry, index, top, isFavorite, isConfirming, isHighlight
         <span className="indicator-cell" role="gridcell">
           {isConfirming
             ? <button type="button" className="is-danger indicator-confirm" autoFocus onBlur={() => onConfirm(false)} onClick={(event) => { event.stopPropagation(); onRemove(); }}>Remove from all charts</button>
-            : <button type="button" className="indicator-action" aria-label={`Remove ${entry.title}`} onClick={(event) => { event.stopPropagation(); onConfirm(true); }}><Icon name="trash" size={15} /></button>}
+            : (
+              <>
+                <button type="button" className="indicator-action" aria-label={`Edit ${entry.title}`} title="Edit script" onClick={(event) => { event.stopPropagation(); onEdit(); }}><Glyph name="pencil" size={15} /></button>
+                <button type="button" className="indicator-action" aria-label={`Remove ${entry.title}`} title="Remove script" onClick={(event) => { event.stopPropagation(); onConfirm(true); }}><Icon name="trash" size={15} /></button>
+              </>
+            )}
         </span>
       )}
     </div>
@@ -248,7 +256,7 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
   const add = (entry: IndicatorEntry) => {
     if (!chart) return;
     addIndicator(chart.id, entry.type);
-    setNotice(`${entryLabel(entry)} added to ${chart.symbol}, ${chart.timeframe}.`);
+    setNotice(`${entryLabel(entry)} added to ${feedSymbol(chart.symbol)}, ${chart.timeframe}.`);
   };
 
   const reveal = (index: number) => {
@@ -308,9 +316,10 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
             })}
           </nav>
           <section className="indicators-main">
-            {!isSearching && section === 'scripts' && !isScriptsImportShown && (
+            {!isSearching && section === 'scripts' && (
               <div className="indicators-bar-row indicators-toolbar">
-                <button type="button" onClick={() => setIsImporting(true)}><Icon name="plus" size={14} /> Import script</button>
+                {!isScriptsImportShown && <button type="button" onClick={() => setIsImporting(true)}>Import script</button>}
+                <button type="button" onClick={() => openDialog({ kind: 'pineEditor' })}><Icon name="plus" size={14} /> New script</button>
               </div>
             )}
             {isScriptsImportShown && <ImportPanel onImported={onImported} {...(counts.scripts ? { onClose: () => setIsImporting(false) } : {})} />}
@@ -334,6 +343,7 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
                       isHighlighted={index === highlight}
                       isAddable={!!chart}
                       onAdd={() => add(entry)}
+                      onEdit={() => { if (entry.scriptId) openDialog({ kind: 'pineEditor', scriptId: entry.scriptId }); }}
                       onHover={() => setHighlight(index)}
                       onRemove={() => { if (entry.scriptId) removePineScripts([entry.scriptId]); setConfirming(null); setNotice(`Removed ${entry.title}.`); }}
                       onConfirm={(isConfirming) => setConfirming(isConfirming ? entry.type : null)}
