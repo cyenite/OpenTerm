@@ -67,7 +67,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
-    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-react": "6.4.0",
     "axe-core": "^4.14.1",
     "buffer": "6.0.3",
     "concurrently": "10.1.0",
@@ -75,10 +75,10 @@
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "fflate": "0.8.4",
-    "pinets": "0.13.1",
+    "pinets": "0.13.2",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "wait-on": "9.5.1"
   }
 }
