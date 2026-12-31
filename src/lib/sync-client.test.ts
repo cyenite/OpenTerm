@@ -238,3 +238,23 @@ test('putting records back after a slow write failed keeps what was edited since
   ] }), /refused/);
   assert.deepEqual(state.charts, { c1: 'old', c2: 'edited since' });
 });
+
+test('records whose save fails go back to what they were, so memory and storage stay alike', async () => {
+  const state = { drawings: { c1: 'old' } as Record<string, Json> };
+  let handler: ((request: SyncSourceRequest) => Promise<unknown>) | undefined;
+  const api = { on: () => () => undefined, request: async () => ({}), serve: (serve: typeof handler) => { handler = serve; }, changed: () => undefined } as unknown as SyncApi;
+  createSyncClient(api, {
+    chartDrawings: {
+      snapshot: () => state.drawings,
+      validate: () => undefined,
+      apply: async ({ upserts }) => {
+        state.drawings = { ...state.drawings, ...upserts };
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw new Error('storage full');
+      },
+    },
+  }, []).start();
+  await handler!({ method: 'snapshot', kind: 'chartDrawings' });
+  await assert.rejects(handler!({ method: 'apply', changes: [{ kind: 'chartDrawings', change: { upserts: { c1: 'moved' }, deletes: [] } }] }), /storage full/);
+  assert.deepEqual(state.drawings, { c1: 'old' });
+});

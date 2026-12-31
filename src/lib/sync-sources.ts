@@ -1,5 +1,5 @@
 import { customColorList, drawingToolInfo, onCustomColorsChange, saveDrawingFavorites, setCustomColors, type DrawingTemplate } from '@meridian/charts';
-import { parseRiskPreferences } from '../../shared/automation';
+import { parseRiskPreferences, webRiskStorageKey } from '../../shared/automation';
 import { markets, type Market } from '../../shared/protocol';
 import type { Json, RendererSyncKind } from '../../shared/sync';
 import { automation } from './automation';
@@ -9,6 +9,7 @@ import { drawingTools } from './drawing-tools';
 import { indicatorFavorites } from './indicator-favorites';
 import { isChartTimeframe, type ChartTimeframe } from './mt5-timeframes';
 import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, removePineScripts, type PineScript } from './pine/pine-scripts';
+import { isWeb } from './platform';
 import { priceAlerts, priceAlertsStorageKey, savePriceAlerts, updateAlerts } from './price-alerts';
 import { restoreAlerts } from './price-alerts-model';
 import { riskPreferences, riskTicketStorageKeys } from './risk-preferences';
@@ -206,8 +207,9 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
       const records: Record<string, Json> = {
         workspace: workspacePreferences(workspace.get()),
         tradeAssistant: toJson(assistantPreferences.get()),
-        risk: toJson(await automation.request('preferences.risk', {})),
       };
+      // In a browser these are defaults until someone chooses or syncs them, and would replace a desktop's.
+      if (!isWeb || localStorage.getItem(webRiskStorageKey) !== null) records.risk = toJson(await automation.request('preferences.risk', {}));
       for (const { key } of markets) {
         const ticket = readRiskTicket(key);
         if (ticket !== undefined) records[`riskTicket:${key}`] = ticket;

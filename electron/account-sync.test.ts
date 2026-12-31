@@ -405,6 +405,9 @@ test('a phone that held another account asks before it adds what is left of it t
   await pocket.service.handle(...signIn('grace'));
   assert.equal(pocket.view().attention?.reason, 'join');
   assert.notEqual(pocket.service.group, adas);
+  await pocket.service.handle('sync.disconnect', {});
+  await pocket.service.handle(...signIn('grace'));
+  assert.equal(pocket.view().attention?.reason, 'join', 'signing out without an answer is not one');
 
   const older = await computer(server, 'A phone from before', [new MemorySource('symbolDrawings')], { isJoinMerged: true, hasOlderRecords: true });
   await older.service.handle(...signIn('grace'));

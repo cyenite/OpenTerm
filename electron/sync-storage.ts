@@ -145,11 +145,12 @@ export class CredentialStore {
   // Forgets everything but this computer's id, so it stays one device to the repository, and what it
   // synced with.
   async clear(): Promise<SyncCredentials> {
-    const { deviceId, lastGroupId, target } = this.get();
+    const { deviceId, lastGroupId, pendingJoin, target } = this.get();
     this.current = {
       epoch: 1, deviceId, login: null, rootKey: null, tokens: null, deviceKeys: null, accountSession: null, target: null, isRecoveryConfirmed: true,
       isSecretsSynced: false, isIdentitySynced: false, isIdentityAdopting: false, pendingJoin: null,
-      lastGroupId: target ? groupIdOf(target) : lastGroupId,
+      // Until the question about joining is answered, what is held here is still from before.
+      lastGroupId: target && pendingJoin !== 'ask' ? groupIdOf(target) : lastGroupId,
     };
     await this.write(this.current);
     return this.current;

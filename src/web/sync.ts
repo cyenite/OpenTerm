@@ -163,6 +163,8 @@ export class WebSync implements SyncApi {
     });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !this.isElsewhere) void this.service.flush().catch(() => undefined); });
     document.addEventListener('visibilitychange', () => this.askForTurn());
+    // At once rather than at this tab's turn, so it saves nothing of the old account's until then.
+    window.addEventListener('storage', ({ key }) => { if (key === this.groupKey && this.isElsewhere && this.isGroupChanged()) this.reload(); });
   }
 
   async request<M extends SyncMethod>(method: M, params: SyncMethods[M][0]): Promise<SyncMethods[M][1]> {
@@ -207,14 +209,23 @@ export class WebSync implements SyncApi {
 
   // The tabs share one sign-in. This says whose, so a tab that waited while it changed knows that its
   // stores hold someone else's records.
+  private get groupKey(): string {
+    return `${this.lock}-group`;
+  }
+
   private savedGroup(): string | null {
-    return globalThis.localStorage?.getItem(`${this.lock}-group`) ?? null;
+    return globalThis.localStorage?.getItem(this.groupKey) ?? null;
+  }
+
+  private isGroupChanged(): boolean {
+    return this.group !== null && this.group !== this.savedGroup();
   }
 
   private noteGroup(): void {
     if (this.isElsewhere || this.group === this.service.group) return;
     this.group = this.service.group;
-    globalThis.localStorage?.setItem(`${this.lock}-group`, this.group);
+    try { globalThis.localStorage?.setItem(this.groupKey, this.group); }
+    catch (error) { console.warn(`Sync could not note its account: ${(error as Error).message}`); }
   }
 
   private publish(view: SyncView): void {
@@ -259,7 +270,7 @@ export class WebSync implements SyncApi {
     void navigator.locks.request(this.lock, async () => {
       await this.leaving;
       // The stores are loaded again from the storage the tabs share, which the other tab kept clean.
-      if (this.group !== null && this.group !== this.savedGroup()) {
+      if (this.isGroupChanged()) {
         this.reload();
         return new Promise<void>(() => undefined);
       }

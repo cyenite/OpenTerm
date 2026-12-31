@@ -5,7 +5,7 @@ import { HYPERLIQUID_STREAM, HyperliquidStream } from '../../electron/hyperliqui
 import { feedOf, listFeedMarkets } from '../../shared/feeds';
 import { OpenTermFeed } from '../../shared/openterm-feed';
 import type { AgentApi } from '../../shared/agent';
-import { defaultRiskPreferences, parseRiskPreferences, type AutomationApi, type AutomationMethod, type AutomationMethods, type RiskPreferences } from '../../shared/automation';
+import { defaultRiskPreferences, parseRiskPreferences, webRiskStorageKey, type AutomationApi, type AutomationMethod, type AutomationMethods, type RiskPreferences } from '../../shared/automation';
 import type { JournalingApi } from '../../shared/journaling';
 import type { UpdateApi } from '../../shared/updates';
 import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, TerminalMethods } from '../../shared/protocol';
@@ -101,17 +101,15 @@ const unavailable = (what: string) => ({
 window.terminal = terminal;
 const calendar = new FeedCalendar(env.VITE_OPENTERM_FEED_URL || undefined);
 
-const riskKey = 'openterm.risk.v1';
-
 // Kept here for the planner, and so sync carries them on: it reads every preference, and one that
 // could not be read stopped it.
 function savedRisk(): RiskPreferences {
-  try { return parseRiskPreferences(JSON.parse(localStorage.getItem(riskKey) ?? '{}')); } catch { return defaultRiskPreferences; }
+  try { return parseRiskPreferences(JSON.parse(localStorage.getItem(webRiskStorageKey) ?? '{}')); } catch { return defaultRiskPreferences; }
 }
 
 function saveRisk(value: unknown): RiskPreferences {
   const risk = parseRiskPreferences(value);
-  localStorage.setItem(riskKey, JSON.stringify(risk));
+  localStorage.setItem(webRiskStorageKey, JSON.stringify(risk));
   return risk;
 }
 

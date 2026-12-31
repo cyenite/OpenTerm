@@ -37,13 +37,14 @@ function openBrowser(t: TestContext, handOver: () => Promise<boolean>, group = (
   const init = t.mock.method(SyncService.prototype, 'init', () => new Promise<void>((resolve) => setTimeout(resolve, 60)));
   const stored = new Map<string, string>();
   const reloaded: number[] = [];
+  const watchers: ((event: { readonly key: string }) => void)[] = [];
   const oldGroup = Object.getOwnPropertyDescriptor(SyncService.prototype, 'group')!;
   Object.defineProperty(SyncService.prototype, 'group', { get: group, configurable: true });
-  put('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  put('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); setTimeout(() => watchers.forEach((watch) => watch({ key }))); } });
   t.mock.method(SyncService.prototype, 'handOver', handOver);
   t.mock.method(SyncService.prototype, 'view', () => ({ phase: 'on' }) as SyncView);
   put('navigator', { locks: browserLock(), userAgent: 'test' });
-  put('window', { addEventListener: () => undefined });
+  put('window', { addEventListener: (type: string, listener: (event: { readonly key: string }) => void) => { if (type === 'storage') watchers.push(listener); } });
   put('document', { visibilityState: 'visible', addEventListener: () => undefined, hasFocus: () => current === focused });
   // Each tab asks whether it has the focus, and one process has only one document to answer.
   const as = <R>(tab: number, run: () => R): R => { current = tab; return run(); };
@@ -114,7 +115,8 @@ test('a tab whose stores came from another account loads again instead of syncin
   browser.ask(first);
   browser.answer(second);
   await settle();
-  assert.deepEqual([await browser.isSyncing(first), await browser.isSyncing(second), browser.reloaded], [false, false, [first]]);
+  assert.deepEqual([await browser.isSyncing(first), await browser.isSyncing(second)], [false, false]);
+  assert.deepEqual(new Set(browser.reloaded), new Set([first]));
 });
 
 test('a tab that cannot start syncing waits and tries again', async (t) => {

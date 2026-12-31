@@ -46,7 +46,8 @@ export const workspaceSource = (kind: PhoneWorkspaceKind): RendererSource => ({
   snapshot: () => isReady ? workspaces.get().records[kind] : ready.then(() => workspaces.get().records[kind]),
   validate: (value, id) => checkWorkspaceRecord(kind, id, value),
   apply: async (change: SyncSourceChange) => {
-    await ready;
+    // Not waited for once loaded: sync looks at what was written right after, to put it back if a save fails.
+    if (!isReady) await ready;
     // Saved before sync counts it as applied, or the older copy would read as an edit made here.
     await setRecords(changedRecords(workspaces.get().records, kind, change));
   },

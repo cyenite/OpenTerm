@@ -417,6 +417,9 @@ export interface RiskPreferences {
   commissionPerLot: number;
 }
 
+// Where the browser build keeps them, having no main process.
+export const webRiskStorageKey = 'openterm.risk.v1';
+
 export const defaultRiskPreferences: RiskPreferences = { mode: 'percentEquity', value: 1, commissionPerLot: 0 };
 
 export function parseRiskPreferences(value: unknown): RiskPreferences {
