@@ -16,6 +16,8 @@ export interface RendererSource {
   // Throws when the record must not be applied under that id.
   readonly validate: (value: Json, id: string) => void;
   readonly apply: (change: SyncSourceChange) => void | Promise<void>;
+  // Other kinds' records refer to these, so they are in place before those are written.
+  readonly isAppliedFirst?: boolean;
 }
 
 export function fail(message: string): never {

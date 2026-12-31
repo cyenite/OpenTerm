@@ -58,6 +58,9 @@ function load(): SyncedState {
   }
 }
 
+// Read before anything below writes it: signing out empties the record and keeps it.
+const hasOlderRecords = localStorage.getItem(KEY) !== null;
+
 export const synced = new Store<SyncedState>(load());
 
 synced.subscribe(() => localStorage.setItem(KEY, JSON.stringify(synced.get())));
@@ -99,6 +102,7 @@ const sources: Partial<Record<RendererSyncKind, RendererSource>> = {
   theme: themeSource,
   synthetic: syntheticSource,
   pineScript: {
+    isAppliedFirst: true,
     snapshot: async () => {
       await communityReady;
       return pineSnapshot();
@@ -177,6 +181,7 @@ const api = new WebSync({
   viewedKinds: [...workspaceKinds.filter((kind) => !editedKinds.some((edited) => edited === kind)), 'theme', 'synthetic'],
   fixedKinds: editedKinds,
   isJoinMerged: true,
+  hasOlderRecords,
 });
 
 const client = createSyncClient(api, sources, [prefs, drawings, synced, workspaces, watchlists, indicatorFavorites, community]);

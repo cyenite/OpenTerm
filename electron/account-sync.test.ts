@@ -234,13 +234,13 @@ test('signing in with Google goes through the browser and back to this computer'
   assert.equal(account.isSignedIn, true);
 });
 
-async function computer(server: FakeAppwrite, name: string, sources: readonly SyncSource[], { folder, isJoinMerged, left }: { readonly folder?: string; readonly left?: LeftSources; readonly isJoinMerged?: boolean } = {}) {
+async function computer(server: FakeAppwrite, name: string, sources: readonly SyncSource[], { folder, hasOlderRecords, isJoinMerged, left }: { readonly folder?: string; readonly left?: LeftSources; readonly isJoinMerged?: boolean; readonly hasOlderRecords?: boolean } = {}) {
   const dir = folder ?? await fs.mkdtemp(path.join(os.tmpdir(), 'openterm-account-sync-'));
   const timers = new FakeTimers();
   const views: SyncView[] = [];
   const service = new SyncService({
     dir, fetch: server.fetch, cipher, platform: 'linux', appVersion: '0.12.0', deviceName: name, send: (view) => views.push(view), journal: () => undefined,
-    openExternal: async () => undefined, now: () => 1_800_000_000_000 + timers.time, timers, pause: async () => undefined, sources: () => sources, left, isJoinMerged, account: FAKE_ACCOUNT_ENDPOINT,
+    openExternal: async () => undefined, now: () => 1_800_000_000_000 + timers.time, timers, pause: async () => undefined, sources: () => sources, left, isJoinMerged, hasOlderRecords, account: FAKE_ACCOUNT_ENDPOINT,
   });
   await service.init();
   const tick = async (ms = 0) => {
@@ -378,4 +378,35 @@ test('a phone that signs in merges at once: the synced drawing stays, and its ow
   await pocket.tick();
   assert.equal(pocket.view().attention, null);
   assert.deepEqual(phone.data, { XAUUSD: { d1: 'desktop', d2: 'phone only' } });
+});
+
+test('a phone that held another account asks before it adds what is left of it to this one', async () => {
+  const server = new FakeAppwrite();
+  for (const name of ['ada', 'grace']) server.addUser(`${name}@example.com`, 'correct horse');
+  const signIn = (name: string) => ['sync.signIn', { email: `${name}@example.com`, password: 'correct horse' }] as const;
+  for (const name of ['ada', 'grace']) {
+    const source = new MemorySource('symbolDrawings');
+    source.data = { XAUUSD: { [name]: 'drawn' } };
+    const office = await computer(server, `Office of ${name}`, [source]);
+    await office.service.handle(...signIn(name));
+    await office.tick();
+  }
+  const pocket = await computer(server, 'A phone', [new MemorySource('symbolDrawings')], { isJoinMerged: true });
+  await pocket.service.handle(...signIn('ada'));
+  await pocket.tick();
+  const adas = pocket.service.group;
+  await pocket.service.handle('sync.disconnect', {});
+  assert.equal(pocket.service.group, '');
+  await pocket.service.handle(...signIn('ada'));
+  await pocket.tick();
+  assert.equal(pocket.view().attention, null, 'the same account again is no question');
+  assert.equal(pocket.service.group, adas);
+  await pocket.service.handle('sync.disconnect', {});
+  await pocket.service.handle(...signIn('grace'));
+  assert.equal(pocket.view().attention?.reason, 'join');
+  assert.notEqual(pocket.service.group, adas);
+
+  const older = await computer(server, 'A phone from before', [new MemorySource('symbolDrawings')], { isJoinMerged: true, hasOlderRecords: true });
+  await older.service.handle(...signIn('grace'));
+  assert.equal(older.view().attention?.reason, 'join', 'whose records it holds is not known');
 });

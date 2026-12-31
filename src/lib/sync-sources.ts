@@ -9,11 +9,12 @@ import { drawingTools } from './drawing-tools';
 import { indicatorFavorites } from './indicator-favorites';
 import { isChartTimeframe, type ChartTimeframe } from './mt5-timeframes';
 import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, removePineScripts, type PineScript } from './pine/pine-scripts';
-import { priceAlerts, updateAlerts } from './price-alerts';
+import { priceAlerts, priceAlertsStorageKey, savePriceAlerts, updateAlerts } from './price-alerts';
 import { restoreAlerts } from './price-alerts-model';
 import { riskPreferences, riskTicketStorageKeys } from './risk-preferences';
+import type { Store } from './store';
 import { symbolDrawings } from './symbol-drawings';
-import type { SyncedStore } from './sync-client';
+import type { StoredCopy } from './sync-client';
 import { customSynthetics, removeSynthetics, saveSynthetic } from './synthetics/definitions';
 import {
   applyPreferencesChange, applyWorkspaceChange, checkPreferences, checkSymbolDrawings, checkWorkspaceRecord, drawingMap, isObject, orderedMap, restoreDrawingMap,
@@ -23,7 +24,7 @@ import { checkPineScript, checkSingleton, fail, pineRecords, setSource, singleto
 import { timeframeFavorites } from './timeframe-favorites';
 import { assistantPreferences, restoreAssistantPreferences } from './trade-assistant';
 import { savedWatchlists, setSavedWatchlists, watchlists } from './watchlists';
-import { markSyncedDrawings, workspace } from './workspace';
+import { markSyncedDrawings, saveWorkspace, workspace, workspaceStorageKey } from './workspace';
 
 // The renderer's side of sync: each kind's records read from and written to its store. The main
 // process holds the keys and the engine, and asks for these over IPC.
@@ -79,6 +80,7 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
     },
   },
   pineScript: {
+    isAppliedFirst: true,
     // A pasted script whose source is missing is still listed, so it reads as invalid rather than
     // deleted. TradingView scripts travel without theirs: reading a thousand sources for every
     // snapshot, and holding them in the sync state, froze both processes on each edit.
@@ -229,7 +231,12 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
 
 // Every store sync reads, for telling the main process an edit happened. The Risk Ticket saves its
 // settings itself, so they are found at the next sync instead.
-export const syncedStores: readonly SyncedStore[] = [
+export const syncedStores: readonly Pick<Store<object>, 'subscribe'>[] = [
   workspace, symbolDrawings, drawingTemplates, importedThemes, customSynthetics, watchlists, indicatorFavorites, timeframeFavorites, drawingTools, priceAlerts, pineScripts, assistantPreferences, riskPreferences,
   { subscribe: onCustomColorsChange },
+];
+
+export const storedCopies: readonly StoredCopy[] = [
+  { key: workspaceStorageKey, save: saveWorkspace },
+  { key: priceAlertsStorageKey, save: () => savePriceAlerts() },
 ];

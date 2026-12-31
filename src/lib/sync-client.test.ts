@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changedMeanwhile, type Json, type SyncApi, type SyncSourceRequest, type SyncView } from '../../shared/sync';
+import { changedMeanwhile, type Json, type SyncApi, type SyncSourceChange, type SyncSourceRequest, type SyncView } from '../../shared/sync';
 import { deriveKeys, newRootKey } from '../../electron/sync-crypto';
 import { SyncEngine, type SyncSource } from '../../electron/sync-engine';
 import { FakeRemote, MemorySource, MemoryStore, REPO_ID } from '../../electron/sync-engine-fixtures';
 import { RendererSources } from '../../electron/sync-renderer';
 import type { ChartConfig } from './chart-model';
 import { makeTab, type ChartTab } from './chart-tabs';
-import { Store } from './store';
 import { createSyncClient } from './sync-client';
 import { applyWorkspaceChange, checkWorkspaceRecord, workspaceKinds, workspaceRecords } from './sync-model';
 import type { WorkspaceState } from './workspace';
@@ -146,22 +145,96 @@ test('desktops that add, draw on and remove charts at random end up alike', asyn
   assert.equal((await desks[0].engine.sync()).status, 'synced');
 });
 
-test('a tab that syncs saves its stores again when a waiting tab wrote over them, and only then', async (t) => {
-  const listeners: (() => void)[] = [];
+test('a tab that syncs writes its own copy back over a waiting tab\'s, and leaves other keys alone', async (t) => {
+  const listeners: ((event: { readonly key: string }) => void)[] = [];
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  Object.defineProperty(globalThis, 'window', { value: { addEventListener: (_: string, listener: () => void) => listeners.push(listener) }, configurable: true });
+  Object.defineProperty(globalThis, 'window', { value: { addEventListener: (_: string, listener: typeof listeners[0]) => listeners.push(listener) }, configurable: true });
   t.after(() => { if (saved) Object.defineProperty(globalThis, 'window', saved); else Reflect.deleteProperty(globalThis, 'window'); });
-  const store = new Store({ drawings: 1 });
   let saves = 0;
-  store.subscribe(() => { saves += 1; });
   let show: ((view: SyncView) => void) | undefined;
-  const api = { on: (_: string, listener: typeof show) => { show = listener; return () => undefined; }, request: async () => ({ phase: 'off' }), serve: () => undefined, changed: () => undefined } as unknown as SyncApi;
-  createSyncClient(api, {}, [store]).start();
+  const api = { on: (_: string, listener: typeof show) => { show = listener; return () => undefined; }, request: async () => ({ phase: 'off' }), serve: () => undefined, changed: () => assert.fail('writing a copy back is no edit') } as unknown as SyncApi;
+  createSyncClient(api, {}, [], [{ key: 'workspace', save: () => { saves += 1; } }]).start();
   await new Promise((resolve) => setTimeout(resolve, 10));
-  for (const [phase, expected] of [['off', 0], ['on', 1]] as const) {
+  for (const [phase, key, expected] of [['off', 'workspace', 0], ['on', 'favourites', 0], ['on', 'workspace', 1]] as const) {
     show!({ phase, status: 'idle' } as SyncView);
-    for (let write = 0; write < 3; write++) listeners.forEach((listener) => listener());
+    for (let write = 0; write < 3; write++) listeners.forEach((listener) => listener({ key }));
     await new Promise((resolve) => setTimeout(resolve, 260));
     assert.equal(saves, expected);
   }
+});
+
+// Scripts are saved before they are known, as in the app; charts at once.
+function scriptsAndCharts() {
+  const state = { scripts: {} as Record<string, Json>, charts: { c1: 'plain' } as Record<string, Json>, order: [] as string[], isFull: false, onSave: () => undefined as void };
+  let handler: ((request: SyncSourceRequest) => Promise<unknown>) | undefined;
+  const api = { on: () => () => undefined, request: async () => ({}), serve: (serve: typeof handler) => { handler = serve; }, changed: () => undefined } as unknown as SyncApi;
+  const changed = (records: Record<string, Json>, { deletes, upserts }: SyncSourceChange) => ({ ...Object.fromEntries(Object.entries(records).filter(([id]) => !deletes.includes(id))), ...upserts });
+  createSyncClient(api, {
+    pineScript: {
+      isAppliedFirst: true,
+      snapshot: async () => state.scripts,
+      validate: () => undefined,
+      apply: async (change) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        state.onSave();
+        if (state.isFull) throw new Error('storage full');
+        state.scripts = changed(state.scripts, change);
+        state.order.push('script');
+      },
+    },
+    chart: { snapshot: () => state.charts, validate: () => undefined, apply: (change) => { state.charts = changed(state.charts, change); state.order.push('chart'); } },
+  }, []).start();
+  const applyBoth = async () => {
+    for (const kind of ['pineScript', 'chart'] as const) await handler!({ method: 'snapshot', kind });
+    return handler!({ method: 'apply', changes: [
+      { kind: 'pineScript', change: { upserts: { mine: 'source' }, deletes: [] } },
+      { kind: 'chart', change: { upserts: { c1: 'uses mine' }, deletes: [] } },
+    ] });
+  };
+  return { state, applyBoth };
+}
+
+test('a script is in place before the chart that uses it', async () => {
+  const { applyBoth, state } = scriptsAndCharts();
+  assert.equal(await applyBoth(), null);
+  assert.deepEqual(state.order, ['script', 'chart']);
+});
+
+test('a chart edited while its script is saved is not written over, and the script goes back out', async () => {
+  const { applyBoth, state } = scriptsAndCharts();
+  state.onSave = () => { state.charts = { c1: 'edited' }; };
+  assert.equal(await applyBoth(), changedMeanwhile);
+  assert.deepEqual([state.charts, state.scripts], [{ c1: 'edited' }, {}]);
+});
+
+test('a script that cannot be saved leaves everything else, edits included, as it is', async () => {
+  const { applyBoth, state } = scriptsAndCharts();
+  state.isFull = true;
+  state.onSave = () => { state.charts = { ...state.charts, c2: 'drawn meanwhile' }; };
+  await assert.rejects(applyBoth(), /storage full/);
+  assert.deepEqual([state.charts, state.scripts], [{ c1: 'plain', c2: 'drawn meanwhile' }, {}]);
+});
+
+test('putting records back after a slow write failed keeps what was edited since', async () => {
+  const state = { charts: { c1: 'old', c2: 'old' } as Record<string, Json> };
+  let handler: ((request: SyncSourceRequest) => Promise<unknown>) | undefined;
+  const api = { on: () => () => undefined, request: async () => ({}), serve: (serve: typeof handler) => { handler = serve; }, changed: () => undefined } as unknown as SyncApi;
+  createSyncClient(api, {
+    chart: { snapshot: () => state.charts, validate: () => undefined, apply: ({ upserts }) => { state.charts = { ...state.charts, ...upserts }; } },
+    preferences: {
+      snapshot: async () => ({}),
+      validate: () => undefined,
+      apply: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        state.charts = { ...state.charts, c2: 'edited since' };
+        throw new Error('refused');
+      },
+    },
+  }, []).start();
+  for (const kind of ['chart', 'preferences'] as const) await handler!({ method: 'snapshot', kind });
+  await assert.rejects(handler!({ method: 'apply', changes: [
+    { kind: 'chart', change: { upserts: { c1: 'new', c2: 'new' }, deletes: [] } },
+    { kind: 'preferences', change: { upserts: { risk: 1 }, deletes: [] } },
+  ] }), /refused/);
+  assert.deepEqual(state.charts, { c1: 'old', c2: 'edited since' });
 });

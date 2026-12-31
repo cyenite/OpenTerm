@@ -42,8 +42,11 @@ export interface WebSyncOptions {
   readonly viewedKinds?: readonly RendererSyncKind[];
   // Those of `kinds` whose records this app edits, and never adds to or removes.
   readonly fixedKinds?: readonly RendererSyncKind[];
-  // Signing in merges with the synced data without asking.
+  // Signing in merges with the synced data without asking, unless the app may hold another account's.
   readonly isJoinMerged?: boolean;
+  // The app holds records from an earlier sign-in.
+  readonly hasOlderRecords?: boolean;
+  readonly reload?: () => void;
   // Keeps this app's sync records and tab lock apart from another app on the same site: the phone
   // layout at /m/ is a different device from the full web app beside it.
   readonly space?: string;
@@ -105,7 +108,11 @@ export class WebSync implements SyncApi {
   // Why the last return from Google signed nobody in; it stays until the next action.
   private googleError: string | null = null;
   private handler: ((request: SyncSourceRequest) => Promise<unknown>) | null = null;
+  // What this tab's stores were last filled from: the account or repository, empty for none, null
+  // when not known.
+  private group: string | null;
   private readonly lock: string;
+  private readonly reload: () => void;
   private readonly ready: Promise<void>;
   private readonly google: GoogleRoute;
   private readonly left: LeftSources = { snapshots: null };
@@ -117,19 +124,24 @@ export class WebSync implements SyncApi {
   private readonly sources: RendererSources;
   private readonly listeners = new Set<(view: SyncView) => void>();
 
-  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, viewedKinds = [], fixedKinds = [], isJoinMerged, space }: WebSyncOptions) {
+  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, viewedKinds = [], fixedKinds = [], isJoinMerged, hasOlderRecords, reload = () => window.location.reload(), space }: WebSyncOptions) {
     this.lock = space ? `${LOCK}-${space}` : LOCK;
     this.google = google ?? pageGoogleRoute();
+    this.reload = reload;
+    this.group = this.savedGroup();
     this.sources = new RendererSources({ send: (id, request) => this.ask(id, request) });
     this.createService = () => new SyncService({
       dir: space ? `/openterm-${space}` : '/openterm', fetch: send ?? ((url, init) => fetch(url, init)), cipher: browserStorage, platform: 'web', appVersion, deviceName: deviceName ?? browserName(),
-      send: (view) => this.publish(view),
+      send: (view) => {
+        this.noteGroup();
+        this.publish(view);
+      },
       journal: (message) => console.info(`Sync: ${message}`),
       openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
       sources: () => this.sources.sources()
         .filter((source) => !kinds || kinds.includes(source.kind as RendererSyncKind))
         .map((source) => ({ ...source, isReadOnly: viewedKinds.includes(source.kind as RendererSyncKind), hasFixedRecords: fixedKinds.includes(source.kind as RendererSyncKind) })),
-      left: this.left, isJoinMerged,
+      left: this.left, isJoinMerged, hasOlderRecords,
       ...(accountUrl ? { account: accountEndpointOf(accountUrl) } : {}),
     });
     this.service = this.createService();
@@ -193,6 +205,18 @@ export class WebSync implements SyncApi {
     return true;
   }
 
+  // The tabs share one sign-in. This says whose, so a tab that waited while it changed knows that its
+  // stores hold someone else's records.
+  private savedGroup(): string | null {
+    return globalThis.localStorage?.getItem(`${this.lock}-group`) ?? null;
+  }
+
+  private noteGroup(): void {
+    if (this.isElsewhere || this.group === this.service.group) return;
+    this.group = this.service.group;
+    globalThis.localStorage?.setItem(`${this.lock}-group`, this.group);
+  }
+
   private publish(view: SyncView): void {
     const shown = this.withGoogle(view);
     for (const listener of this.listeners) listener(shown);
@@ -234,12 +258,25 @@ export class WebSync implements SyncApi {
   private waitForTurn(): void {
     void navigator.locks.request(this.lock, async () => {
       await this.leaving;
+      // The stores are loaded again from the storage the tabs share, which the other tab kept clean.
+      if (this.group !== null && this.group !== this.savedGroup()) {
+        this.reload();
+        return new Promise<void>(() => undefined);
+      }
       this.service = this.createService();
       this.isElsewhere = false;
-      return this.holdWhile(this.begin().then(() => {
-        this.service.setFocused(document.hasFocus());
-        this.publish(this.service.view());
-      }));
+      try { await this.begin(); }
+      catch (error) {
+        console.warn(`Sync could not move to this tab: ${(error as Error).message}`);
+        this.service.shutdown();
+        this.isElsewhere = true;
+        this.publish(this.waitingView());
+        setTimeout(() => this.waitForTurn(), ASK_AGAIN_MS);
+        return undefined;
+      }
+      this.service.setFocused(document.hasFocus());
+      this.publish(this.service.view());
+      return this.holdWhile(Promise.resolve());
     });
     this.askForTurn();
   }
@@ -264,6 +301,7 @@ export class WebSync implements SyncApi {
     const { release } = this;
     if (!release || this.busy || this.isGoogleOpen || document.hasFocus()) return;
     this.release = null;
+    this.noteGroup();
     if (!await this.service.handOver()) {
       this.release = release;
       return;
@@ -290,6 +328,7 @@ export class WebSync implements SyncApi {
 
   private async begin(): Promise<void> {
     await this.service.init();
+    this.noteGroup();
     this.google.listen((found) => void this.whileBusy(() => this.finishGoogle(found)).catch((error: Error) => {
       this.googleError = error.message;
       this.publish(this.service.view());

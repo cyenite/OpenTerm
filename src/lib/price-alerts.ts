@@ -6,14 +6,18 @@ import { Store } from './store';
 import { conditionOf, evaluateAlert, isArmed, isWatchedOn, restoreAlerts, type AlertQuote, type PriceAlert } from './price-alerts-model';
 import { leftZone } from './zone-alerts-model';
 
-const key = 'openterm.price-alerts.v1';
+export const priceAlertsStorageKey = 'openterm.price-alerts.v1';
 let saved: PriceAlert[] = [];
-try { saved = restoreAlerts(JSON.parse(localStorage.getItem(key) ?? '[]')); } catch { saved = []; }
+try { saved = restoreAlerts(JSON.parse(localStorage.getItem(priceAlertsStorageKey) ?? '[]')); } catch { saved = []; }
 export const priceAlerts = new Store<{ alerts: PriceAlert[] }>({ alerts: saved });
 
 export function updateAlerts(alerts: PriceAlert[]): void {
-  localStorage.setItem(key, JSON.stringify(alerts));
+  savePriceAlerts(alerts);
   priceAlerts.set({ alerts });
+}
+
+export function savePriceAlerts(alerts: readonly PriceAlert[] = priceAlerts.get().alerts): void {
+  localStorage.setItem(priceAlertsStorageKey, JSON.stringify(alerts));
 }
 
 // What the alerts that fired here fired on. One the feed server reports has none.

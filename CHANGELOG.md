@@ -32,6 +32,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   even offline, and both stay. Only when both changed the same thing does the newer change to the drawing win.
 - **In a browser, sync follows the tab you are using.** Before, it stayed with the first tab until you closed it.
 - **Signing in on a phone no longer asks how to merge.** The synced data stays, and what only the phone has is added.
+  It still asks when another account was signed in there before.
 
 ### Security
 
@@ -50,6 +51,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writes up to 30 bars ahead. They used to be off screen until you scrolled. (#168)
 - **Sync no longer brings back older drawings.** A browser tab left open could undo newer changes when it began to
   sync, and an edit made at the moment changes arrived could be lost. This went for everything that syncs.
+- **The full web app syncs.** It stopped at the risk settings, which only the desktop app had, and kept retrying.
 
 ## [2.10.0] - 2026-12-30
 

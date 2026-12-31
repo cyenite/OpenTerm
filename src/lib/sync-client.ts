@@ -6,10 +6,17 @@ import { toJson, type Records } from './sync-model';
 const CHANGE_NOTICE_MS = 250;
 const REWRITE_MS = 200;
 
+const isSameRecord = (left: Records, right: Records, id: string): boolean =>
+  isSameJson(id in left ? toJson(left[id]) : undefined, id in right ? toJson(right[id]) : undefined);
+
 const changedIds = ({ deletes, upserts }: SyncSourceChange): string[] => [...Object.keys(upserts), ...deletes];
 
-// `saveAgain` is for a store that saves itself to the browser's storage whenever it changes.
-export type SyncedStore = Pick<Store<object>, 'subscribe'> & Partial<Pick<Store<object>, 'saveAgain'>>;
+// What a store keeps in the browser's storage and also writes when nobody edits it, so that a tab in
+// the background can overwrite it.
+export interface StoredCopy {
+  readonly key: string;
+  readonly save: () => void;
+}
 
 export interface SyncClientState {
   readonly view: SyncView | null;
@@ -28,10 +35,11 @@ export interface SyncClient {
 // The renderer's half of sync, over whichever stores an app has: it answers the engine's requests
 // from `sources` and tells it when one of `stores` changed. The desktop, the web build and the
 // phone app each pass their own.
-export function createSyncClient(api: SyncApi, sources: Partial<Record<RendererSyncKind, RendererSource>>, stores: readonly SyncedStore[]): SyncClient {
+export function createSyncClient(api: SyncApi, sources: Partial<Record<RendererSyncKind, RendererSource>>, stores: readonly Pick<Store<object>, 'subscribe'>[], copies: readonly StoredCopy[] = []): SyncClient {
   const store = new Store<SyncClientState>({ view: null, settled: 'idle' });
   const served = new Map<RendererSyncKind, { records: unknown; snapshot: SyncSnapshot }>();
-  // Store changes made by applying synced records are not news to the engine.
+  // Store changes made by applying synced records are not news to the engine. A user's edit during a
+  // write that takes a while is, so this holds only while the stores are written to.
   let isApplying = false;
 
   const showView = (view: SyncView) => store.set((state) => ({ view, settled: view.status === 'syncing' ? state.settled : view.status }));
@@ -69,52 +77,74 @@ export function createSyncClient(api: SyncApi, sources: Partial<Record<RendererS
   }
 
   // All of the changes or none. From the last look at the stores to the last write nothing is waited
-  // for, so no edit can come in between and be overwritten.
+  // for, so no edit can come in between and be overwritten. Only what other records need goes ahead
+  // of that: a chart leaves out an indicator whose script it does not have yet, and then saves itself.
   async function applyAll(changes: readonly SyncKindChange<RendererSyncKind>[]): Promise<typeof changedMeanwhile | null> {
-    for (const each of changes) {
-      const records = sourceOf(each.kind).snapshot();
-      if (records instanceof Promise && isEdited(each, await records)) return changedMeanwhile;
-    }
-    const before = new Map<RendererSyncKind, Records>();
-    for (const kind of rendererSyncKinds) {
-      const records = sources[kind]?.snapshot();
-      if (records instanceof Promise) records.catch(() => undefined);
-      else if (records) before.set(kind, records);
-    }
-    if (changes.some((each) => before.has(each.kind) && isEdited(each, before.get(each.kind)!))) return changedMeanwhile;
-    isApplying = true;
-    try {
-      const writes = changes.map(async ({ change, kind }) => sourceOf(kind).apply(change));
-      const failure = (await Promise.allSettled(writes)).find((write) => write.status === 'rejected');
-      if (failure) {
-        await putBack(changes, before);
-        throw failure.reason;
+    const first = changes.filter(({ kind }) => sourceOf(kind).isAppliedFirst);
+    const rest = changes.filter(({ kind }) => !sourceOf(kind).isAppliedFirst);
+    for (const each of changes) if (isEdited(each, await sourceOf(each.kind).snapshot())) return changedMeanwhile;
+    for (const [index, { change, kind }] of first.entries()) {
+      try { await sourceOf(kind).apply(change); }
+      catch (error) {
+        await putBackOwn(first.slice(0, index + 1));
+        throw error;
       }
-    } finally { isApplying = false; }
+    }
+    const before = quickRecords();
+    if (rest.some((each) => before.has(each.kind) && isEdited(each, before.get(each.kind)!))) {
+      await putBackOwn(first);
+      return changedMeanwhile;
+    }
+    isApplying = true;
+    const writes = rest.map(async ({ change, kind }) => sourceOf(kind).apply(change));
+    isApplying = false;
+    const written = quickRecords();
+    const failure = (await Promise.allSettled(writes)).find((write) => write.status === 'rejected');
+    if (failure) {
+      await putBack(before, written);
+      await putBackOwn(changes.filter(({ kind }) => !before.has(kind)));
+      throw failure.reason;
+    }
     // The engine undoes these when another part fails, and that must not read as an edit.
     for (const { kind } of changes) await readSnapshot(kind);
     return null;
   }
 
-  // A write can reach further than its own kind: a chart that is removed takes its drawings along, and
-  // its place in its workspace. So every kind goes back to what it was, in the order they are applied.
-  async function putBack(changes: readonly SyncKindChange<RendererSyncKind>[], before: ReadonlyMap<RendererSyncKind, Records>): Promise<void> {
+  // The kinds that can be read with no wait.
+  function quickRecords(): Map<RendererSyncKind, Records> {
+    const quick = new Map<RendererSyncKind, Records>();
     for (const kind of rendererSyncKinds) {
-      const source = sources[kind];
-      const changed = changes.find((each) => each.kind === kind);
-      const old = before.get(kind) ?? (changed && served.get(kind)?.snapshot.values);
-      if (!source || !old) continue;
-      const now = await source.snapshot();
-      const ids = before.has(kind) ? [...new Set([...Object.keys(old), ...Object.keys(now)])] : changedIds(changed!.change);
-      const isKept = (id: string) => isSameJson(id in now ? toJson(now[id]) : undefined, id in old ? toJson(old[id]) : undefined);
-      const moved = ids.filter((id) => !isKept(id));
-      if (!moved.length) continue;
-      try {
-        await source.apply({ upserts: Object.fromEntries(moved.filter((id) => id in old).map((id) => [id, toJson(old[id])])), deletes: moved.filter((id) => !(id in old)) });
-      } catch {
-        // What cannot be put back is brought up to date by the next sync.
-      }
+      const records = sources[kind]?.snapshot();
+      if (records instanceof Promise) records.catch(() => undefined);
+      else if (records) quick.set(kind, records);
     }
+    return quick;
+  }
+
+  // A write can reach further than its own kind: a chart that is removed takes its drawings along, and
+  // its place in its workspace. So every kind goes back to what it was, in the order they are applied,
+  // but for what was edited since.
+  async function putBack(before: ReadonlyMap<RendererSyncKind, Records>, written: ReadonlyMap<RendererSyncKind, Records>): Promise<void> {
+    const now = quickRecords();
+    for (const [kind, old] of before) {
+      const [ours, current] = [written.get(kind) ?? {}, now.get(kind) ?? {}];
+      if (old !== ours) await restore(kind, old, Object.keys({ ...old, ...ours }).filter((id) => isSameRecord(current, ours, id) && !isSameRecord(old, ours, id)));
+    }
+  }
+
+  // For kinds whose writes take a while and reach no other kind.
+  async function putBackOwn(changes: readonly SyncKindChange<RendererSyncKind>[]): Promise<void> {
+    for (const { change, kind } of changes) {
+      const current = await sourceOf(kind).snapshot();
+      await restore(kind, served.get(kind)?.snapshot.values ?? {}, changedIds(change).filter((id) => isSameRecord(current, change.upserts, id)));
+    }
+  }
+
+  // What cannot be put back is brought up to date by the next sync.
+  async function restore(kind: RendererSyncKind, old: Records, ids: readonly string[]): Promise<void> {
+    if (!ids.length) return;
+    const upserts = Object.fromEntries(ids.filter((id) => id in old).map((id) => [id, toJson(old[id])]));
+    try { await sourceOf(kind).apply({ upserts, deletes: ids.filter((id) => !(id in old)) }); } catch { return; }
   }
 
   function start(): void {
@@ -131,13 +161,14 @@ export function createSyncClient(api: SyncApi, sources: Partial<Record<RendererS
     stores.forEach((each) => each.subscribe(notice));
     // Another tab that does not sync saved its older copy over this one's in the storage they share.
     // Left there, it would read as this browser's own edits once every tab is closed and one opens.
-    let rewriteTimer: ReturnType<typeof setTimeout> | undefined;
-    globalThis.window?.addEventListener?.('storage', () => {
-      if (rewriteTimer || store.get().view?.phase !== 'on') return;
-      rewriteTimer = setTimeout(() => {
-        rewriteTimer = undefined;
-        if (store.get().view?.phase === 'on') stores.forEach((each) => each.saveAgain?.());
-      }, REWRITE_MS);
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    globalThis.window?.addEventListener?.('storage', ({ key }) => {
+      const copy = copies.find((each) => each.key === key);
+      if (!copy || timers.has(copy.key) || store.get().view?.phase !== 'on') return;
+      timers.set(copy.key, setTimeout(() => {
+        timers.delete(copy.key);
+        if (store.get().view?.phase === 'on') copy.save();
+      }, REWRITE_MS));
     });
     api.serve(serve);
   }

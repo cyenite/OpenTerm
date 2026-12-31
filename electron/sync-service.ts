@@ -22,7 +22,7 @@ import {
   HANDOFF_LIFETIME_MS, isPresenceDue, liveHandoffs, MANIFEST_PATH, openManifest, presentElsewhere, SyncIntegrityError, withPresence, type Manifest,
 } from './sync-manifest';
 import { realTimers, SyncScheduler, type RunRequest, type RunResult, type Timers } from './sync-scheduler';
-import { CredentialStore, EncryptedStateStore, type PendingJoin, type SyncTarget } from './sync-storage';
+import { CredentialStore, EncryptedStateStore, groupIdOf, type PendingJoin, type SyncTarget } from './sync-storage';
 
 const REPOSITORY_CHECK_MS = 3_600_000;
 const PAIRING_POLL_MS = 5000;
@@ -65,9 +65,11 @@ export interface SyncServiceDeps {
   readonly chooseFile?: (mode: 'new' | 'open') => Promise<string | null>;
   readonly sources?: () => readonly SyncSource[];
   readonly left?: LeftSources;
-  // Joining synced data merges at once. For an app that holds little of its own, where asking only
+  // Joining synced data merges at once, unless another account synced here before. For an app that holds little of its own, where asking only
   // stops the sync: a merge deletes nothing, and the synced value stays where both have one.
   readonly isJoinMerged?: boolean;
+  // Something synced here before this version noted with what.
+  readonly hasOlderRecords?: boolean;
   readonly liveAccounts?: () => readonly LiveAccount[];
   // Another computer moved these accounts to itself: log out of them here.
   readonly releaseAccounts?: (accountIds: readonly string[], to: string) => Promise<void>;
@@ -91,8 +93,6 @@ const joinOptions: Record<Exclude<PendingJoin, 'ask'>, SyncOptions> = {
   merge: { isRemotePreferred: true },
   useSynced: { isRemotePreferred: true, isLocalDiscarded: true, isMassChangeAllowed: true, discardedKinds: rendererSyncKinds },
 };
-
-const groupIdOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.id : target.groupId;
 
 const labelOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.fullName : target.kind === 'file' ? target.path : target.email;
 
@@ -173,7 +173,7 @@ export class SyncService {
       this.startEngine(target);
       if (target.kind === 'github' && !this.auth.isSignedIn) this.attend('reconnect', 'Reconnect GitHub to keep syncing.');
       else if (target.kind === 'account' && !this.account?.isSignedIn) this.attend('reconnect', accountReconnectMessage);
-      else if (this.credentials.get().pendingJoin === 'ask') await this.askToJoin();
+      else if (this.credentials.get().pendingJoin === 'ask') this.attend('join', joinMessage);
       else this.scheduler.start();
     } else if (target && (target.kind === 'file' || (target.kind === 'github' && this.auth.isSignedIn))) {
       [this.choice, this.phase] = [target, 'joining'];
@@ -212,6 +212,13 @@ export class SyncService {
     this.shutdown();
     this.engine = null;
     return true;
+  }
+
+  // Tells one account or repository from another, for a tab whose stores were filled from it; empty
+  // when nothing syncs.
+  get group(): string {
+    const { rootKey, target } = this.credentials.get();
+    return target && rootKey ? String(groupIdOf(target)) : '';
   }
 
   private async snapshots(): Promise<SourceSnapshots> {
@@ -458,7 +465,7 @@ export class SyncService {
     [this.phase, this.choice] = ['on', null];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, 1)) {
-      await this.askToJoin();
+      await this.askToJoin(target);
     } else this.scheduler.start();
   }
 
@@ -628,13 +635,17 @@ export class SyncService {
     [this.phase, this.pairingWords] = ['on', []];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, epoch)) {
-      await this.askToJoin();
+      await this.askToJoin(target);
     } else this.scheduler.start();
   }
 
-  private async askToJoin(): Promise<void> {
-    await this.credentials.update({ pendingJoin: this.deps.isJoinMerged ? 'merge' : 'ask' });
-    if (this.deps.isJoinMerged) this.scheduler.start();
+  // What is left here from another account must not be added to this one unasked.
+  private async askToJoin(target: SyncTarget): Promise<void> {
+    const { lastGroupId } = this.credentials.get();
+    const isOwnData = lastGroupId === null ? !this.deps.hasOlderRecords : lastGroupId === groupIdOf(target);
+    const isMerged = !!this.deps.isJoinMerged && isOwnData;
+    await this.credentials.update({ pendingJoin: isMerged ? 'merge' : 'ask' });
+    if (isMerged) this.scheduler.start();
     else this.attend('join', joinMessage);
   }
 
