@@ -298,7 +298,11 @@ test('an ACP agent that reaches for its own tools in a session without any is st
     const reply = (id, result) => out({ jsonrpc: '2.0', id, result });
     require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
       const { id, method } = JSON.parse(line);
-      if (method === 'initialize') reply(id, { agentCapabilities: { mcpCapabilities: { http: true } } });
+      if (method === 'initialize') {
+        const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'ignore' });
+        require('node:fs').writeFileSync('started.json', JSON.stringify({ helper: helper.pid, permission: process.env.OPENCODE_PERMISSION }));
+        reply(id, { agentCapabilities: { mcpCapabilities: { http: true } } });
+      }
       if (method === 'session/new') reply(id, { sessionId: 's' });
       if (method === 'session/prompt') {
         out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 'c', title: 'Read .env', kind: 'read' } } });
@@ -310,7 +314,14 @@ test('an ACP agent that reaches for its own tools in a session without any is st
   const usual = new AcpAgent(config);
   t.after(() => { strict.dispose(); usual.dispose(); });
   await assert.rejects(strict.run('hi', new AbortController().signal, () => undefined), /tool of its own/);
+  const started = async () => JSON.parse(await fs.readFile(path.join(config.cwd, 'started.json'), 'utf8')) as { helper: number; permission?: string };
+  const { helper, permission } = await started();
+  assert.equal(JSON.parse(permission!).bash, 'deny');
+  const isRunning = async () => { try { process.kill(helper, 0); return !/^State:\s+Z/m.test(await fs.readFile(`/proc/${helper}/status`, 'utf8').catch(() => '')); } catch { return false; } };
+  for (let wait = 0; wait < 200 && await isRunning(); wait++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(await isRunning(), false);
   assert.equal(await usual.run('hi', new AbortController().signal, () => undefined), null);
+  assert.equal((await started()).permission, undefined);
 });
 
 test('an ACP agent that exits explains why', { skip: isWindows }, async (t) => {

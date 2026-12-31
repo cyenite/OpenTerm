@@ -137,13 +137,14 @@ export async function findExecutable(name: string, env: NodeJS.ProcessEnv, platf
 }
 
 // Windows runs npm's .cmd shims only through the shell, which needs every argument quoted.
-function spawnAgent(argv: readonly string[], config: CliAgentConfig): ChildProcess {
+// A group of its own lets `killGroup` end what the command starts as well (`npx some-agent`).
+function spawnAgent(argv: readonly string[], config: CliAgentConfig, isGroup = false): ChildProcess {
   const [command, ...args] = argv;
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)) {
     const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
     return spawn([command, ...args].map(quote).join(' '), { cwd: config.cwd, env: config.env, shell: true, windowsHide: true });
   }
-  return spawn(command, args, { cwd: config.cwd, env: config.env, windowsHide: true });
+  return spawn(command, args, { cwd: config.cwd, env: config.env, windowsHide: true, detached: isGroup });
 }
 
 // On Windows a .cmd agent runs under cmd.exe, and killing cmd.exe leaves the agent itself running.
@@ -153,6 +154,15 @@ function killAgent(child: ChildProcess, signal?: NodeJS.Signals): void {
     return;
   }
   child.kill(signal);
+}
+
+function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (process.platform === 'win32' || child.pid === undefined) return killAgent(child, signal);
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
 }
 
 function lastLines(text: string): string {
@@ -380,6 +390,15 @@ interface AcpTurn {
   readonly onThinking?: (delta: string) => void;
 }
 
+// OpenCode started with every tool denied, in an agent of the app's own: a rule in the user's
+// configuration, for all agents or for one, could otherwise allow a tool again. Other agents ignore it.
+const openCodeTools = ['*', 'bash', 'read', 'glob', 'grep', 'edit', 'task', 'skill', 'webfetch', 'websearch'];
+const permission = Object.fromEntries(openCodeTools.map((tool) => [tool, 'deny']));
+export const toollessEnvironment = {
+  OPENCODE_PERMISSION: JSON.stringify(permission),
+  OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission, agent: { openterm: { mode: 'primary', permission }, build: { permission } }, default_agent: 'openterm' }),
+};
+
 const MAX_CONTINUES = 2;
 const continuePrompt = 'OpenTerm refused that request: only the openterm5 tools are available here, with no shell, files, browser or other built-in tools. Carry on with the openterm5 tools and finish with a written answer.';
 
@@ -464,7 +483,7 @@ export class AcpAgent implements CliAgent {
   };
 
   dispose(): void {
-    if (this.child) killAgent(this.child);
+    if (this.child) killGroup(this.child, 'SIGTERM');
     this.child = null;
     this.starting = null;
     this.isFirstPrompt = true;
@@ -480,7 +499,8 @@ export class AcpAgent implements CliAgent {
   }
 
   private async open(): Promise<string> {
-    const child = spawnAgent(this.config.argv, this.config);
+    const { env, argv, isToolless } = this.config;
+    const child = spawnAgent(argv, { ...this.config, env: { ...env, ...(isToolless ? toollessEnvironment : {}) } }, process.platform !== 'win32');
     this.child = child;
     this.stderr = '';
     child.stderr?.on('data', (chunk: Buffer) => { this.stderr = (this.stderr + chunk.toString()).slice(-STDERR_KEEP); });
@@ -578,10 +598,10 @@ export class AcpAgent implements CliAgent {
     if (update.sessionUpdate === 'usage_update' && isObject(update.cost) && typeof update.cost.amount === 'number' && update.cost.currency === 'USD') turn.cost = update.cost.amount;
   }
 
-  // An ACP agent keeps its own tools, and may use some without asking. What it reads with one can
-  // only leave the computer with another, so the first ends the session.
+  // ACP has no way to switch an agent's own tools off, and it may use them without asking. This ends
+  // the session at the first one it reports, which may already have run.
   private stopForTool(): void {
-    if (this.child) killAgent(this.child, 'SIGKILL');
+    if (this.child) killGroup(this.child, 'SIGKILL');
     this.child = null;
     this.starting = null;
     this.failAll(new Error('The agent tried to use a tool of its own, which is not allowed here, and was stopped.'));

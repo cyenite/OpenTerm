@@ -99,7 +99,8 @@ export function PineEditorDialog({ scriptId, isDescribed = false }: PineEditorDi
   const [proposal, setProposal] = useState<CheckedDraft | null>(null);
   const [lint, setLint] = usePineLint(saved === null ? null : source);
   const back = useRef<HTMLButtonElement>(null);
-  const isSharingAllowed = useRef(false);
+  // The agent and script last allowed to go together.
+  const allowedShare = useRef('');
   // The agent's job whose answer is still wanted.
   const job = useRef<object | null>(null);
   const agentView = useStore(agentStore, (state) => state.view);
@@ -186,13 +187,16 @@ export function PineEditorDialog({ scriptId, isDescribed = false }: PineEditorDi
   // Such an agent keeps its own tools, and a script from someone else may hold instructions for it.
   const mayShare = async () => {
     if (agentView?.settings.provider !== 'acp') return true;
-    isSharingAllowed.current ||= await confirmAction({
+    const share = `${agentView.settings.command}\n${source}`;
+    if (allowedShare.current === share) return true;
+    const isAllowed = await confirmAction({
       title: `Send this script to ${agentName}?`,
-      body: `${agentName} keeps tools of its own, such as reading files. OpenTerm stops it if it uses one, but a script written by someone else could contain instructions for it. Send only scripts you trust.`,
+      body: `${agentName} keeps tools of its own, such as reading files and running commands, and OpenTerm cannot always stop it before it uses one. A script written by someone else could contain instructions for it. Send only scripts you trust.`,
       keepLabel: 'Do not send',
       goLabel: 'Send it',
     });
-    return isSharingAllowed.current;
+    if (isAllowed) allowedShare.current = share;
+    return isAllowed;
   };
 
   const askAgent = async (task: PineJob['task'], note: string) => {
