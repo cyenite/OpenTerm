@@ -1,6 +1,6 @@
 import { restoreSettings } from '@meridian/charts/settings';
 import { markets, type Market } from '../../shared/protocol';
-import type { Json, SyncSourceChange } from '../../shared/sync';
+import { mapOrderKey, type Json, type SyncSourceChange } from '../../shared/sync';
 import { isChartTimeZone } from './chart-time-zone';
 import { drawingSyncs, isLayoutKey, layoutOf, layoutSyncs, restoreSizes, type LayoutKey, type SplitSizes } from './chart-layouts';
 import { migrateDrawing, type Drawing } from './chart-model';
@@ -22,7 +22,7 @@ export const SINGLETON = 'all';
 // Maps whose items have an order carry it as one more item: the ids in order. Items it does not
 // list (added on another computer at the same time) follow in id order, so nothing is lost when
 // two orders race and the newer one wins.
-export const ORDER = '#order';
+export const ORDER = mapOrderKey;
 
 type JsonObject = { readonly [key: string]: Json };
 

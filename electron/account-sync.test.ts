@@ -7,7 +7,7 @@ import type { PasswordCipher } from './account-registry';
 import { AccountRemote, accountRootKey, AccountSyncChangedError } from './account-remote';
 import { FAKE_ACCOUNT_ENDPOINT, FakeAppwrite } from './appwrite-fixtures';
 import { AccountAuthError, OpenTermAccount } from './openterm-account';
-import type { SyncSource } from './sync-engine';
+import type { LeftSources, SyncSource } from './sync-engine';
 import { FakeTimers, MemorySource } from './sync-engine-fixtures';
 import { SyncService } from './sync-service';
 import type { SyncView } from '../shared/sync';
@@ -234,13 +234,13 @@ test('signing in with Google goes through the browser and back to this computer'
   assert.equal(account.isSignedIn, true);
 });
 
-async function computer(server: FakeAppwrite, name: string, sources: readonly SyncSource[]) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'openterm-account-sync-'));
+async function computer(server: FakeAppwrite, name: string, sources: readonly SyncSource[], { folder, isJoinMerged, left }: { readonly folder?: string; readonly left?: LeftSources; readonly isJoinMerged?: boolean } = {}) {
+  const dir = folder ?? await fs.mkdtemp(path.join(os.tmpdir(), 'openterm-account-sync-'));
   const timers = new FakeTimers();
   const views: SyncView[] = [];
   const service = new SyncService({
     dir, fetch: server.fetch, cipher, platform: 'linux', appVersion: '0.12.0', deviceName: name, send: (view) => views.push(view), journal: () => undefined,
-    openExternal: async () => undefined, now: () => 1_800_000_000_000 + timers.time, timers, pause: async () => undefined, sources: () => sources, account: FAKE_ACCOUNT_ENDPOINT,
+    openExternal: async () => undefined, now: () => 1_800_000_000_000 + timers.time, timers, pause: async () => undefined, sources: () => sources, left, isJoinMerged, account: FAKE_ACCOUNT_ENDPOINT,
   });
   await service.init();
   const tick = async (ms = 0) => {
@@ -251,7 +251,7 @@ async function computer(server: FakeAppwrite, name: string, sources: readonly Sy
       await timers.advance(0);
     }
   };
-  return { service, tick, views, timers, view: () => service.view() };
+  return { dir, service, tick, views, timers, view: () => service.view() };
 }
 
 test('two computers signed in to one OpenTerm account sync, and passwords never leave either', async () => {
@@ -338,3 +338,44 @@ test('a first upload past the server\'s write limit shows its progress, waits, a
   assert.ok(!server.rows('objects').has('oorphan'));
 });
 
+
+test('a tab hands sync to another one with its last edit recorded, and stops for good', async () => {
+  const server = new FakeAppwrite();
+  server.addUser('ada@example.com', 'correct horse');
+  const [first, second] = [new MemorySource('chartDrawings'), new MemorySource('chartDrawings')];
+  first.data = { c1: { d1: 'line' } };
+  const opened = structuredClone(first.data);
+  const front = await computer(server, 'A browser', [first]);
+  await front.service.handle('sync.signIn', { email: 'ada@example.com', password: 'correct horse' });
+  await front.tick();
+  first.data = { c1: { d1: 'moved', d2: 'new' } };
+  assert.equal(await front.service.handOver(), true);
+  const sent = server.requests.length;
+  await front.service.flush();
+  await front.tick(60_000);
+  assert.equal(server.requests.length, sent, 'nothing more leaves the tab that handed over');
+
+  second.data = { c1: { d1: 'line', d3: 'made while waiting' } };
+  const left: LeftSources = { snapshots: new Map([['chartDrawings', opened]]) };
+  const back = await computer(server, 'A browser', [second], { folder: front.dir, left });
+  assert.equal(back.view().phase, 'on', 'the other tab is signed in already');
+  await back.tick();
+  assert.deepEqual(second.data, { c1: { d1: 'moved', d2: 'new', d3: 'made while waiting' } });
+  assert.equal(back.view().attention, null);
+});
+
+test('a phone that signs in merges at once: the synced drawing stays, and its own are added', async () => {
+  const server = new FakeAppwrite();
+  server.addUser('ada@example.com', 'correct horse');
+  const [desktop, phone] = [new MemorySource('symbolDrawings'), new MemorySource('symbolDrawings')];
+  desktop.data = { XAUUSD: { d1: 'desktop' } };
+  phone.data = { XAUUSD: { d1: 'phone', d2: 'phone only' } };
+  const office = await computer(server, 'Office PC', [desktop]);
+  await office.service.handle('sync.signIn', { email: 'ada@example.com', password: 'correct horse' });
+  await office.tick();
+  const pocket = await computer(server, 'A phone', [phone], { isJoinMerged: true });
+  await pocket.service.handle('sync.signIn', { email: 'ada@example.com', password: 'correct horse' });
+  await pocket.tick();
+  assert.equal(pocket.view().attention, null);
+  assert.deepEqual(phone.data, { XAUUSD: { d1: 'desktop', d2: 'phone only' } });
+});

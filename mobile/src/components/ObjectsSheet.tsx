@@ -1,5 +1,5 @@
 import { drawingToolInfo, type MeridianChart, type SerializedDrawing } from '@meridian/charts';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { community } from '../community';
 import { captionOf, labelOf } from '../indicator-names';
@@ -11,8 +11,8 @@ import { ToolIcon } from './ToolIcon';
 
 interface ObjectsSheetProps {
   readonly chart: MeridianChart;
-  // Drawings that come from the desktop's workspaces: shown here, changed there.
-  readonly viewedIds: ReadonlySet<string>;
+  // Drawings that come from the desktop's workspaces.
+  readonly sharedIds: ReadonlySet<string>;
   readonly onIndicators: () => void;
   readonly onClose: () => void;
 }
@@ -20,13 +20,13 @@ interface ObjectsSheetProps {
 type ObjectTab = 'indicators' | 'drawings';
 
 // Everything on this chart in one place, to find, hide, lock or remove.
-export function ObjectsSheet({ chart, viewedIds, onIndicators, onClose }: ObjectsSheetProps) {
+export function ObjectsSheet({ chart, sharedIds, onIndicators, onClose }: ObjectsSheetProps) {
   const indicators = useIndicators(chart);
   const { drawings } = useChartDrawings(chart);
   const { scripts, notes } = useStore(community, (state) => state);
   const [tab, setTab] = useState<ObjectTab>(drawings.length ? 'drawings' : 'indicators');
-  const mine = drawings.filter((drawing) => !viewedIds.has(drawing.id));
-  const viewed = drawings.filter((drawing) => viewedIds.has(drawing.id));
+  const mine = drawings.filter((drawing) => !sharedIds.has(drawing.id));
+  const shared = drawings.filter((drawing) => sharedIds.has(drawing.id));
   const select = (drawing: SerializedDrawing) => {
     chart.scrollToTime(drawing.anchors[0].time);
     chart.selectDrawing(drawing.id);
@@ -64,20 +64,14 @@ export function ObjectsSheet({ chart, viewedIds, onIndicators, onClose }: Object
       {tab === 'drawings' && (
         <>
           <ul className="list object-list">
-            {mine.map((drawing) => (
-              <DrawingRow key={drawing.id} drawing={drawing} onOpen={() => select(drawing)}>
-                <button className="icon-button tap" aria-label={drawing.locked ? 'Unlock' : 'Lock'} aria-pressed={drawing.locked} onClick={() => chart.toggleDrawing(drawing.id, 'locked')}><Icon name={drawing.locked ? 'lock' : 'unlock'} /></button>
-                <button className="icon-button tap" aria-label={drawing.visible ? 'Hide' : 'Show'} onClick={() => chart.toggleDrawing(drawing.id, 'visible')}><Icon name={drawing.visible ? 'eye' : 'hide'} /></button>
-                <button className="icon-button tap" aria-label="Remove" onClick={() => chart.removeDrawing(drawing.id)}><Icon name="trash" /></button>
-              </DrawingRow>
-            ))}
+            {mine.map((drawing) => <DrawingRow key={drawing.id} chart={chart} drawing={drawing} onOpen={() => select(drawing)} />)}
           </ul>
           {!drawings.length && <p className="empty">Nothing is drawn on this market yet.</p>}
-          {!!viewed.length && (
+          {!!shared.length && (
             <section className="sheet-section">
               <h3>From your workspaces</h3>
-              <ul className="list object-list">{viewed.map((drawing) => <DrawingRow key={drawing.id} drawing={drawing} onOpen={() => select(drawing)} />)}</ul>
-              <p className="sheet-hint">These come from OpenTerm on your computer and are changed there.</p>
+              <ul className="list object-list">{shared.map((drawing) => <DrawingRow key={drawing.id} chart={chart} drawing={drawing} onOpen={() => select(drawing)} />)}</ul>
+              <p className="sheet-hint">A change to one of these is made in OpenTerm on your computer too.</p>
             </section>
           )}
         </>
@@ -87,14 +81,14 @@ export function ObjectsSheet({ chart, viewedIds, onIndicators, onClose }: Object
 }
 
 interface DrawingRowProps {
+  readonly chart: MeridianChart;
   readonly drawing: SerializedDrawing;
-  readonly children?: ReactNode;
   readonly onOpen: () => void;
 }
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
-function DrawingRow({ drawing, children, onOpen }: DrawingRowProps) {
+function DrawingRow({ chart, drawing, onOpen }: DrawingRowProps) {
   const label = drawingToolInfo.get(drawing.type)?.label ?? drawing.type;
   const text = drawing.text?.trim();
   return (
@@ -103,7 +97,9 @@ function DrawingRow({ drawing, children, onOpen }: DrawingRowProps) {
         <span className="object-mark" style={{ color: drawing.style.lineColor }}><ToolIcon name={drawing.type} size={24} /></span>
         <span className="grow">{text || label}<small>{text ? `${label}, ` : ''}{dayFormat.format(drawing.anchors[0].time)}</small></span>
       </button>
-      {children}
+      <button className="icon-button tap" aria-label={drawing.locked ? 'Unlock' : 'Lock'} aria-pressed={drawing.locked} onClick={() => chart.toggleDrawing(drawing.id, 'locked')}><Icon name={drawing.locked ? 'lock' : 'unlock'} /></button>
+      <button className="icon-button tap" aria-label={drawing.visible ? 'Hide' : 'Show'} onClick={() => chart.toggleDrawing(drawing.id, 'visible')}><Icon name={drawing.visible ? 'eye' : 'hide'} /></button>
+      <button className="icon-button tap" aria-label="Remove" onClick={() => chart.removeDrawing(drawing.id)}><Icon name="trash" /></button>
     </li>
   );
 }

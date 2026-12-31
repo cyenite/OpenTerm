@@ -12,8 +12,8 @@ import { pineScripts, pineScriptSource, pineScriptsReady, putSyncedPineScript, r
 import { priceAlerts, updateAlerts } from './price-alerts';
 import { restoreAlerts } from './price-alerts-model';
 import { riskPreferences, riskTicketStorageKeys } from './risk-preferences';
-import type { Store } from './store';
 import { symbolDrawings } from './symbol-drawings';
+import type { SyncedStore } from './sync-client';
 import { customSynthetics, removeSynthetics, saveSynthetic } from './synthetics/definitions';
 import {
   applyPreferencesChange, applyWorkspaceChange, checkPreferences, checkSymbolDrawings, checkWorkspaceRecord, drawingMap, isObject, orderedMap, restoreDrawingMap,
@@ -229,7 +229,7 @@ export const syncSources: Readonly<Record<RendererSyncKind, RendererSource>> = {
 
 // Every store sync reads, for telling the main process an edit happened. The Risk Ticket saves its
 // settings itself, so they are found at the next sync instead.
-export const syncedStores: readonly Pick<Store<object>, 'subscribe'>[] = [
+export const syncedStores: readonly SyncedStore[] = [
   workspace, symbolDrawings, drawingTemplates, importedThemes, customSynthetics, watchlists, indicatorFavorites, timeframeFavorites, drawingTools, priceAlerts, pineScripts, assistantPreferences, riskPreferences,
   { subscribe: onCustomColorsChange },
 ];

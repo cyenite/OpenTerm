@@ -12,7 +12,7 @@ import { GitHubApi, GitHubNetworkError, GitHubRateLimitError, GitHubRemote, GitH
 import { AccountAuthError, AccountNetworkError, AccountRateLimitError, AccountRequestError, OpenTermAccount, type AccountUser } from './openterm-account';
 import type { AccountEndpoint } from './shipped-endpoints';
 import { deriveKeys, newDeviceKeyPair, SyncCryptoError } from './sync-crypto';
-import { SyncEngine, SyncSourceUnavailableError, type SyncOptions, type SyncRemote, type SyncSource } from './sync-engine';
+import { SyncEngine, SyncSourceUnavailableError, type LeftSources, type SourceSnapshots, type SyncOptions, type SyncRemote, type SyncSource } from './sync-engine';
 import {
   answerPairing, FORMAT_PATH, inspectRepository, newKeyring, PAIRING_LIFETIME_MS, pairingConfirmation, pairingWords, requestPairing, SyncSetupError, unlockKeyring, updateKeyring, withDeviceWrap,
   withNewRecovery, type RepositorySetup,
@@ -64,6 +64,10 @@ export interface SyncServiceDeps {
   readonly revealFile?: (file: string) => void;
   readonly chooseFile?: (mode: 'new' | 'open') => Promise<string | null>;
   readonly sources?: () => readonly SyncSource[];
+  readonly left?: LeftSources;
+  // Joining synced data merges at once. For an app that holds little of its own, where asking only
+  // stops the sync: a merge deletes nothing, and the synced value stays where both have one.
+  readonly isJoinMerged?: boolean;
   readonly liveAccounts?: () => readonly LiveAccount[];
   // Another computer moved these accounts to itself: log out of them here.
   readonly releaseAccounts?: (accountIds: readonly string[], to: string) => Promise<void>;
@@ -118,6 +122,7 @@ export class SyncService {
   // Set once a sync has read the stores since the window loaded them; until then a mass deletion
   // may be a store that failed to load, and waits for the user.
   private isLocalTrusted = false;
+  private isHandedOver = false;
   private isIdentityChoiceNeeded = false;
   private presenceTimer: unknown = null;
   private hasPresence = false;
@@ -168,7 +173,7 @@ export class SyncService {
       this.startEngine(target);
       if (target.kind === 'github' && !this.auth.isSignedIn) this.attend('reconnect', 'Reconnect GitHub to keep syncing.');
       else if (target.kind === 'account' && !this.account?.isSignedIn) this.attend('reconnect', accountReconnectMessage);
-      else if (this.credentials.get().pendingJoin === 'ask') this.attend('join', joinMessage);
+      else if (this.credentials.get().pendingJoin === 'ask') await this.askToJoin();
       else this.scheduler.start();
     } else if (target && (target.kind === 'file' || (target.kind === 'github' && this.auth.isSignedIn))) {
       [this.choice, this.phase] = [target, 'joining'];
@@ -184,6 +189,35 @@ export class SyncService {
     this.timers.clear(this.presenceTimer);
     this.stopPairingPoll();
     this.signIn?.abort();
+  }
+
+  // Stops for good, with every edit recorded, so another copy of the app can sync from what is
+  // stored. False, and still running, while a sign-in or setup is under way or when the edits cannot
+  // be recorded. `left` then holds the very snapshots that were recorded, so an edit made a moment
+  // later is still known as one.
+  async handOver(): Promise<boolean> {
+    if ((this.phase !== 'on' && this.phase !== 'off') || this.isAccountSigningIn) return false;
+    this.isHandedOver = true;
+    this.scheduler.stop();
+    try {
+      while (this.running) await this.running.catch(() => undefined);
+      const snapshots = this.engine ? await this.engine.leave() : await this.snapshots();
+      if (this.deps.left) this.deps.left.snapshots = snapshots;
+    } catch (error) {
+      this.deps.journal(`Another tab could not take over: ${(error as Error).message}`);
+      this.isHandedOver = false;
+      if (this.phase === 'on') this.scheduler.start();
+      return false;
+    }
+    this.shutdown();
+    this.engine = null;
+    return true;
+  }
+
+  private async snapshots(): Promise<SourceSnapshots> {
+    const sources = this.deps.sources?.() ?? [];
+    const records = await Promise.all(sources.map((source) => source.snapshot()));
+    return new Map(sources.map((source, index) => [source.kind, records[index]]));
   }
 
   // The app window (re)loaded its stores: deletions it reports are checked again until it syncs.
@@ -251,7 +285,7 @@ export class SyncService {
 
   // At quit: stamp and push what is left. The caller bounds the wait.
   async flush(): Promise<void> {
-    if (!this.engine || this.attention) return;
+    if (!this.engine || this.attention || this.isHandedOver) return;
     this.scheduler.stop();
     await this.engine.recordLocalChanges().catch(() => undefined);
     // Closing the window on macOS leaves the app running, so syncing carries on afterwards.
@@ -424,8 +458,7 @@ export class SyncService {
     [this.phase, this.choice] = ['on', null];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, 1)) {
-      await this.credentials.update({ pendingJoin: 'ask' });
-      this.attend('join', joinMessage);
+      await this.askToJoin();
     } else this.scheduler.start();
   }
 
@@ -595,9 +628,14 @@ export class SyncService {
     [this.phase, this.pairingWords] = ['on', []];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, epoch)) {
-      await this.credentials.update({ pendingJoin: 'ask' });
-      this.attend('join', joinMessage);
+      await this.askToJoin();
     } else this.scheduler.start();
+  }
+
+  private async askToJoin(): Promise<void> {
+    await this.credentials.update({ pendingJoin: this.deps.isJoinMerged ? 'merge' : 'ask' });
+    if (this.deps.isJoinMerged) this.scheduler.start();
+    else this.attend('join', joinMessage);
   }
 
   // A computer joining for the first time asks before its own data meets the synced data. When the
@@ -796,7 +834,7 @@ export class SyncService {
     this.choice = null;
     this.stateStore = new EncryptedStateStore(path.join(this.deps.dir, 'sync-state.json'), keys.state, { epoch, repoId });
     this.engine = new SyncEngine({
-      epoch, repoId, keys, remote: this.remoteFor(target), store: this.stateStore, sources: this.engineSources(), now: this.now,
+      epoch, repoId, keys, remote: this.remoteFor(target), store: this.stateStore, sources: this.engineSources(), left: this.deps.left, now: this.now,
       device: { id: deviceId, name: this.deps.deviceName.slice(0, 256), platform: this.deps.platform, publicKey: deviceKeys?.publicKey ?? '', appVersion: this.deps.appVersion },
     });
   }
@@ -889,6 +927,7 @@ export class SyncService {
   }
 
   private async stamp(): Promise<void> {
+    if (this.isHandedOver) return;
     await this.engine?.recordLocalChanges();
   }
 
@@ -914,7 +953,7 @@ export class SyncService {
   }
 
   private async runOnce(options: SyncOptions): Promise<RunResult> {
-    if (!this.engine) return { kind: 'stop' };
+    if (!this.engine || this.isHandedOver) return { kind: 'stop' };
     const join = this.credentials.get().pendingJoin;
     if (join === 'ask') return this.attend('join', joinMessage);
     const startedAt = this.now();

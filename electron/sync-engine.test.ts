@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { deriveKeys, newRootKey } from './sync-crypto';
 import { SyncSourceUnavailableError } from './sync-engine';
-import { device, FakeRemote, REPO_ID } from './sync-engine-fixtures';
+import { MemorySource, device, FakeRemote, REPO_ID } from './sync-engine-fixtures';
 import { MANIFEST_PATH, openManifest, sealManifest, SyncIntegrityError } from './sync-manifest';
 
 function setup(kinds: Parameters<typeof device>[3] = ['layout', 'chartDrawings', 'pineScript']) {
@@ -309,6 +309,176 @@ test('a kind a device only shows is filled in again when its copy is lost or cha
   assert.deepEqual(b.source('layout').data, { L2: { name: 'renamed' } });
 });
 
+test('a device that only edits inside records pushes its edits, and never adds or removes a record', async () => {
+  const { a, b, tick } = setup();
+  b.source('chartDrawings').hasFixedRecords = true;
+  a.source('chartDrawings').data = { c1: { d1: 'line', d2: 'box' }, c2: { d3: 'ray' }, c3: { d4: 'text' } };
+  await a.engine.sync();
+  await b.engine.sync();
+
+  b.source('chartDrawings').data = { c1: { d1: 'moved' }, c2: { d3: 'ray' }, c3: { d4: 'text' } };
+  tick();
+  assert.equal(await b.engine.recordLocalChanges(), 1);
+  a.source('chartDrawings').data = { c1: { d1: 'line', d2: 'box', d5: 'new' }, c2: { d3: 'ray' }, c3: { d4: 'text' } };
+  await a.engine.sync();
+  await b.engine.sync();
+  await a.engine.sync();
+  const both = { c1: { d1: 'moved', d5: 'new' }, c2: { d3: 'ray' }, c3: { d4: 'text' } };
+  assert.deepEqual(a.source('chartDrawings').data, both);
+  assert.deepEqual(b.source('chartDrawings').data, both);
+
+  b.source('chartDrawings').data = { c9: { d9: 'from another account' } };
+  tick();
+  assert.equal(await b.engine.recordLocalChanges(), 0);
+  const outcome = await b.engine.sync();
+  assert.equal(outcome.status === 'synced' && outcome.pushed, 0);
+  assert.deepEqual(b.source('chartDrawings').data, both);
+
+  b.source('chartDrawings').data = {};
+  tick();
+  const lost = await b.engine.sync();
+  assert.equal(lost.status === 'synced' && lost.pushed, 0, 'a lost copy is neither pushed nor held for the user');
+  assert.deepEqual(b.source('chartDrawings').data, both);
+
+  a.source('chartDrawings').data = { c1: both.c1, c2: both.c2 };
+  tick();
+  await a.engine.sync();
+  await b.engine.sync();
+  assert.deepEqual(b.source('chartDrawings').data, { c1: both.c1, c2: both.c2 }, 'a chart removed on the desktop goes');
+});
+
+test('an edit made while a sync is being applied is kept and synced', async () => {
+  const { a, b, tick } = setup();
+  a.source('chartDrawings').data = { c1: { d1: 'line' } };
+  await a.engine.sync();
+  await b.engine.sync();
+  a.source('chartDrawings').data = { c1: { d1: 'line', d2: 'from a' } };
+  tick();
+  await a.engine.sync();
+  const drawings = b.source('chartDrawings');
+  drawings.editBeforeApply = () => { drawings.data = { c1: { ...drawings.data.c1 as object, d3: 'from b' } }; };
+  await b.engine.sync();
+  await a.engine.sync();
+  const all = { c1: { d1: 'line', d2: 'from a', d3: 'from b' } };
+  assert.deepEqual(drawings.data, all);
+  assert.deepEqual(a.source('chartDrawings').data, all);
+});
+
+test('a tab that takes over hands in what was edited in it, and none of its older copy', async () => {
+  const { a, b, remote, rootKey, clock, tick } = setup();
+  b.source('chartDrawings').data = { c1: { d1: 'line', d2: 'box' }, c2: { d3: 'ray' } };
+  await b.engine.sync();
+  const opened = structuredClone(b.source('chartDrawings').data);
+
+  tick();
+  b.source('chartDrawings').data = { c1: { d1: 'moved', d2: 'box', d4: 'new' } };
+  await b.engine.sync();
+  a.source('chartDrawings').data = {};
+  await a.engine.sync();
+  a.source('chartDrawings').data = { c1: { d1: 'moved', d2: 'box', d4: 'new', d5: 'from a' } };
+  tick();
+  await a.engine.sync();
+
+  const stale = new MemorySource('chartDrawings');
+  stale.data = { ...structuredClone(opened), c1: { d1: 'line', d6: 'drawn in the waiting tab' } };
+  const left = { snapshots: new Map([['chartDrawings' as const, opened]]) };
+  const waiting = device('b', remote, rootKey, [], clock, b.store, { chartDrawings: stale }, left);
+  assert.equal(await waiting.engine.recordLocalChanges(), 0);
+  assert.equal(left.snapshots, null);
+  assert.deepEqual(stale.data, { c1: { d1: 'moved', d4: 'new', d6: 'drawn in the waiting tab' } });
+  await waiting.engine.sync();
+  await a.engine.sync();
+  const all = { c1: { d1: 'moved', d4: 'new', d5: 'from a', d6: 'drawn in the waiting tab' } };
+  assert.deepEqual(stale.data, all);
+  assert.deepEqual(a.source('chartDrawings').data, all);
+});
+
+test('an edit made while a tab takes over is kept', async () => {
+  const { b, remote, rootKey, clock, tick } = setup();
+  b.source('chartDrawings').data = { c1: { d1: 'line' } };
+  await b.engine.sync();
+  const opened = structuredClone(b.source('chartDrawings').data);
+  tick();
+  b.source('chartDrawings').data = { c1: { d1: 'moved' } };
+  await b.engine.sync();
+  const stale = new MemorySource('chartDrawings');
+  stale.data = structuredClone(opened);
+  stale.editBeforeApply = () => { stale.data = { c1: { ...stale.data.c1 as object, d2: 'late' } }; };
+  const waiting = device('b', remote, rootKey, [], clock, b.store, { chartDrawings: stale }, { snapshots: new Map([['chartDrawings' as const, opened]]) });
+  await waiting.engine.sync();
+  assert.deepEqual(stale.data, { c1: { d1: 'moved', d2: 'late' } });
+});
+
+test('a device whose sync state was lost takes the synced drawings, not its older copy of them', async () => {
+  const { a, b, tick } = setup();
+  a.source('chartDrawings').data = { c1: { d1: 'line' } };
+  await a.engine.sync();
+  await b.engine.sync();
+  a.source('chartDrawings').data = { c1: { d1: 'moved' } };
+  tick();
+  await a.engine.sync();
+  b.store.state = null;
+  b.source('chartDrawings').data = { c1: { d1: 'line', d2: 'only here' } };
+  await b.engine.sync();
+  assert.deepEqual(b.source('chartDrawings').data, { c1: { d1: 'moved', d2: 'only here' } });
+});
+
+test('a phone can remove every drawing of a workspace without being asked again', async () => {
+  const { a, b, tick } = setup();
+  b.source('chartDrawings').hasFixedRecords = true;
+  a.source('chartDrawings').data = { c1: Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`d${index}`, 'line'])) };
+  await a.engine.sync();
+  await b.engine.sync();
+  b.source('chartDrawings').data = { c1: {} };
+  tick();
+  assert.equal((await b.engine.sync()).status, 'synced');
+  await a.engine.sync();
+  assert.deepEqual(a.source('chartDrawings').data, { c1: {} });
+});
+
+test('three devices editing different parts of the same drawings at random lose no edit', async () => {
+  const { a, b, remote, rootKey, clock, tick } = setup();
+  const phone = device('c', remote, rootKey, ['chartDrawings'], clock);
+  phone.source('chartDrawings').hasFixedRecords = true;
+  const parts = ['anchors', 'color', 'text'];
+  const drawn = () => Object.fromEntries(Array.from({ length: 4 }, (_, index) => [`d${index}`, Object.fromEntries(parts.map((part) => [part, 0]))]));
+  a.source('chartDrawings').data = { c1: drawn() };
+  const devices = [a, b, phone];
+  for (const each of devices) await each.engine.sync();
+  const latest: Record<string, number> = {};
+  let seed = 11;
+  const random = (below: number) => Math.floor((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31 * below);
+  for (let step = 1; step <= 300; step++) {
+    const turn = random(3);
+    const each = devices[turn];
+    const source = each.source('chartDrawings');
+    const [id, part] = [`d${random(4)}`, parts[turn]];
+    const edit = () => {
+      const chart = source.data.c1 as Record<string, Record<string, number>>;
+      source.data = { c1: { ...chart, [id]: { ...chart[id], [part]: step } } };
+      latest[`${id}.${part}`] = step;
+    };
+    tick(1 + random(2000));
+    if (random(4) === 0) source.editBeforeApply = edit;
+    else edit();
+    if (random(3)) await each.engine.recordLocalChanges();
+    if (random(3) === 0) await each.engine.sync();
+    if (source.editBeforeApply) {
+      source.editBeforeApply = undefined;
+      edit();
+    }
+    await each.engine.recordLocalChanges();
+  }
+  for (let round = 0; round < 2; round++) for (const each of devices) await each.engine.sync();
+  const [first, ...others] = devices.map((each) => each.source('chartDrawings').data);
+  for (const other of others) assert.deepEqual(other, first);
+  const chart = first.c1 as Record<string, Record<string, number>>;
+  for (const [key, step] of Object.entries(latest)) {
+    const [id, part] = key.split('.');
+    assert.equal(chart[id][part], step, `${key} holds its last edit`);
+  }
+});
+
 test('a build that starts showing a kind gets its records at once, though nothing changed since its last sync', async () => {
   const { a, b, remote, rootKey, clock } = setup();
   a.source('layout').data = { L1: { name: 'one' } };
@@ -484,4 +654,67 @@ test('kinds apply in declaration order whatever order their sources came in, and
   await b.engine.sync();
   assert.deepEqual(order, ['chart', 'layout']);
   assert.deepEqual(Object.keys(b.source('layout').data), ['L1']);
+});
+
+test('a tab that takes over keeps both versions of a text the two sides changed', async () => {
+  const { a, b, clock, remote, rootKey, tick } = setup(['pineScript']);
+  b.source('pineScript').data = { s: { source: 'first' } };
+  await b.engine.sync();
+  await a.engine.sync();
+  const opened = structuredClone(b.source('pineScript').data);
+  tick();
+  a.source('pineScript').data = { s: { source: 'desktop' } };
+  await a.engine.sync();
+  await b.engine.sync();
+  tick();
+  const waiting = new MemorySource('pineScript');
+  waiting.data = { s: { source: 'waiting tab' } };
+  const tab = device('b', remote, rootKey, [], clock, b.store, { pineScript: waiting }, { snapshots: new Map([['pineScript' as const, opened]]) });
+  await tab.engine.sync();
+  await a.engine.sync();
+  const { s, ...copies } = a.source('pineScript').data;
+  assert.deepEqual(s, { source: 'desktop' });
+  assert.deepEqual(Object.values(copies), [{ source: 'waiting tab' }]);
+  assert.deepEqual(waiting.data, a.source('pineScript').data);
+});
+
+test('an edit made after a tab recorded its last ones counts when it syncs again', async () => {
+  const { b, clock, remote, rootKey } = setup(['chartDrawings']);
+  const source = b.source('chartDrawings');
+  source.data = { c1: { d1: 'line' } };
+  await b.engine.sync();
+  source.data = { c1: { d1: 'line', d2: 'recorded' } };
+  const snapshots = await b.engine.leave();
+  source.data = { c1: { d1: 'line', d2: 'recorded', d3: 'late' } };
+  await device('b', remote, rootKey, [], clock, b.store, { chartDrawings: source }, { snapshots }).engine.sync();
+  assert.deepEqual(source.data, { c1: { d1: 'line', d2: 'recorded', d3: 'late' } });
+});
+
+test('a takeover that fails half-way does not turn synced values into newer edits', async () => {
+  const { a, b, clock, remote, rootKey, tick } = setup(['layout', 'layoutCharts']);
+  b.source('layout').data = { L: { name: 'first' } };
+  b.source('layoutCharts').data = { L: ['x'] };
+  await b.engine.sync();
+  await a.engine.sync();
+  const [layout, layoutCharts] = [new MemorySource('layout'), new MemorySource('layoutCharts')];
+  layout.data = structuredClone(b.source('layout').data);
+  layoutCharts.data = structuredClone(b.source('layoutCharts').data);
+  const snapshots = new Map([['layout' as const, structuredClone(layout.data)], ['layoutCharts' as const, structuredClone(layoutCharts.data)]]);
+  tick();
+  a.source('layout').data = { L: { name: 'second' } };
+  a.source('layoutCharts').data = { L: ['x', 'y'] };
+  await a.engine.sync();
+  await b.engine.sync();
+  layoutCharts.onApply = () => { throw new Error('storage full'); };
+  const tab = device('b', remote, rootKey, [], clock, b.store, { layout, layoutCharts }, { snapshots });
+  await assert.rejects(tab.engine.recordLocalChanges(), /storage full/);
+  layoutCharts.onApply = undefined;
+  tick();
+  a.source('layout').data = { L: { name: 'third' } };
+  await a.engine.sync();
+  tick();
+  await tab.engine.sync();
+  await a.engine.sync();
+  assert.deepEqual(a.source('layout').data, { L: { name: 'third' } });
+  assert.deepEqual([layout.data, layoutCharts.data], [{ L: { name: 'third' } }, { L: ['x', 'y'] }]);
 });

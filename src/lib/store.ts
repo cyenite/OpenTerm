@@ -20,6 +20,11 @@ export class Store<T extends object> {
     this.listeners.forEach((listener) => listener());
   }
 
+  // Runs the listeners with nothing changed, for a store whose saved copy was overwritten.
+  saveAgain(): void {
+    this.listeners.forEach((listener) => listener());
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

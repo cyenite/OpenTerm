@@ -49,7 +49,7 @@ export function WorkspacesPanel({ onDone }: WorkspacesPanelProps) {
           />
         ))}
       </ul>
-      <p className="sheet-hint">Workspaces come from OpenTerm on your computer. Their drawings show here and are changed there.</p>
+      <p className="sheet-hint">Workspaces come from OpenTerm on your computer. A drawing you change or remove here changes there too.</p>
     </>
   );
 }

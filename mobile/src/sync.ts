@@ -18,12 +18,12 @@ import { adoptDrawings, applyDrawings, drawingRecords, phoneLookOf, preferenceRe
 import { forgetSynthetics, syntheticSource } from './synthetics';
 import { forgetThemes, themeSource } from './themes';
 import { forgetSyncedWatchlists, savedWatchlists, watchlists } from './watchlists';
-import { viewedKinds } from './workspace-view';
-import { forgetWorkspaces, workspaceSource } from './workspaces';
+import { editedKinds, workspaceKinds } from './workspace-view';
+import { forgetWorkspaces, workspaces, workspaceSource } from './workspaces';
 
 // Sync with an OpenTerm account: watchlists, drawings, favourite indicators with the community
-// scripts they name, the theme and candle colours, and the desktop's workspaces, imported themes and
-// synthetic symbols to look at. The desktop's sync service runs in the app as it does in the web build.
+// scripts they name, the theme and candle colours, the drawings of the desktop's workspaces, and those
+// workspaces, imported themes and synthetic symbols to look at. The desktop's sync service runs in the app as it does in the web build.
 
 export interface SyncedState {
   // Records as they last came from sync, for the parts the phone does not keep itself: other
@@ -95,7 +95,7 @@ function memo<A extends readonly unknown[], R>(inputs: () => A, build: (args: A)
 const pineSnapshot = memo(() => [community.get().scripts] as const, ([scripts]) => pineRecords(scripts, loadSource));
 
 const sources: Partial<Record<RendererSyncKind, RendererSource>> = {
-  ...Object.fromEntries(viewedKinds.map((kind) => [kind, workspaceSource(kind)])),
+  ...Object.fromEntries(workspaceKinds.map((kind) => [kind, workspaceSource(kind)])),
   theme: themeSource,
   synthetic: syntheticSource,
   pineScript: {
@@ -174,10 +174,12 @@ const api = new WebSync({
   ...(isNativeApp ? { deviceName: `OpenTerm Charts on ${platformNames[Capacitor.getPlatform()] ?? 'a phone'}`, fetch: nativeFetch } : { space: 'phone' }),
   google: isNativeApp ? appGoogleRoute : pageGoogleRoute(),
   kinds,
-  viewedKinds: [...viewedKinds, 'theme', 'synthetic'],
+  viewedKinds: [...workspaceKinds.filter((kind) => !editedKinds.some((edited) => edited === kind)), 'theme', 'synthetic'],
+  fixedKinds: editedKinds,
+  isJoinMerged: true,
 });
 
-const client = createSyncClient(api, sources, [prefs, drawings, watchlists, indicatorFavorites, community]);
+const client = createSyncClient(api, sources, [prefs, drawings, synced, workspaces, watchlists, indicatorFavorites, community]);
 
 export const syncState = client.store;
 

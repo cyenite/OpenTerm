@@ -363,6 +363,18 @@ With symbol or interval sync on, a link button appears in the bottom right corne
 charts in a coloured **sync group** there to sync only within the group; charts outside any group sync
 with each other.
 
+### Drawings on your phone
+
+Signed in to the same OpenTerm account, the phone layout and the phone apps show the drawings of your
+desktop workspaces: all of them, or those of the workspace you open under **Markets → Workspaces**.
+
+- Change or remove them there as you would your own, on the chart or under **On this chart → Drawings**.
+  The same drawing changes on your computer. **Undo** puts a removed one back in its workspace.
+- **Clear** removes every drawing on the market. It asks first when some are from your workspaces.
+- You can draw on several devices at once, or offline. Each drawing syncs by itself, and changes to different
+  parts of one drawing are combined. If two devices changed the same part, the newer change to the drawing stays.
+- An alert set on a workspace drawing from the phone waits at its price and does not move with it.
+
 ### Sync drawings
 
 The link button in the chart toolbar sets where new drawings go: **This Layout** (the default) shows

@@ -1,12 +1,14 @@
 import type { PasswordCipher } from '../../electron/account-registry';
 import { accountEndpointOf } from '../../electron/shipped-endpoints';
 import { RendererSources } from '../../electron/sync-renderer';
+import type { LeftSources } from '../../electron/sync-engine';
 import { SyncService } from '../../electron/sync-service';
-import type { RendererSyncKind, SyncApi, SyncEvent, SyncEvents, SyncMethod, SyncMethods, SyncSourceRequest, SyncView } from '../../shared/sync';
+import type { Json, RendererSyncKind, SyncApi, SyncEvent, SyncEvents, SyncKind, SyncMethod, SyncMethods, SyncSourceRequest, SyncView } from '../../shared/sync';
 
 const LOCK = 'openterm-sync';
+const ASK_AGAIN_MS = 2000;
 const GOOGLE_STATE = 'openterm-google-state';
-const elsewhereMessage = 'Sync is running in another OpenTerm Charts tab. Close that tab to sync in this one.';
+const elsewhereMessage = 'Sync is busy in another OpenTerm tab. It moves here once that tab is done.';
 
 // The browser's storage is all there is to keep the session and the sync key in, as with any web
 // app's sign-in; there is no keychain to seal them with.
@@ -38,6 +40,10 @@ export interface WebSyncOptions {
   readonly kinds?: readonly RendererSyncKind[];
   // Those of `kinds` this app only shows, so it never sends a change to them.
   readonly viewedKinds?: readonly RendererSyncKind[];
+  // Those of `kinds` whose records this app edits, and never adds to or removes.
+  readonly fixedKinds?: readonly RendererSyncKind[];
+  // Signing in merges with the synced data without asking.
+  readonly isJoinMerged?: boolean;
   // Keeps this app's sync records and tab lock apart from another app on the same site: the phone
   // layout at /m/ is a different device from the full web app beside it.
   readonly space?: string;
@@ -83,10 +89,18 @@ function browserName(): string {
 
 const randomState = () => [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-// The desktop's sync service, run in the page. Only one tab syncs at a time: the others wait for
-// its lock, since two engines on one stored state would each merge against a stale base.
+// What tabs tell each other: one has the user's attention and wants to sync, or no longer needs to.
+type TabMessage = 'want' | 'offer';
+
+// The desktop's sync service, run in the page. Only one tab syncs at a time, since two engines on
+// one stored state would each merge against a stale base. It is the tab in use: when another one
+// gets the focus, the syncing tab records its edits, stops, and leaves the lock to it. A tab that
+// starts to sync again tells the engine what its stores held when it stopped, so only what was
+// edited in it since counts as an edit, and the rest is brought up to date.
 export class WebSync implements SyncApi {
   private isElsewhere = false;
+  // Requests under way, which a handover would cut off.
+  private busy = 0;
   private isGoogleOpen = false;
   // Why the last return from Google signed nobody in; it stays until the next action.
   private googleError: string | null = null;
@@ -94,28 +108,49 @@ export class WebSync implements SyncApi {
   private readonly lock: string;
   private readonly ready: Promise<void>;
   private readonly google: GoogleRoute;
-  private readonly service: SyncService;
+  private readonly left: LeftSources = { snapshots: null };
+  private readonly channel: BroadcastChannel | null;
+  private readonly createService: () => SyncService;
+  private service: SyncService;
+  private release: (() => void) | null = null;
+  private leaving: Promise<void> = Promise.resolve();
   private readonly sources: RendererSources;
   private readonly listeners = new Set<(view: SyncView) => void>();
 
-  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, viewedKinds = [], space }: WebSyncOptions) {
+  constructor({ accountUrl, appVersion, deviceName, google, fetch: send, kinds, viewedKinds = [], fixedKinds = [], isJoinMerged, space }: WebSyncOptions) {
     this.lock = space ? `${LOCK}-${space}` : LOCK;
     this.google = google ?? pageGoogleRoute();
     this.sources = new RendererSources({ send: (id, request) => this.ask(id, request) });
-    this.service = new SyncService({
+    this.createService = () => new SyncService({
       dir: space ? `/openterm-${space}` : '/openterm', fetch: send ?? ((url, init) => fetch(url, init)), cipher: browserStorage, platform: 'web', appVersion, deviceName: deviceName ?? browserName(),
       send: (view) => this.publish(view),
       journal: (message) => console.info(`Sync: ${message}`),
       openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
       sources: () => this.sources.sources()
         .filter((source) => !kinds || kinds.includes(source.kind as RendererSyncKind))
-        .map((source) => viewedKinds.includes(source.kind as RendererSyncKind) ? { ...source, isReadOnly: true } : source),
+        .map((source) => ({ ...source, isReadOnly: viewedKinds.includes(source.kind as RendererSyncKind), hasFixedRecords: fixedKinds.includes(source.kind as RendererSyncKind) })),
+      left: this.left, isJoinMerged,
       ...(accountUrl ? { account: accountEndpointOf(accountUrl) } : {}),
     });
+    this.service = this.createService();
+    this.channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(this.lock);
+    this.channel?.addEventListener('message', ({ data }: MessageEvent<TabMessage>) => {
+      if (data === 'want') void this.handOver();
+      else this.askForTurn();
+    });
     this.ready = this.start();
-    window.addEventListener('focus', () => this.service.setFocused(true));
-    window.addEventListener('blur', () => this.service.setFocused(false));
+    // The other tab may have been busy, or still starting, when this one asked.
+    setInterval(() => this.askForTurn(), ASK_AGAIN_MS);
+    window.addEventListener('focus', () => {
+      this.service.setFocused(true);
+      this.askForTurn();
+    });
+    window.addEventListener('blur', () => {
+      this.service.setFocused(false);
+      if (!this.isElsewhere) this.tell('offer');
+    });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !this.isElsewhere) void this.service.flush().catch(() => undefined); });
+    document.addEventListener('visibilitychange', () => this.askForTurn());
   }
 
   async request<M extends SyncMethod>(method: M, params: SyncMethods[M][0]): Promise<SyncMethods[M][1]> {
@@ -127,7 +162,7 @@ export class WebSync implements SyncApi {
     if (method !== 'sync.view') this.googleError = null;
     if (method === 'sync.signInWithGoogle') return this.leaveForGoogle() as SyncMethods[M][1];
     if (method === 'sync.cancel' && this.isGoogleOpen) return this.stopWaitingForGoogle() as SyncMethods[M][1];
-    return this.withGoogle(await this.service.handle(method, params)) as SyncMethods[M][1];
+    return this.withGoogle(await this.whileBusy(() => this.service.handle(method, params))) as SyncMethods[M][1];
   }
 
   on<E extends SyncEvent>(event: E, listener: (data: SyncEvents[E]) => void): () => void {
@@ -141,6 +176,7 @@ export class WebSync implements SyncApi {
     this.handler = handler;
     this.sources.setReady(true);
     this.service.windowLoaded();
+    if (this.isElsewhere) void this.leaveSources();
   }
 
   changed(): void {
@@ -170,6 +206,15 @@ export class WebSync implements SyncApi {
     return { ...result, ...(this.isGoogleOpen ? { isAccountSigningIn: true } : {}), ...(this.googleError ? { error: this.googleError } : {}) };
   }
 
+  private async whileBusy<T>(run: () => Promise<T>): Promise<T> {
+    this.busy += 1;
+    try { return await run(); }
+    finally {
+      this.busy -= 1;
+      if (!this.busy && !this.isElsewhere && !document.hasFocus()) this.tell('offer');
+    }
+  }
+
   // Resolves once this tab syncs, or once it knows another tab does; then it queues for the lock.
   private start(): Promise<void> {
     const locks = navigator.locks;
@@ -179,23 +224,73 @@ export class WebSync implements SyncApi {
         if (lock) return this.holdWhile(this.begin().then(resolve, (error: Error) => { reject(error); throw error; }));
         this.isElsewhere = true;
         resolve();
-        void locks.request(this.lock, () => {
-          this.isElsewhere = false;
-          return this.holdWhile(this.begin().then(() => this.publish(this.service.view())));
-        });
+        void this.leaveSources();
+        this.waitForTurn();
         return undefined;
       });
     });
   }
 
-  // Keeps the lock for the page's lifetime: the promise a lock callback returns never settles.
-  private holdWhile(started: Promise<void>): Promise<never> {
-    return started.then(() => new Promise<never>(() => undefined));
+  private waitForTurn(): void {
+    void navigator.locks.request(this.lock, async () => {
+      await this.leaving;
+      this.service = this.createService();
+      this.isElsewhere = false;
+      return this.holdWhile(this.begin().then(() => {
+        this.service.setFocused(document.hasFocus());
+        this.publish(this.service.view());
+      }));
+    });
+    this.askForTurn();
+  }
+
+  // Keeps the lock until this tab hands sync over, or for the page's lifetime.
+  private holdWhile(started: Promise<void>): Promise<void> {
+    return started.then(() => new Promise<void>((resolve) => {
+      this.release = resolve;
+      if (!document.hasFocus()) this.tell('offer');
+    }));
+  }
+
+  private tell(message: TabMessage): void {
+    this.channel?.postMessage(message);
+  }
+
+  private askForTurn(): void {
+    if (this.isElsewhere && document.hasFocus()) this.tell('want');
+  }
+
+  private async handOver(): Promise<void> {
+    const { release } = this;
+    if (!release || this.busy || this.isGoogleOpen || document.hasFocus()) return;
+    this.release = null;
+    if (!await this.service.handOver()) {
+      this.release = release;
+      return;
+    }
+    this.isElsewhere = true;
+    this.publish(this.waitingView());
+    release();
+    this.waitForTurn();
+  }
+
+  // Notes what this tab's stores hold while another tab syncs, once the app serves them.
+  private leaveSources(): Promise<void> {
+    if (!this.handler) return this.leaving;
+    this.leaving = (async () => {
+      const snapshots = new Map<SyncKind, Readonly<Record<string, Json>>>();
+      for (const source of this.sources.sources()) {
+        const snapshot = await source.snapshot().catch(() => null);
+        if (snapshot) snapshots.set(source.kind, snapshot);
+      }
+      this.left.snapshots = snapshots;
+    })();
+    return this.leaving;
   }
 
   private async begin(): Promise<void> {
     await this.service.init();
-    this.google.listen((found) => void this.finishGoogle(found).catch((error: Error) => {
+    this.google.listen((found) => void this.whileBusy(() => this.finishGoogle(found)).catch((error: Error) => {
       this.googleError = error.message;
       this.publish(this.service.view());
     }));

@@ -22,6 +22,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   name, and **Apply fixes** does them all at once. Ctrl+Z takes any of them back.
 - **Indicator names can be hidden.** Chart Settings > Status line has **Indicator names**, next to the values
   and arguments, and the phone's chart settings have it too. A hidden name shows when you point at its values. (#169)
+- **Workspace drawings can be changed on the phone.** Move, restyle, lock, hide or remove a drawing from one of
+  your workspaces in the phone layout or app, and it changes in OpenTerm on your computer too. Undo puts it back
+  in its workspace. **Clear** asks first when workspace drawings are among those it would remove.
+
+### Changed
+
+- **Changes to one drawing on two devices are combined.** Move it on the phone and recolour it on the computer,
+  even offline, and both stay. Only when both changed the same thing does the newer change to the drawing win.
+- **In a browser, sync follows the tab you are using.** Before, it stayed with the first tab until you closed it.
+- **Signing in on a phone no longer asks how to merge.** The synced data stays, and what only the phone has is added.
 
 ### Security
 
@@ -38,6 +48,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   script has a pane of its own. (#168)
 - **Labels to the right of the last bar are in view.** A chart at its latest bar makes room for labels a script
   writes up to 30 bars ahead. They used to be off screen until you scrolled. (#168)
+- **Sync no longer brings back older drawings.** A browser tab left open could undo newer changes when it began to
+  sync, and an edit made at the moment changes arrived could be lost. This went for everything that syncs.
 
 ## [2.10.0] - 2026-12-30
 
