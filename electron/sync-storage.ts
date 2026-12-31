@@ -42,6 +42,9 @@ export interface SyncCredentials {
 
 export type PendingJoin = 'ask' | 'merge' | 'useSynced';
 
+// Equal to no account's or repository's id, so the next one joined is asked about.
+const MIXED_GROUPS = -1;
+
 const pendingJoins: readonly PendingJoin[] = ['ask', 'merge', 'useSynced'];
 
 interface StoredCredentials {
@@ -145,15 +148,22 @@ export class CredentialStore {
   // Forgets everything but this computer's id, so it stays one device to the repository, and what it
   // synced with.
   async clear(): Promise<SyncCredentials> {
-    const { deviceId, lastGroupId, pendingJoin, target } = this.get();
+    const { deviceId, target } = this.get();
     this.current = {
       epoch: 1, deviceId, login: null, rootKey: null, tokens: null, deviceKeys: null, accountSession: null, target: null, isRecoveryConfirmed: true,
       isSecretsSynced: false, isIdentitySynced: false, isIdentityAdopting: false, pendingJoin: null,
-      // Until the question about joining is answered, what is held here is still from before.
-      lastGroupId: target && pendingJoin !== 'ask' ? groupIdOf(target) : lastGroupId,
+      lastGroupId: target ? this.heldGroupId(target) : this.get().lastGroupId,
     };
     await this.write(this.current);
     return this.current;
+  }
+
+  // Whose records are held here when sync stops. Until the question about joining is answered they are
+  // from before, and a chosen "use synced data" that never finished may leave some of both.
+  private heldGroupId(target: SyncTarget): number | null {
+    const { lastGroupId, pendingJoin } = this.get();
+    if (pendingJoin === 'ask') return lastGroupId;
+    return pendingJoin === 'useSynced' ? MIXED_GROUPS : groupIdOf(target);
   }
 
   private write(credentials: SyncCredentials): Promise<void> {
