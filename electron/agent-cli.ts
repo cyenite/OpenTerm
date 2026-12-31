@@ -33,6 +33,8 @@ export interface CliAgentConfig {
   readonly model: string;
   readonly argv: readonly string[];
   readonly instructions: string;
+  // A session that is only to answer: an agent that uses a tool of its own in it is stopped.
+  readonly isToolless?: boolean;
   // Told the name an ACP agent gives itself when it starts, where it gives one.
   readonly onName?: (name: string) => void;
 }
@@ -135,13 +137,14 @@ export async function findExecutable(name: string, env: NodeJS.ProcessEnv, platf
 }
 
 // Windows runs npm's .cmd shims only through the shell, which needs every argument quoted.
-function spawnAgent(argv: readonly string[], config: CliAgentConfig): ChildProcess {
+// A group of its own lets `killGroup` end what the command starts as well (`npx some-agent`).
+function spawnAgent(argv: readonly string[], config: CliAgentConfig, isGroup = false): ChildProcess {
   const [command, ...args] = argv;
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)) {
     const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
     return spawn([command, ...args].map(quote).join(' '), { cwd: config.cwd, env: config.env, shell: true, windowsHide: true });
   }
-  return spawn(command, args, { cwd: config.cwd, env: config.env, windowsHide: true });
+  return spawn(command, args, { cwd: config.cwd, env: config.env, windowsHide: true, detached: isGroup });
 }
 
 // On Windows a .cmd agent runs under cmd.exe, and killing cmd.exe leaves the agent itself running.
@@ -151,6 +154,15 @@ function killAgent(child: ChildProcess, signal?: NodeJS.Signals): void {
     return;
   }
   child.kill(signal);
+}
+
+function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (process.platform === 'win32' || child.pid === undefined) return killAgent(child, signal);
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
 }
 
 function lastLines(text: string): string {
@@ -232,14 +244,16 @@ export function claudeAccount(command: string, env: NodeJS.ProcessEnv): Promise<
 }
 
 export class ClaudeCodeAgent implements CliAgent {
+  private dir: Promise<string> | null = null;
   private sessionId: string | null = null;
 
   constructor(private readonly config: CliAgentConfig) {}
 
   readonly run: CliTurn = async (prompt, signal, onText, _onRefused, onThinking) => {
     const { config } = this;
-    const dir = path.join(config.cwd, '.openterm5');
-    await fs.mkdir(dir, { recursive: true });
+    // A folder of its own: two sessions at once must not read each other's instructions or token.
+    this.dir ??= fs.mkdir(path.join(config.cwd, '.openterm5'), { recursive: true }).then(() => fs.mkdtemp(path.join(config.cwd, '.openterm5', 'claude-')));
+    const dir = await this.dir;
     const mcpFile = path.join(dir, 'claude-mcp.json');
     const instructionsFile = path.join(dir, 'instructions.md');
     const servers = { mcpServers: { [mcpServerName]: { type: 'http', url: config.mcp.url, headers: { Authorization: `Bearer ${config.mcp.token}` } } } };
@@ -290,6 +304,8 @@ export class ClaudeCodeAgent implements CliAgent {
 
   dispose(): void {
     this.sessionId = null;
+    void this.dir?.then((dir) => fs.rm(dir, { recursive: true, force: true })).catch(() => undefined);
+    this.dir = null;
   }
 }
 
@@ -373,6 +389,15 @@ interface AcpTurn {
   readonly onRefused?: (request: string) => void;
   readonly onThinking?: (delta: string) => void;
 }
+
+// OpenCode started with every tool denied, in an agent of the app's own: a rule in the user's
+// configuration, for all agents or for one, could otherwise allow a tool again. Other agents ignore it.
+const openCodeTools = ['*', 'bash', 'read', 'glob', 'grep', 'edit', 'task', 'skill', 'webfetch', 'websearch'];
+const permission = Object.fromEntries(openCodeTools.map((tool) => [tool, 'deny']));
+export const toollessEnvironment = {
+  OPENCODE_PERMISSION: JSON.stringify(permission),
+  OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission, agent: { openterm: { mode: 'primary', permission }, build: { permission } }, default_agent: 'openterm' }),
+};
 
 const MAX_CONTINUES = 2;
 const continuePrompt = 'OpenTerm refused that request: only the openterm5 tools are available here, with no shell, files, browser or other built-in tools. Carry on with the openterm5 tools and finish with a written answer.';
@@ -458,7 +483,7 @@ export class AcpAgent implements CliAgent {
   };
 
   dispose(): void {
-    if (this.child) killAgent(this.child);
+    if (this.child) killGroup(this.child, 'SIGTERM');
     this.child = null;
     this.starting = null;
     this.isFirstPrompt = true;
@@ -474,7 +499,8 @@ export class AcpAgent implements CliAgent {
   }
 
   private async open(): Promise<string> {
-    const child = spawnAgent(this.config.argv, this.config);
+    const { env, argv, isToolless } = this.config;
+    const child = spawnAgent(argv, { ...this.config, env: { ...env, ...(isToolless ? toollessEnvironment : {}) } }, process.platform !== 'win32');
     this.child = child;
     this.stderr = '';
     child.stderr?.on('data', (chunk: Buffer) => { this.stderr = (this.stderr + chunk.toString()).slice(-STDERR_KEEP); });
@@ -557,6 +583,10 @@ export class AcpAgent implements CliAgent {
   private update(update: Record<string, unknown>): void {
     const turn = this.turn;
     if (!turn) return;
+    if (this.config.isToolless && update.sessionUpdate === 'tool_call') {
+      this.stopForTool();
+      return;
+    }
     if (update.sessionUpdate === 'agent_message_chunk' && isObject(update.content) && update.content.type === 'text' && typeof update.content.text === 'string') {
       const isNewMessage = update.messageId !== undefined && update.messageId !== turn.messageId;
       turn.onText(`${isNewMessage && turn.hasText ? '\n\n' : ''}${update.content.text}`);
@@ -566,6 +596,15 @@ export class AcpAgent implements CliAgent {
     }
     if (update.sessionUpdate === 'agent_thought_chunk' && isObject(update.content) && update.content.type === 'text' && typeof update.content.text === 'string') turn.onThinking?.(update.content.text);
     if (update.sessionUpdate === 'usage_update' && isObject(update.cost) && typeof update.cost.amount === 'number' && update.cost.currency === 'USD') turn.cost = update.cost.amount;
+  }
+
+  // ACP has no way to switch an agent's own tools off, and it may use them without asking. This ends
+  // the session at the first one it reports, which may already have run.
+  private stopForTool(): void {
+    if (this.child) killGroup(this.child, 'SIGKILL');
+    this.child = null;
+    this.starting = null;
+    this.failAll(new Error('The agent tried to use a tool of its own, which is not allowed here, and was stopped.'));
   }
 
   // Only OpenTerm's tools may run, each approved once; anything else the agent asks to do is refused.

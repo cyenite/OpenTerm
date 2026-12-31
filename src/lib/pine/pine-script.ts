@@ -53,10 +53,18 @@ function authorOf(lines: readonly string[]): string | null {
   return null;
 }
 
+// PineTS's own test for Pine source, to the letter: text that fails it runs as plain JavaScript, so
+// a looser one here would let a script out of Pine's sandbox. Nothing may follow the number.
+export function pineVersion(source: string): number | null {
+  const version = /^\s*\/\/\s*@version\s*=\s*(\d+)\s*$/im.exec(source)?.[1];
+  return version ? Number(version) : null;
+}
+
+export const hasTextAfterVersion = (source: string): boolean => pineVersion(source) === null && /^\s*\/\/\s*@version\s*=\s*\d/im.test(source);
+
 export function readPineHeader(source: string): PineHeader {
   const lines = commentHeader(source);
-  const version = /^\s*\/\/\s*@version\s*=\s*(\d+)/m.exec(source)?.[1];
-  return { version: version ? Number(version) : null, author: authorOf(lines), license: licenseOf(lines) };
+  return { version: pineVersion(source), author: authorOf(lines), license: licenseOf(lines) };
 }
 
 // The declaration call that opens the script body, ignoring comments.
@@ -76,6 +84,7 @@ export function pineSourceProblem(source: string): string | null {
   // PineTS's own JavaScript dialect runs as JavaScript, outside Pine's sandbox.
   if (/^\s*\/\/\s*@PineTS\b/m.test(source)) return 'This is PineTS JavaScript, not Pine Script. OpenTerm runs Pine Script only.';
   const { version } = readPineHeader(source);
+  if (hasTextAfterVersion(source)) return 'The //@version line has more than the version on it.';
   if (version === null) return 'The script has no //@version line. OpenTerm runs Pine Script v5 and v6.';
   if (version < 5) return `The script is written for Pine Script v${version}. OpenTerm runs v5 and v6; TradingView's editor can convert it.`;
   const declaration = declarationOf(source);

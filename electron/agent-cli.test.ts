@@ -97,12 +97,14 @@ test('Claude Code runs headless with only the chart tools, streams text and resu
   }
   ${recordRun}`);
   const agent = new ClaudeCodeAgent({ ...config, model: 'haiku' });
+  const other = new ClaudeCodeAgent({ ...config, instructions: 'Be long.' });
   let text = '';
   const usage = await agent.run('What now?', new AbortController().signal, (delta) => { text += delta; });
   assert.equal(text, 'Looking.\n\nDone.');
   assert.deepEqual(usage, { inputTokens: 34, outputTokens: 7, cost: 0.002 });
   await agent.run('And then?', new AbortController().signal, () => undefined);
-  const [first, second] = await runs();
+  await other.run('Me too', new AbortController().signal, () => undefined);
+  const [first, second, third] = await runs();
   assert.equal(first.input, 'What now?');
   const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
   assert.equal(flag(first.args, '--tools'), '');
@@ -115,6 +117,12 @@ test('Claude Code runs headless with only the chart tools, streams text and resu
   const servers = JSON.parse(await fs.readFile(flag(first.args, '--mcp-config'), 'utf8'));
   assert.deepEqual(servers.mcpServers.openterm5, { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer secret-token' } });
   assert.equal(await fs.readFile(flag(first.args, '--append-system-prompt-file'), 'utf8'), 'Be brief.');
+  assert.notEqual(flag(third.args, '--mcp-config'), flag(first.args, '--mcp-config'));
+  assert.equal(flag(second.args, '--mcp-config'), flag(first.args, '--mcp-config'));
+  other.dispose();
+  agent.dispose();
+  for (let wait = 0; wait < 100 && await fs.access(flag(first.args, '--mcp-config')).then(() => true, () => false); wait++) await new Promise((resolve) => setTimeout(resolve, 10));
+  await assert.rejects(fs.access(flag(first.args, '--mcp-config')));
 });
 
 test('Claude Code failures are explained', { skip: isWindows }, async (t) => {
@@ -283,6 +291,37 @@ test('an ACP agent without HTTP MCP support and no bridge is refused with a reas
   const agent = new AcpAgent(config);
   t.after(() => agent.dispose());
   await assert.rejects(agent.run('hi', new AbortController().signal, () => undefined), /no stdio bridge is available/);
+});
+
+test('an ACP agent that reaches for its own tools in a session without any is stopped', { skip: isWindows }, async (t) => {
+  const script = `
+    const reply = (id, result) => out({ jsonrpc: '2.0', id, result });
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === 'initialize') {
+        const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'ignore' });
+        require('node:fs').writeFileSync('started.json', JSON.stringify({ helper: helper.pid, permission: process.env.OPENCODE_PERMISSION }));
+        reply(id, { agentCapabilities: { mcpCapabilities: { http: true } } });
+      }
+      if (method === 'session/new') reply(id, { sessionId: 's' });
+      if (method === 'session/prompt') {
+        out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 'c', title: 'Read .env', kind: 'read' } } });
+        setTimeout(() => reply(id, { stopReason: 'end_turn' }), 200);
+      }
+    });`;
+  const { config } = await fakeCli(t, script);
+  const strict = new AcpAgent({ ...config, isToolless: true });
+  const usual = new AcpAgent(config);
+  t.after(() => { strict.dispose(); usual.dispose(); });
+  await assert.rejects(strict.run('hi', new AbortController().signal, () => undefined), /tool of its own/);
+  const started = async () => JSON.parse(await fs.readFile(path.join(config.cwd, 'started.json'), 'utf8')) as { helper: number; permission?: string };
+  const { helper, permission } = await started();
+  assert.equal(JSON.parse(permission!).bash, 'deny');
+  const isRunning = async () => { try { process.kill(helper, 0); return !/^State:\s+Z/m.test(await fs.readFile(`/proc/${helper}/status`, 'utf8').catch(() => '')); } catch { return false; } };
+  for (let wait = 0; wait < 200 && await isRunning(); wait++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(await isRunning(), false);
+  assert.equal(await usual.run('hi', new AbortController().signal, () => undefined), null);
+  assert.equal((await started()).permission, undefined);
 });
 
 test('an ACP agent that exits explains why', { skip: isWindows }, async (t) => {

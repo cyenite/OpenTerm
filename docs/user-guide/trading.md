@@ -152,13 +152,22 @@ them (or double-click the row), **Hide** to hide it or **Remove** to remove it. 
 removes them all. Volume-based indicators use tick volume.
 
 **Your own Pine scripts.** Open Indicators, then **My scripts**. **New script** opens an editor with a
-small script to start from, and **Import script** takes a TradingView link or pasted code. OpenTerm
+small script to start from, **Create with AI** writes one from your description, and **Import script** takes a TradingView link or pasted code. OpenTerm
 runs Pine Script v5 and v6 indicators, not strategies.
 
-- The editor checks the script each time you pause and lists what it finds under the code. Click a
-  problem to go to its line. An **Error** has to be fixed before the script can be saved. A **Warning**
+- The editor checks the script each time you pause, underlines what it finds and lists it under the code
+  with what to do about it. Click a problem to go to its line. Where the fix is clear there is a button for
+  it, and **Apply fixes** does them all. Ctrl+Z takes a fix back. An **Error** has to be fixed before the script can be saved. A **Warning**
   does not: a built-in OpenTerm does not know, a drawing it cannot show yet, or a trial run on sample
-  prices that stopped. The checks run on your computer; the code is not sent anywhere.
+  prices that stopped. The checks run on your computer.
+- **Create with AI** (desktop app) asks what the indicator should show and has your AI agent write it.
+  OpenTerm runs the script to check it and sends errors back to the agent, up to three tries. You see the
+  code and the agent's notes first; **Use this script** puts it in the editor.
+- **Fix with AI** sends the script, its problems and anything you add to your agent, and shows the changes it
+  suggests. Nothing changes until you press **Use this version**. When the script has no problems the button
+  is **Change with AI**: say what should be different.
+- Your code goes to the AI agent only when you press one of these. Read what an agent wrote before you trade
+  on it: the check finds errors in the code, not mistakes in the idea.
 - **Save** (Ctrl+S) keeps the script. **Save and add to chart** also puts it on the active chart.
 - The script is listed under the name in its `indicator()` line. Change that line to rename it.
 - To change a saved script, point at its row and press the pencil. Charts that show it update when you

@@ -6,8 +6,10 @@ import { indicatorFavorites, toggleFavoriteIndicator } from '../../lib/indicator
 import { cancelPopularImport, importPopularScripts, popularCounts, popularImport, type PopularImport, type SkippedScript } from '../../lib/pine/pine-popular';
 import { importPineScript, pineScripts, removePineScripts, type PineScript } from '../../lib/pine/pine-scripts';
 import { useStore } from '../../lib/store';
+import { isWeb } from '../../lib/platform';
 import { tradingViewScript } from '../../lib/tradingview';
 import { activeChart, addIndicator, openDialog, workspace } from '../../lib/workspace';
+import { AgentMark } from '../ui/AgentMark';
 import { Glyph } from '../ui/Glyph';
 import { Icon, type IconName } from '../ui/Icon';
 import { Dialog } from './Dialog';
@@ -84,7 +86,7 @@ function ImportPanel({ onImported, onClose }: ImportPanelProps) {
         autoFocus
       />
       <div className="indicators-import-actions">
-        {error ? <span role="alert" className="is-loss">{error}</span> : <span className="is-muted">Each script keeps its author's licence and stays on this computer.</span>}
+        {error ? <span role="alert" className="is-loss">{error}</span> : <span className="is-muted">Each script keeps its author's licence and is stored on this computer.</span>}
         {onClose && <button type="button" onClick={onClose}>Cancel</button>}
         <button className="is-primary" type="submit" disabled={!text.trim() || isBusy}>{isBusy ? 'Importing…' : isLink(text) ? 'Import from TradingView' : 'Import'}</button>
       </div>
@@ -320,6 +322,7 @@ export function IndicatorsDialog({ initialSection }: IndicatorsDialogProps) {
               <div className="indicators-bar-row indicators-toolbar">
                 {!isScriptsImportShown && <button type="button" onClick={() => setIsImporting(true)}>Import script</button>}
                 <button type="button" onClick={() => openDialog({ kind: 'pineEditor' })}><Icon name="plus" size={14} /> New script</button>
+                {!isWeb && <button type="button" onClick={() => openDialog({ kind: 'pineEditor', isDescribed: true })}><AgentMark size={14} /> Create with AI</button>}
               </div>
             )}
             {isScriptsImportShown && <ImportPanel onImported={onImported} {...(counts.scripts ? { onClose: () => setIsImporting(false) } : {})} />}

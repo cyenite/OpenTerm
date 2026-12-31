@@ -10,8 +10,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Create a Pine indicator with AI.** In **Indicators > My scripts**, **Create with AI** takes a description
+  and has your connected AI agent write the script. It is checked in OpenTerm's Pine engine, and errors go back to
+  the agent, up to three tries. You read the script before it goes into the editor. Desktop app only.
+- **Fix with AI in the Pine editor.** Sends the script and its problems to your agent and shows its version as a
+  list of changes to use or discard. With no problems it is **Change with AI**: say what you want different.
+- **The Pine editor colours the code and underlines problems where they are.** Each problem says how to fix it.
+  Many have a button that does it, such as a missing bracket, `&&` for `and`, `sma` for `ta.sma` or a misspelled
+  name, and **Apply fixes** does them all at once. Ctrl+Z takes any of them back.
 - **Indicator names can be hidden.** Chart Settings > Status line has **Indicator names**, next to the values
   and arguments, and the phone's chart settings have it too. A hidden name shows when you point at its values. (#169)
+
+### Security
+
+- **A Pine script can no longer pass as Pine and run as JavaScript.** Text after the number on the `//@version`
+  line got past OpenTerm's check while the engine ran the script as plain JavaScript. Such scripts are now refused,
+  including ones already imported; the editor has a button that corrects the line.
+- **Claude Code sessions no longer share their setup files,** so two at once cannot pick up each other's
+  instructions or access.
 
 ### Fixed
 

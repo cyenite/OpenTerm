@@ -54,7 +54,10 @@ connection that stays on this computer and lasts while the app runs:
 - Codex runs read-only, with its shell, browser, computer use, apps, plugins and sub-agents
   switched off, and without your `config.toml` (it keeps your sign-in).
 - An ACP agent is offered no files or terminal, and anything it asks to run other than OpenTerm's
-  chart tools is refused.
+  chart tools is refused. It keeps tools of its own, though, and may use some without asking. When it
+  writes or fixes a script in the script editor, OpenCode runs with all its tools denied. Any other
+  agent is stopped when it uses one, which can be too late to prevent it, so OpenTerm asks before it
+  sends an ACP agent a script. Send only scripts you trust.
 
 Each conversation keeps the agent's context until **New chat** or a change of agent.
 
@@ -144,7 +147,8 @@ trading plan". It works the way a full-time trader builds a playbook:
   errors before anything is saved. The finished script appears under **My scripts** in the
   Indicators dialog and on the chart, where you can change its inputs or remove it like any other.
   When you ask for changes, the agent replaces the script it wrote rather than adding another; it
-  never changes scripts you imported.
+  never changes scripts you imported. You can also start from the script editor: see
+  [Create with AI and Fix with AI](trading.md).
 - **Price alerts.** Ask the agent to watch a level and it adds an alert on the bid (or ask) to your
   Price Alerts list, for the logged-in account's symbols, data feed symbols and synthetic symbols. Remove it there as
   usual.

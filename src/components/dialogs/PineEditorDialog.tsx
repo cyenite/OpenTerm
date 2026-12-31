@@ -1,12 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { feedSymbol } from '../../../shared/feeds';
+import { agentLabel, agentStore, isAgentConnected, setAgentSettingsOpen } from '../../lib/agent/agent';
 import { confirmAction } from '../../lib/confirm';
-import { indentAfter, newPineSource, offsetOf, PINE_INDENT } from '../../lib/pine/pine-editing';
-import type { PineFinding } from '../../lib/pine/pine-lint';
-import { lintPine } from '../../lib/pine/pine-runtime';
+import { applyEdits } from '../../lib/pine/pine-edits';
+import { newPineSource } from '../../lib/pine/pine-editing';
+import { finding, type PineFinding, type PineFix } from '../../lib/pine/pine-lint';
+import { draftPine, type CheckedDraft, type PineJob } from '../../lib/pine/pine-draft';
+import { lintPine, pineNames } from '../../lib/pine/pine-runtime';
 import { pineScripts, pineScriptSource, pineStudyType, saveOwnPineScript } from '../../lib/pine/pine-scripts';
+import { isWeb } from '../../lib/platform';
 import { useStore } from '../../lib/store';
 import { activeChart, addIndicator, closeDialog, openDialog, workspace } from '../../lib/workspace';
+import { AskBar } from '../pine/AskBar';
+import { BriefPanel } from '../pine/BriefPanel';
+import { CodeField, type CodeChange, type CodeTarget } from '../pine/CodeField';
+import { DraftReview } from '../pine/DraftReview';
+import { ProblemList } from '../pine/ProblemList';
 import { Glyph } from '../ui/Glyph';
 import { Dialog } from './Dialog';
 
@@ -27,7 +36,7 @@ interface PineLint {
 
 const lintOf = async (source: string): Promise<PineLint> => ({
   source,
-  findings: await lintPine(source).catch((error: unknown): PineFinding[] => [{ severity: 'warning', text: messageOf(error), line: null, column: null }]),
+  findings: await lintPine(source).catch((error: unknown) => [finding('warning', messageOf(error))]),
 });
 
 // Checks the script after each pause in typing, one check at a time: a slow script must not fill
@@ -53,11 +62,6 @@ function usePineLint(source: string | null): [PineLint | null, (lint: PineLint) 
   return [lint, setLint];
 }
 
-interface CodeTarget {
-  readonly line: number;
-  readonly column: number;
-}
-
 interface LintTagProps {
   lint: PineLint | null;
   isBehind: boolean;
@@ -70,136 +74,44 @@ function LintTag({ lint, isBehind }: LintTagProps) {
   return <span className={`tag${count ? tone : ''}`} role="status">{text}</span>;
 }
 
-interface ProblemListProps {
-  findings: readonly PineFinding[];
-  onGoTo: (target: CodeTarget) => void;
-}
-
-function ProblemList({ findings, onGoTo }: ProblemListProps) {
-  return (
-    <ul id={PROBLEMS_ID} className="pine-problems scroll" aria-label="Problems">
-      {findings.map((finding, index) => (
-        <li key={index}>
-          <button type="button" className="row tap" disabled={!finding.line} onClick={() => { if (finding.line) onGoTo({ line: finding.line, column: finding.column ?? 1 }); }}>
-            <span className={`tag ${finding.severity === 'error' ? 'is-down' : 'is-warn'}`}>{finding.severity === 'error' ? 'Error' : 'Warning'}</span>
-            <span className="pine-problem">{finding.text}</span>
-            {finding.line && <span className="is-muted">Line {finding.line}</span>}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-interface CodeFieldProps {
-  value: string;
-  // Where to put the caret; a new object goes there again.
-  target: CodeTarget | null;
-  findings: readonly PineFinding[];
-  isBusy: boolean;
-  onSave: () => void;
-  onLeave: () => void;
-  onChange: (value: string) => void;
-}
-
-// A plain textarea with line numbers. Lines do not wrap, so a number always sits by its line.
-function CodeField({ value, target, findings, isBusy, onSave, onLeave, onChange }: CodeFieldProps) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLDivElement>(null);
-  const lineCount = useMemo(() => value.split('\n').length, [value]);
-  const numbers = useMemo(() => Array.from({ length: lineCount }, (_, index) => index + 1).join('\n'), [lineCount]);
-
-  useEffect(() => {
-    const element = field.current;
-    if (!element || !target) return;
-    const offset = offsetOf(element.value, target.line, target.column);
-    element.focus();
-    element.setSelectionRange(offset, offset);
-    element.scrollTop = (target.line - 1) * parseFloat(getComputedStyle(element).lineHeight) - element.clientHeight / 2;
-  }, [target]);
-
-  // `insertText` keeps the field's own undo, which setting the value would throw away.
-  const insert = (text: string) => field.current?.ownerDocument.execCommand('insertText', false, text);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    const { value: text, selectionStart, selectionEnd } = event.currentTarget;
-    const lineStart = text.lastIndexOf('\n', selectionStart - 1) + 1;
-    if (event.nativeEvent.isComposing) return;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
-      event.preventDefault();
-      onSave();
-    } else if (event.key === 'Escape') {
-      event.stopPropagation();
-      onLeave();
-    } else if (event.ctrlKey || event.metaKey || event.altKey || isBusy) {
-      return;
-    } else if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      insert(`\n${indentAfter(text.slice(lineStart, selectionStart))}`);
-    } else if (event.key === 'Tab') {
-      event.preventDefault();
-      const isBlock = text.slice(selectionStart, selectionEnd).includes('\n');
-      if (!isBlock && !event.shiftKey) {
-        insert(PINE_INDENT);
-        return;
-      }
-      const block = text.slice(lineStart, selectionEnd);
-      const moved = block.split('\n').map((line) => (event.shiftKey ? line.replace(/^(?: {1,4}|\t)/, '') : line && PINE_INDENT + line)).join('\n');
-      if (moved === block) return;
-      event.currentTarget.setSelectionRange(lineStart, selectionEnd);
-      insert(moved);
-      if (isBlock) event.currentTarget.setSelectionRange(lineStart, lineStart + moved.length);
-    }
-  };
-
-  return (
-    <div className="pine-code">
-      <div className="pine-lines" ref={gutter} aria-hidden="true">
-        {findings.map((finding, index) => finding.line && <span key={index} className={`pine-mark is-${finding.severity}`} style={{ '--line': finding.line - 1 } as CSSProperties} />)}
-        <span className="pine-numbers">{numbers}</span>
-      </div>
-      <textarea
-        ref={field}
-        className="plain scroll"
-        wrap="off"
-        value={value}
-        readOnly={isBusy}
-        autoFocus
-        spellCheck={false}
-        autoCapitalize="off"
-        aria-label="Pine Script code"
-        aria-invalid={findings.some((finding) => finding.severity === 'error')}
-        aria-describedby={findings.length ? `${HINT_ID} ${PROBLEMS_ID}` : HINT_ID}
-        onScroll={(event) => { if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop; }}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-    </div>
-  );
-}
-
 interface PineEditorDialogProps {
   // The script to open on; without one the dialog starts a new script.
   scriptId?: string;
+  // Whether a new script starts from a description for the AI agent.
+  isDescribed?: boolean;
 }
 
-export function PineEditorDialog({ scriptId }: PineEditorDialogProps) {
+export function PineEditorDialog({ scriptId, isDescribed = false }: PineEditorDialogProps) {
   const [id, setId] = useState(scriptId ?? null);
   const [saved, setSaved] = useState(scriptId ? null : newPineSource);
   const [source, setSource] = useState(scriptId ? '' : newPineSource);
+  const [brief, setBrief] = useState('');
   const [notice, setNotice] = useState('');
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [agentStep, setAgentStep] = useState('');
+  const [agentError, setAgentError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [isDescribing, setIsDescribing] = useState(isDescribed);
   const [hasSaved, setHasSaved] = useState(false);
   const [target, setTarget] = useState<CodeTarget | null>(null);
+  const [typed, setTyped] = useState<CodeChange | null>(null);
+  const [proposal, setProposal] = useState<CheckedDraft | null>(null);
   const [lint, setLint] = usePineLint(saved === null ? null : source);
   const back = useRef<HTMLButtonElement>(null);
+  // The agent and script last allowed to go together.
+  const allowedShare = useRef('');
+  // The agent's job whose answer is still wanted.
+  const job = useRef<object | null>(null);
+  const agentView = useStore(agentStore, (state) => state.view);
   const chart = useStore(workspace, (state) => activeChart(state));
   const script = useStore(pineScripts, (state) => state.scripts.find((candidate) => candidate.id === id));
   const isCopy = script?.origin.kind === 'tradingview';
   const isChanged = saved !== null && source !== saved;
-  const isSavable = !isBusy && saved !== null && (!script || isChanged);
+  const isAgentBusy = !!agentStep;
+  const isLocked = isBusy || isAgentBusy || isDescribing || !!proposal;
+  const isBlank = !script && !isChanged;
+  const isSavable = !isLocked && saved !== null && (!script || isChanged);
   const isOnChart = !!script && !!chart?.indicators.some((indicator) => indicator.kind === pineStudyType(script.id));
 
   useEffect(() => {
@@ -215,8 +127,17 @@ export function PineEditorDialog({ scriptId }: PineEditorDialogProps) {
     return () => { isCurrent = false; };
   }, [scriptId]);
 
+  const stopAgent = () => {
+    if (!job.current) return;
+    job.current = null;
+    setAgentStep('');
+    void window.agent?.request('agent.stopPine', {}).catch(() => undefined);
+  };
+
+  useEffect(() => stopAgent, []);
+
   const leave = async (go: () => void) => {
-    const isLeaving = !isChanged || await confirmAction({
+    const isLeaving = !(isChanged || (isDescribing && brief.trim())) || await confirmAction({
       title: 'Discard your changes?',
       body: `What you wrote in ${script?.name ?? 'the new script'} since the last save will be lost.`,
       keepLabel: 'Keep editing',
@@ -227,7 +148,7 @@ export function PineEditorDialog({ scriptId }: PineEditorDialogProps) {
   };
 
   const save = async (isAdding: boolean) => {
-    if (isBusy) return;
+    if (isLocked) return;
     setIsBusy(true);
     setNotice('');
     setSaveError('');
@@ -255,12 +176,86 @@ export function PineEditorDialog({ scriptId }: PineEditorDialogProps) {
 
   const change = (value: string) => {
     setSource(value);
+    // The agent's text arrives here as well, and its notice is about that text.
+    if (value !== typed?.text) setNotice('');
+    setSaveError('');
+    setAgentError('');
+  };
+
+  const fix = (fixes: readonly PineFix[]) => setTyped({ text: applyEdits(source, fixes.flatMap((one) => one.edits)) });
+
+  // Such an agent keeps its own tools, and a script from someone else may hold instructions for it.
+  const mayShare = async () => {
+    if (agentView?.settings.provider !== 'acp') return true;
+    const share = `${agentView.settings.command}\n${source}`;
+    if (allowedShare.current === share) return true;
+    const isAllowed = await confirmAction({
+      title: `Send this script to ${agentName}?`,
+      body: `${agentName} keeps tools of its own, such as reading files and running commands, and OpenTerm cannot always stop it before it uses one. A script written by someone else could contain instructions for it. Send only scripts you trust.`,
+      keepLabel: 'Do not send',
+      goLabel: 'Send it',
+    });
+    if (isAllowed) allowedShare.current = share;
+    return isAllowed;
+  };
+
+  const askAgent = async (task: PineJob['task'], note: string) => {
+    const agent = window.agent;
+    if (!agent || isBusy || isAgentBusy || proposal) return;
+    if (task === 'repair' && !(await mayShare())) return;
+    const mine = {};
+    const isNew = task === 'write';
+    const isStopped = () => job.current !== mine;
+    job.current = mine;
     setNotice('');
     setSaveError('');
+    setAgentError('');
+    setAgentStep(isNew ? 'Getting ready.' : 'Reading the script.');
+    try {
+      const checked = isNew ? null : lint?.source === source ? lint : await lintOf(source);
+      const suggested = await draftPine({ task, note, source: isNew ? '' : source, findings: checked?.findings ?? [] }, {
+        isStopped,
+        lint: async (text) => (await lintOf(text)).findings,
+        names: pineNames,
+        onStep: (step) => { if (!isStopped()) setAgentStep(step); },
+        ask: (request) => (isStopped() ? Promise.reject(new Error('Stopped.')) : agent.request('agent.askPine', request)),
+      });
+      if (!isStopped()) setProposal(suggested);
+    } catch (error) {
+      if (!isStopped()) setAgentError(messageOf(error).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, ''));
+    } finally {
+      if (!isStopped()) {
+        job.current = null;
+        setAgentStep('');
+      }
+    }
   };
+
+  const acceptProposal = () => {
+    if (!proposal) return;
+    setTyped({ text: proposal.source });
+    setProposal(null);
+    setIsDescribing(false);
+    setNotice(`${proposal.agent}'s ${proposal.task === 'write' ? 'script' : 'version'} is in the editor. Ctrl+Z takes it back.`);
+  };
+
+  const writeMyself = () => {
+    setAgentError('');
+    setIsDescribing(false);
+    setTarget({ line: 1, column: 1 });
+  };
+
+  const connectAgent = () => void leave(() => {
+    closeDialog();
+    workspace.set({ isAgentPanelShown: true });
+    setAgentSettingsOpen(true);
+  });
 
   const hint = isOnChart ? 'Charts that show this script update when you save it.' : 'The script is listed under the name in its indicator() line.';
   const findings = lint?.findings ?? [];
+  const fixes = findings.flatMap((found) => found.fix ?? []);
+  const isBehind = lint?.source !== source;
+  const agentName = agentView && isAgentConnected(agentView) && !agentView.isSuggested ? agentLabel(agentView) : null;
   const isAddShown = !!chart && !isOnChart;
 
   return (
@@ -269,22 +264,27 @@ export function PineEditorDialog({ scriptId }: PineEditorDialogProps) {
         <div className="pine-head">
           <button ref={back} type="button" className="tbtn tap" onClick={() => void leave(() => openDialog({ kind: 'indicators', ...(hasSaved ? { section: 'scripts' as const } : {}) }))}><Glyph name="chevronLeft" /> Indicators</button>
           <h3 className="h3">{script?.name}</h3>
-          {saved !== null && <LintTag lint={lint} isBehind={lint?.source !== source} />}
-          <span id={HINT_ID} className="is-muted">Tab indents. Esc leaves the code.</span>
+          {fixes.length > 1 && !isDescribing && !proposal && <button type="button" className="tbtn tap" disabled={isBehind || isLocked} onClick={() => fix(fixes)}>Apply {fixes.length} fixes</button>}
+          {!isDescribing && saved !== null && <LintTag lint={lint} isBehind={isBehind} />}
+          <span id={HINT_ID} className="is-muted" hidden={isDescribing}>Tab indents. Esc leaves the code.</span>
         </div>
         {isCopy && <p className="callout is-plain" role="status"><span><b>This script comes from TradingView.</b> Saving makes a copy of your own in My scripts. The original and the charts that show it stay as they are.</span></p>}
         {loadError
           ? <p className="callout is-bad" role="alert"><span><b>The script's code could not be loaded.</b> {loadError}</span></p>
           : saved === null
             ? <p className="is-muted pine-loading" role="status">Loading the code.</p>
-            : <CodeField value={source} target={target} findings={findings} isBusy={isBusy} onSave={() => { if (isSavable) void save(false); }} onLeave={() => back.current?.focus()} onChange={change} />}
-        {findings.length > 0 && <ProblemList findings={findings} onGoTo={setTarget} />}
+            : <CodeField value={source} target={target} change={typed} findings={findings} isBusy={isLocked} isHidden={isDescribing || !!proposal} describedBy={findings.length ? `${HINT_ID} ${PROBLEMS_ID}` : HINT_ID} onSave={() => { if (isSavable) void save(false); }} onLeave={() => back.current?.focus()} onChange={change} />}
+        {isDescribing && !proposal && <BriefPanel brief={brief} agent={agentName} step={agentStep} onStop={stopAgent} onWrite={() => void askAgent('write', brief.trim())} onCancel={writeMyself} onChange={(text) => { setBrief(text); setAgentError(''); }} onConnect={connectAgent} />}
+        {proposal && <DraftReview source={source} proposal={proposal} onUse={acceptProposal} onDiscard={() => setProposal(null)} />}
+        {!isDescribing && !proposal && findings.length > 0 && <ProblemList id={PROBLEMS_ID} findings={findings} isFixable={!isBehind && !isLocked} onFix={fix} onGoTo={setTarget} />}
+        {!isDescribing && !proposal && !isWeb && saved !== null && <AskBar agent={agentName} step={agentStep} canAsk={!isLocked && !!source.trim()} isBlank={isBlank} hasFindings={findings.length > 0} onAsk={(note) => void askAgent('repair', note)} onStop={stopAgent} onDescribe={() => { setAgentError(''); setIsDescribing(true); }} onConnect={connectAgent} />}
+        {agentError && <p className="callout is-bad" role="alert"><span><b>{isDescribing ? 'Not written.' : 'Not fixed.'}</b> {agentError}</span></p>}
         {saveError && <p className="callout is-bad" role="alert"><span><b>Not saved.</b> {saveError}</span></p>}
-        <div className="dialog-actions pine-actions">
+        {!isDescribing && <div className="dialog-actions pine-actions">
           <span className="is-muted" role="status">{isBusy ? 'Checking the script.' : notice || hint}</span>
           <button type="button" className={isAddShown ? undefined : 'is-primary'} title="Save (Ctrl+S)" disabled={!isSavable} onClick={() => void save(false)}>{isCopy ? 'Save copy' : 'Save'}</button>
-          {isAddShown && <button type="button" className="is-primary" disabled={isBusy || saved === null} onClick={() => void save(true)}>{isSavable ? 'Save and add to chart' : 'Add to chart'}</button>}
-        </div>
+          {isAddShown && <button type="button" className="is-primary" disabled={isLocked || saved === null} onClick={() => void save(true)}>{isSavable ? 'Save and add to chart' : 'Add to chart'}</button>}
+        </div>}
       </div>
     </Dialog>
   );

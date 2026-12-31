@@ -86,7 +86,7 @@ function ActiveDialog({ dialog }: ActiveDialogProps) {
     case 'synthetics': return <SyntheticsDialog name={dialog.name} formula={dialog.formula} />;
     case 'calendar': return <EconomicCalendarDialog />;
     case 'indicators': return <IndicatorsDialog initialSection={dialog.section} />;
-    case 'pineEditor': return <PineEditorDialog scriptId={dialog.scriptId} />;
+    case 'pineEditor': return <PineEditorDialog scriptId={dialog.scriptId} isDescribed={dialog.isDescribed} />;
     case 'backtests': return <BacktestDialog />;
     case 'backtestPosition': return <BacktestPositionDialog ticket={dialog.ticket} />;
     case 'backtestOrderEdit': return <BacktestOrderEditDialog ticket={dialog.ticket} />;
