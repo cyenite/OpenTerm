@@ -5,7 +5,7 @@ import { HYPERLIQUID_STREAM, HyperliquidStream } from '../../electron/hyperliqui
 import { feedOf, listFeedMarkets } from '../../shared/feeds';
 import { OpenTermFeed } from '../../shared/openterm-feed';
 import type { AgentApi } from '../../shared/agent';
-import type { AutomationApi, AutomationMethod, AutomationMethods } from '../../shared/automation';
+import { defaultRiskPreferences, parseRiskPreferences, webRiskStorageKey, type AutomationApi, type AutomationMethod, type AutomationMethods, type RiskPreferences } from '../../shared/automation';
 import type { JournalingApi } from '../../shared/journaling';
 import type { UpdateApi } from '../../shared/updates';
 import type { TerminalApi, TerminalEvent, TerminalEvents, TerminalMethod, TerminalMethods } from '../../shared/protocol';
@@ -101,9 +101,24 @@ const unavailable = (what: string) => ({
 window.terminal = terminal;
 const calendar = new FeedCalendar(env.VITE_OPENTERM_FEED_URL || undefined);
 
-// The economic calendar is the one automation the web has: no broker, so no guards or copier.
+// Kept here for the planner, and so sync carries them on: it reads every preference, and one that
+// could not be read stopped it.
+function savedRisk(): RiskPreferences {
+  try { return parseRiskPreferences(JSON.parse(localStorage.getItem(webRiskStorageKey) ?? '{}')); } catch { return defaultRiskPreferences; }
+}
+
+function saveRisk(value: unknown): RiskPreferences {
+  const risk = parseRiskPreferences(value);
+  localStorage.setItem(webRiskStorageKey, JSON.stringify(risk));
+  return risk;
+}
+
+// The economic calendar and the risk settings are the automation the web has: no broker, so no
+// guards or copier.
 const automation: AutomationApi = {
-  request: async <M extends AutomationMethod>(method: M) => {
+  request: async <M extends AutomationMethod>(method: M, params: AutomationMethods[M][0]) => {
+    if (method === 'preferences.risk') return savedRisk() as AutomationMethods[M][1];
+    if (method === 'preferences.setRisk') return saveRisk(params) as AutomationMethods[M][1];
     if (method === 'news.week') return calendar.week() as Promise<AutomationMethods[M][1]>;
     if (method === 'news.refresh') return calendar.refresh() as Promise<AutomationMethods[M][1]>;
     if (method === 'news.view') return calendar.view() as AutomationMethods[M][1];

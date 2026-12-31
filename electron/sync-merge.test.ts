@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, SyncShape } from '../shared/sync';
+import { mapOrderKey, type Json, type SyncShape } from '../shared/sync';
 import { HybridClock, isHlc } from './sync-clock';
 import { fromEntries, mergeRecords, parseSyncedRecord, pruneTombstones, recordPlain, stampRecord, type SyncedRecord } from './sync-merge';
 
@@ -52,7 +52,7 @@ test('edits to different entries merge cleanly', () => {
   const base = edit('map', undefined, { d1: 'line', d2: 'box' }, a)!;
   const local = edit('map', base, { d1: 'line moved', d2: 'box' }, a);
   const remote = edit('map', base, { d1: 'line', d2: 'box', d3: 'fib' }, b);
-  const result = mergeRecords('map', base, local, remote, () => a.tick());
+  const result = mergeRecords('map', base, local, remote);
   assert.deepEqual(recordPlain('map', result.merged), { d1: 'line moved', d2: 'box', d3: 'fib' });
   assert.deepEqual(result.conflicts, []);
 });
@@ -63,7 +63,7 @@ test('the same entry edited on both sides goes to the newer edit and reports the
   const local = edit('fields', base, { color: 'blue' }, a);
   advance();
   const remote = edit('fields', base, { color: 'green' }, b);
-  const result = mergeRecords('fields', base, local, remote, () => a.tick());
+  const result = mergeRecords('fields', base, local, remote);
   assert.deepEqual(recordPlain('fields', result.merged), { color: 'green' });
   assert.deepEqual(result.conflicts, [{ entry: 'color', winner: 'remote', loser: 'blue' }]);
 });
@@ -74,15 +74,15 @@ test('an edit racing a delete goes to the newer one, both for entries and whole 
   const deleted = edit('map', base, {}, a);
   advance();
   const edited = edit('map', base, { d1: 'line moved' }, b);
-  assert.deepEqual(recordPlain('map', mergeRecords('map', base, deleted, edited, () => a.tick()).merged), { d1: 'line moved' });
+  assert.deepEqual(recordPlain('map', mergeRecords('map', base, deleted, edited).merged), { d1: 'line moved' });
 
   const removedRecord = edit('map', base, undefined, a);
-  const record = mergeRecords('map', base, removedRecord, edited, () => a.tick());
+  const record = mergeRecords('map', base, removedRecord, edited);
   assert.deepEqual(recordPlain('map', record.merged), { d1: 'line moved' });
   assert.deepEqual(record.conflicts, [{ entry: null, winner: 'remote', loser: null }]);
   advance();
   const lateRemoval = edit('map', base, undefined, a);
-  const removal = mergeRecords('map', base, lateRemoval, edited, () => a.tick());
+  const removal = mergeRecords('map', base, lateRemoval, edited);
   assert.equal(recordPlain('map', removal.merged), undefined);
   assert.deepEqual(removal.conflicts, [{ entry: null, winner: 'local', loser: { d1: 'line moved' } }]);
 });
@@ -93,7 +93,7 @@ test('a set keeps a member one side added while the other removed it', () => {
   const removed = edit('set', base, [], a);
   advance();
   const readded = edit('set', edit('set', base, [], b), ['rsi', 'macd'], b);
-  assert.deepEqual(recordPlain('set', mergeRecords('set', base, removed, readded, () => a.tick()).merged), ['macd', 'rsi']);
+  assert.deepEqual(recordPlain('set', mergeRecords('set', base, removed, readded).merged), ['macd', 'rsi']);
 });
 
 test('lists keep the newer order plus the other side\'s additions and removals', () => {
@@ -102,7 +102,7 @@ test('lists keep the newer order plus the other side\'s additions and removals',
   const local = edit('list', base, ['L1', 'L3', 'L4'], a);
   advance();
   const remote = edit('list', base, ['L3', 'L2', 'L1'], b);
-  const result = mergeRecords('list', base, local, remote, () => a.tick());
+  const result = mergeRecords('list', base, local, remote);
   assert.deepEqual(recordPlain('list', result.merged), ['L3', 'L1', 'L4']);
   assert.notEqual(result.merged!.entries[''].hlc, remote!.entries[''].hlc);
 });
@@ -113,7 +113,7 @@ test('text both sides changed keeps the remote version and copies the local one'
   advance();
   const local = edit('text', base, { name: 'RSI', source: 'v2 local' }, a);
   const remote = edit('text', base, { name: 'RSI', source: 'v2 remote' }, b);
-  const result = mergeRecords('text', base, local, remote, () => a.tick());
+  const result = mergeRecords('text', base, local, remote);
   assert.deepEqual(recordPlain('text', result.merged), { name: 'RSI', source: 'v2 remote' });
   assert.deepEqual(result.copies, [{ name: 'RSI', source: 'v2 local' }]);
 });
@@ -121,7 +121,7 @@ test('text both sides changed keeps the remote version and copies the local one'
 test('identical edits on both sides are not conflicts', () => {
   const { a, b } = clocks();
   const base = edit('fields', undefined, { x: 1 }, a)!;
-  const result = mergeRecords('fields', base, edit('fields', base, { x: 2 }, a), edit('fields', base, { x: 2 }, b), () => a.tick());
+  const result = mergeRecords('fields', base, edit('fields', base, { x: 2 }, a), edit('fields', base, { x: 2 }, b));
   assert.deepEqual(result.conflicts, []);
   assert.deepEqual(recordPlain('fields', result.merged), { x: 2 });
 });
@@ -134,7 +134,7 @@ test('pruned tombstones read as old deletions', () => {
   const cut = a.tick();
   const pruned = pruneTombstones(remote, cut);
   assert.equal(pruned.entries.d1, undefined);
-  assert.deepEqual(recordPlain('map', mergeRecords('map', base, base, pruned, () => a.tick()).merged), { d2: 2 });
+  assert.deepEqual(recordPlain('map', mergeRecords('map', base, base, pruned).merged), { d2: 2 });
 });
 
 test('records read from the remote are checked', () => {
@@ -161,7 +161,7 @@ test('random edits on three replicas converge on the newest edit of every key', 
     const sync = (replica: (typeof replicas)[number]) => {
       const local = stampRecord('map', replica.base, replica.plain, () => replica.clock.tick());
       for (const [key, entry] of Object.entries(local?.entries ?? {})) if ((newest.get(key)?.hlc ?? '') < entry.hlc) newest.set(key, entry);
-      const result = mergeRecords('map', replica.base, local, remote, () => replica.clock.tick());
+      const result = mergeRecords('map', replica.base, local, remote);
       for (const entry of Object.values(result.merged?.entries ?? {})) replica.clock.observe(entry.hlc);
       remote = result.merged;
       replica.base = remote;
@@ -185,4 +185,45 @@ test('random edits on three replicas converge on the newest edit of every key', 
 test('an entry key that would set a prototype is refused when a record is read', () => {
   const hlc = '1800000000000.0000.a';
   assert.throws(() => parseSyncedRecord(JSON.parse(`{"entries": {"__proto__": {"hlc": "${hlc}", "value": 1}}}`)), /not allowed/);
+});
+
+test('one drawing moved on one side and recoloured on the other keeps both, with no conflict', () => {
+  const { a, b, advance } = clocks();
+  const line = { id: 'd1', locked: false, anchors: [{ price: 1 }], style: { lineColor: 'blue', lineWidth: 1 } };
+  const base = edit('map', undefined, { d1: line }, a)!;
+  advance();
+  const local = edit('map', base, { d1: { ...line, anchors: [{ price: 2 }], style: { lineColor: 'blue', lineWidth: 3 } } }, a);
+  advance();
+  const remote = edit('map', base, { d1: { ...line, style: { lineColor: 'red', lineWidth: 1 }, text: 'Entry' } }, b);
+  const both = { d1: { ...line, anchors: [{ price: 2 }], style: { lineColor: 'red', lineWidth: 3 }, text: 'Entry' } };
+  for (const [mine, theirs] of [[local, remote], [remote, local]]) {
+    const { conflicts, merged } = mergeRecords('map', base, mine, theirs);
+    assert.deepEqual(recordPlain('map', merged), both);
+    assert.deepEqual(conflicts, []);
+    assert.ok(merged!.entries.d1.hlc > remote!.entries.d1.hlc, 'the combination is newer than either side');
+  }
+});
+
+test('the same part of a drawing changed on both sides goes to the newer edit, and the rest of both stays', () => {
+  const { a, b, advance } = clocks();
+  const base = edit('map', undefined, { d1: { price: 1, color: 'blue' } }, a)!;
+  advance();
+  const older = edit('map', base, { d1: { price: 2, color: 'red' } }, a);
+  advance();
+  const newer = edit('map', base, { d1: { price: 3, color: 'blue' } }, b);
+  const { conflicts, merged } = mergeRecords('map', base, older, newer);
+  assert.deepEqual(recordPlain('map', merged), { d1: { price: 3, color: 'red' } });
+  assert.equal(conflicts.length, 1);
+});
+
+test('drawings added on both sides both take a place in the order', () => {
+  const { a, b, advance } = clocks();
+  const base = edit('map', undefined, { x: 1, [mapOrderKey]: ['x'] }, a)!;
+  advance();
+  const local = edit('map', base, { x: 1, y: 2, [mapOrderKey]: ['x', 'y'] }, a);
+  advance();
+  const remote = edit('map', base, { z: 3, [mapOrderKey]: ['z'] }, b);
+  const { conflicts, merged } = mergeRecords('map', base, local, remote);
+  assert.deepEqual(recordPlain('map', merged), { y: 2, z: 3, [mapOrderKey]: ['z', 'y'] });
+  assert.deepEqual(conflicts, []);
 });

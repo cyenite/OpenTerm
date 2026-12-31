@@ -1,8 +1,8 @@
-import { isSameJson, isSyncKind, recordKey, splitRecordKey, syncKindInfo, syncKinds, type Json, type SyncKind, type SyncSourceChange } from '../shared/sync';
+import { isSameJson, isSyncKind, recordKey, splitRecordKey, syncKindInfo, syncKinds, type Json, type SyncKind, type SyncKindChange, type SyncSourceChange } from '../shared/sync';
 import { hlcAt, HybridClock } from './sync-clock';
 import { decodePayload, encodePayload, envelopeHash, MAX_ENVELOPE_BYTES, objectPath, open, recordCipherKey, seal, type SyncKeys } from './sync-crypto';
 import { emptyManifest, MANIFEST_PATH, openManifest, sealManifest, SyncIntegrityError, type Manifest, type ManifestDevice, type ManifestEntry } from './sync-manifest';
-import { hasUnsafeKey, mergeRecords, parseSyncedRecord, preferRemote, pruneTombstones, recordPlain, stampRecord, type MergeConflict, type SyncedRecord } from './sync-merge';
+import { hasUnsafeKey, mergeRecords, parseSyncedRecord, preferRemote, pruneTombstones, recordPlain, stampRecord, type MergeConflict, type MergeResult, type SyncedRecord } from './sync-merge';
 
 const TOMBSTONE_LIFETIME_MS = 180 * 86_400_000;
 const MAX_ATTEMPTS = 5;
@@ -39,15 +39,35 @@ export type SourceChange = SyncSourceChange;
 // having its values read as invalid or missing.
 export class SyncSourceUnavailableError extends Error {}
 
+// A store was edited after its snapshot was taken, so applying onto it would lose that edit.
+export class SyncSourceChangedError extends Error {}
+
+export type SourceSnapshots = ReadonlyMap<SyncKind, Readonly<Record<string, Json>>>;
+
+// What the stores held when this copy of the app stopped syncing, or opened without syncing, while
+// another copy synced in its place. Cleared once the edits made here since are taken over.
+export interface LeftSources {
+  snapshots: SourceSnapshots | null;
+}
+
+// Sources whose changes are written together: all of them, or none when one fails or was edited.
+export interface SourceGroup {
+  apply(changes: readonly SyncKindChange[]): Promise<void>;
+}
+
 export interface SyncSource {
   readonly kind: SyncKind;
   // The device shows this kind and never edits it, so a copy it lost or could not read is filled in
   // again instead of being taken for a deletion.
   readonly isReadOnly?: boolean;
+  // The device edits what is inside these records and never adds or removes one, so one missing from
+  // its copy is filled in again, and one the synced data does not have is dropped.
+  readonly hasFixedRecords?: boolean;
   snapshot(): Promise<Readonly<Record<string, Json>>>;
   // Throws (or rejects) when a value would be unsafe to apply under that id; it never changes the value.
   validate(value: Json, id: string): void | Promise<void>;
   apply(change: SourceChange): Promise<void>;
+  readonly group?: SourceGroup;
 }
 
 export interface SyncState {
@@ -78,6 +98,7 @@ export interface SyncEngineDeps {
   readonly store: SyncStateStore;
   readonly device: SyncDevice;
   readonly sources: readonly SyncSource[];
+  readonly left?: LeftSources;
   readonly now?: () => number;
   readonly pause?: (ms: number) => Promise<void>;
 }
@@ -130,12 +151,33 @@ const isAlive = (record: SyncedRecord | undefined) => !!record && !record.delete
 const removedItems = (from: SyncedRecord | undefined, to: SyncedRecord | undefined) =>
   !from || from.deletedHlc ? 0 : Object.entries(from.entries).filter(([key, entry]) => !entry.isDeleted && (!to || !!to.deletedHlc || !!to.entries[key]?.isDeleted)).length;
 
+// Below every stamp a clock gives out.
+const EARLIEST = hlcAt(0);
+
+// The edits between two pictures of a store, made on what is recorded now. The first picture may be
+// older than the record: whatever is the same in both pictures is not an edit.
+function takeOver(source: SyncSource, baseline: SyncedRecord | undefined, before: Json | undefined, current: Json | undefined, tick: () => string): Pick<MergeResult, 'copies' | 'merged'> {
+  const unedited = { copies: [], merged: baseline };
+  if (!baseline || source.isReadOnly || isSameJson(before, current)) return unedited;
+  if (source.hasFixedRecords && (current === undefined || !isAlive(baseline))) return unedited;
+  const { shape } = syncKindInfo(source.kind);
+  const since = stampRecord(shape, baseline, before, () => EARLIEST);
+  const local = stampRecord(shape, since, current, tick);
+  return mergeRecords(shape, since, local, baseline);
+}
+
+function stampLocal(source: SyncSource, baseline: SyncedRecord | undefined, current: Json | undefined, tick: () => string): SyncedRecord | undefined {
+  if (source.hasFixedRecords && (current === undefined || !isAlive(baseline))) return baseline;
+  return stampRecord(syncKindInfo(source.kind).shape, baseline, current, tick);
+}
+
 export class SyncEngine {
   private readonly clock: HybridClock;
   private readonly now: () => number;
   private readonly pause: (ms: number) => Promise<void>;
   private readonly sources: ReadonlyMap<SyncKind, SyncSource>;
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly left: LeftSources;
   // The head the last sync in this process ended on, when it left nothing unread.
   private syncedHead: string | null = null;
   // Envelopes of a push that has not landed yet. Sealing draws a fresh nonce, so a retry that sealed
@@ -145,6 +187,7 @@ export class SyncEngine {
 
   constructor(private readonly deps: SyncEngineDeps) {
     this.now = deps.now ?? Date.now;
+    this.left = deps.left ?? { snapshots: null };
     this.clock = new HybridClock(deps.device.id, this.now);
     this.pause = deps.pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     // Kinds apply in declaration order, whatever order the sources came in.
@@ -156,31 +199,38 @@ export class SyncEngine {
   // means the newer edit even for a computer that was offline. Call it shortly after any store
   // changes; it needs no network.
   recordLocalChanges(): Promise<number> {
-    return this.exclusive(async () => {
-      const state = await this.deps.store.load() ?? emptyState();
-      if (state.clock) this.clock.observe(state.clock);
-      if (state.isApplying) return 0;
-      const pending: Record<string, SyncedRecord> = { ...state.pending };
-      let count = 0;
-      for (const [kind, source] of this.sources) {
-        if (source.isReadOnly) continue;
-        const { shape } = syncKindInfo(kind);
-        const snapshot = await source.snapshot();
-        const keys = new Set([...Object.keys(state.bases), ...Object.keys(state.pending)].filter((key) => splitRecordKey(key).kind === kind));
-        for (const id of Object.keys(snapshot)) keys.add(recordKey(kind, id));
-        for (const key of keys) {
-          const current = snapshot[splitRecordKey(key).id];
-          if (current !== undefined && !await this.isValidPlain(source, current, splitRecordKey(key).id)) continue;
-          const baseline = state.pending[key] ?? state.bases[key];
-          const stamped = stampRecord(shape, baseline, current, () => this.clock.tick());
-          if (stamped === baseline || !stamped) continue;
-          pending[key] = stamped;
-          count += 1;
-        }
+    return this.exclusive(async () => (await this.recordEdits()).count);
+  }
+
+  // Records the last edits before another copy of the app syncs in this one's place, and returns what
+  // the stores held just then: whatever is edited after it counts when this copy syncs again.
+  leave(): Promise<SourceSnapshots> {
+    return this.exclusive(async () => (await this.recordEdits()).snapshots);
+  }
+
+  private async recordEdits(): Promise<{ readonly count: number; readonly snapshots: SourceSnapshots }> {
+    const state = await this.settledState();
+    const snapshots = new Map<SyncKind, Readonly<Record<string, Json>>>();
+    const pending: Record<string, SyncedRecord> = { ...state.pending };
+    let count = 0;
+    for (const [kind, source] of this.sources) {
+      if (source.isReadOnly) continue;
+      const snapshot = await source.snapshot();
+      snapshots.set(kind, snapshot);
+      const keys = new Set([...Object.keys(state.bases), ...Object.keys(state.pending)].filter((key) => splitRecordKey(key).kind === kind));
+      for (const id of Object.keys(snapshot)) keys.add(recordKey(kind, id));
+      for (const key of keys) {
+        const current = snapshot[splitRecordKey(key).id];
+        if (current !== undefined && !await this.isValidPlain(source, current, splitRecordKey(key).id)) continue;
+        const baseline = state.pending[key] ?? state.bases[key];
+        const stamped = stampLocal(source, baseline, current, () => this.clock.tick());
+        if (stamped === baseline || !stamped) continue;
+        pending[key] = stamped;
+        count += 1;
       }
-      if (count) await this.deps.store.save({ ...state, pending, clock: this.clock.last });
-      return count;
-    });
+    }
+    if (count) await this.deps.store.save({ ...state, pending, clock: this.clock.last });
+    return { count, snapshots };
   }
 
   sync(options: SyncOptions = {}): Promise<SyncOutcome> {
@@ -269,15 +319,18 @@ export class SyncEngine {
   }
 
   private async syncNow(options: SyncOptions): Promise<SyncOutcome> {
-    let state = await this.deps.store.load() ?? emptyState();
-    if (state.clock) this.clock.observe(state.clock);
-    if (state.isApplying) state = await this.finishApply(state);
+    let state = await this.settledState();
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       if (attempt) await this.pause(2 ** attempt * 250 + Math.random() * 250);
       const head = await this.deps.remote.head();
       const isUnchanged = head !== null && head === state.head && !!state.manifest && !this.hasUnreadRecords(state);
       const view = isUnchanged ? { head: head!, manifest: state.manifest!, records: state.bases, invalid: new Set<string>() } : await this.pull(head, state, options);
-      const outcome = await this.reconcile(state, view, options);
+      let outcome: Awaited<ReturnType<SyncEngine['reconcile']>>;
+      try { outcome = await this.reconcile(state, view, options); }
+      catch (error) {
+        if (error instanceof SyncSourceChangedError) continue;
+        throw error;
+      }
       if (outcome.status !== 'retry') return outcome.status === 'synced' ? outcome.outcome : outcome;
       state = outcome.state;
     }
@@ -372,10 +425,10 @@ export class SyncEngine {
         const base = state.bases[key];
         const current = snapshot[id];
         if (current !== undefined && !source.isReadOnly && !await this.isValidPlain(source, current, id)) { skipped.add(key); continue; }
-        const local = isDiscarded ? base : stampRecord(shape, state.pending[key] ?? base, current, tick);
+        const local = isDiscarded ? base : stampLocal(source, state.pending[key] ?? base, current, tick);
         const remote = view.records[key];
-        const isFirstMeeting = !!options.isRemotePreferred && !base && !!local && !!remote && !local.deletedHlc && !remote.deletedHlc;
-        const result = isFirstMeeting ? preferRemote(shape, local, remote, tick) : mergeRecords(shape, base, local, remote, tick);
+        const isFirstMeeting = (!!options.isRemotePreferred || state.head === null) && !base && !!local && !!remote && !local.deletedHlc && !remote.deletedHlc;
+        const result = isFirstMeeting ? preferRemote(shape, local, remote, tick) : mergeRecords(shape, base, local, remote);
         let next = result.merged;
         // Each side was checked on its own; the merge of two valid values can still break a limit
         // (more lists than allowed, no list at all). Then the remote's stays, rather than an apply
@@ -392,7 +445,7 @@ export class SyncEngine {
         if (isAlive(remote)) counts.remoteAlive += 1;
         conflicts.push(...result.conflicts.map((conflict) => ({ ...conflict, key })));
         for (const copy of result.copies) {
-          const copyKey = recordKey(kind, `${id}~conflict~${this.deps.device.id}~${this.now()}`);
+          const copyKey = recordKey(kind, this.copyId(id));
           merged[copyKey] = stampRecord(shape, undefined, copy, tick)!;
           toPush.add(copyKey);
           copies.push(copyKey);
@@ -413,11 +466,14 @@ export class SyncEngine {
           counts.items = Math.max(counts.items, removedItems(base, local));
         }
       }
-      const isEmptied = counts.total >= MASS_EMPTY_FROM && !Object.keys(snapshot).length && !isDiscarded;
+      // Its records are another device's, whose user was asked already. A lost copy here is filled in
+      // again, so what is missing from one was removed on purpose.
+      const isOwnedElsewhere = !!source.isReadOnly || !!source.hasFixedRecords;
+      const isEmptied = counts.total >= MASS_EMPTY_FROM && !Object.keys(snapshot).length && !isDiscarded && !isOwnedElsewhere;
       const isMass = (removed: number) => removed > MASS_RECORDS && removed / Math.max(counts.total, 1) > MASS_SHARE;
-      const isLocalMass = isEmptied || isMass(counts.local) || (counts.items > MASS_ITEMS && !isDiscarded);
+      const isLocalMass = isEmptied || isMass(counts.local) || (counts.items > MASS_ITEMS && !isDiscarded && !isOwnedElsewhere);
       if (isLocalMass && !options.isLocalMassChangeAllowed) mass.push({ kind, side: 'local', removed: Math.max(counts.local, counts.items), total: counts.total });
-      if (counts.total >= MASS_EMPTY_FROM && counts.remote > 0 && !counts.remoteAlive) mass.push({ kind, side: 'remote', removed: counts.remote, total: counts.total });
+      if (!isOwnedElsewhere && counts.total >= MASS_EMPTY_FROM && counts.remote > 0 && !counts.remoteAlive) mass.push({ kind, side: 'remote', removed: counts.remote, total: counts.total });
       if (change.deletes.length || Object.keys(change.upserts).length) {
         changes.set(kind, change);
         inverse.set(kind, undo);
@@ -460,38 +516,102 @@ export class SyncEngine {
   private async applyChanges(previous: SyncState, next: SyncState, changes: ReadonlyMap<SyncKind, SourceChange>, inverse: ReadonlyMap<SyncKind, SourceChange>): Promise<void> {
     if (!changes.size) return;
     await this.deps.store.save({ ...next, isApplying: true });
-    const applied: SyncKind[] = [];
+    const applied: SyncKindChange[] = [];
     try {
-      for (const [kind, change] of changes) {
-        await this.sources.get(kind)!.apply(change);
-        applied.push(kind);
+      for (const batch of this.batches(changes)) {
+        await batch.apply();
+        applied.push(...batch.changes);
       }
     } catch (error) {
-      for (const kind of applied.reverse()) await this.sources.get(kind)!.apply(inverse.get(kind)!).catch(() => undefined);
+      for (const batch of this.batches(new Map(applied.map(({ kind }) => [kind, inverse.get(kind)!])))) await batch.apply().catch(() => undefined);
       await this.deps.store.save(previous);
       throw error;
     }
     await this.deps.store.save({ ...next, isApplying: false });
   }
 
-  private async finishApply(state: SyncState): Promise<SyncState> {
-    for (const [kind, source] of this.sources) {
-      const { shape } = syncKindInfo(kind);
-      const snapshot = await source.snapshot();
-      const change = { upserts: {} as Record<string, Json>, deletes: [] as string[] };
-      const keys = new Set([...Object.keys(state.bases), ...Object.keys(state.pending)].filter((key) => splitRecordKey(key).kind === kind));
-      for (const key of keys) {
-        const { id } = splitRecordKey(key);
-        const target = recordPlain(shape, state.pending[key] ?? state.bases[key]);
-        if (isSameJson(target, snapshot[id])) continue;
-        if (target === undefined) change.deletes.push(id);
-        else change.upserts[id] = target;
-      }
-      if (change.deletes.length || Object.keys(change.upserts).length) await source.apply(change);
+  private batches(changes: ReadonlyMap<SyncKind, SourceChange>): { readonly changes: readonly SyncKindChange[]; readonly apply: () => Promise<void> }[] {
+    const byTarget = new Map<SourceGroup | SyncSource, SyncKindChange[]>();
+    for (const [kind, change] of changes) {
+      const source = this.sources.get(kind)!;
+      const target = source.group ?? source;
+      byTarget.set(target, [...byTarget.get(target) ?? [], { kind, change }]);
     }
-    const finished = { ...state, isApplying: false };
-    await this.deps.store.save(finished);
-    return finished;
+    return [...byTarget.values()].map((batch) => {
+      const source = this.sources.get(batch[0].kind)!;
+      return { changes: batch, apply: () => source.group ? source.group.apply(batch) : source.apply(batch[0].change) };
+    });
+  }
+
+  // The state with nothing half-done: an apply a crash cut short is finished, and what was edited
+  // here while another copy of the app synced is recorded on top of what that one left.
+  private async settledState(): Promise<SyncState> {
+    const state = await this.deps.store.load();
+    if (state?.clock) this.clock.observe(state.clock);
+    const settled = state && (state.isApplying || this.left.snapshots) ? await this.settle(state) : state;
+    this.left.snapshots = null;
+    return settled ?? emptyState();
+  }
+
+  private async settle(state: SyncState): Promise<SyncState> {
+    const tick = () => this.clock.tick();
+    const since = new Map(this.left.snapshots ?? []);
+    let current = state;
+    for (let attempt = 1; ; attempt++) {
+      const pending: Record<string, SyncedRecord> = { ...current.pending };
+      const changes = new Map<SyncKind, SourceChange>();
+      const snapshots = new Map<SyncKind, Readonly<Record<string, Json>>>();
+      for (const [kind, source] of this.sources) {
+        const { shape } = syncKindInfo(kind);
+        const snapshot = await source.snapshot();
+        const before = since.get(kind) ?? snapshot;
+        const change = { upserts: {} as Record<string, Json>, deletes: [] as string[] };
+        for (const key of new Set([...Object.keys(current.bases), ...Object.keys(current.pending)])) {
+          const split = splitRecordKey(key);
+          if (split.kind !== kind) continue;
+          const { id } = split;
+          const baseline = current.pending[key] ?? current.bases[key];
+          const { copies, merged } = takeOver(source, baseline, before[id], snapshot[id], tick);
+          let next = merged;
+          const plain = recordPlain(shape, next);
+          if (next !== baseline && plain !== undefined && !await this.isValidPlain(source, plain, id)) next = baseline;
+          if (next && next !== baseline) pending[key] = next;
+          for (const copy of copies) {
+            const copyId = this.copyId(id);
+            pending[recordKey(kind, copyId)] = stampRecord(shape, undefined, copy, tick)!;
+            change.upserts[copyId] = copy;
+          }
+          const target = recordPlain(shape, next);
+          if (isSameJson(target, snapshot[id])) continue;
+          if (target === undefined) change.deletes.push(id);
+          else change.upserts[id] = target;
+        }
+        snapshots.set(kind, snapshot);
+        if (change.deletes.length || Object.keys(change.upserts).length) changes.set(kind, change);
+      }
+      current = { ...current, pending, clock: this.clock.last, isApplying: true };
+      await this.deps.store.save(current);
+      for (const [kind, snapshot] of snapshots) since.set(kind, snapshot);
+      // What is recorded and applied so far is no edit of the next attempt's, even one made later.
+      this.left.snapshots = since;
+      try {
+        for (const batch of this.batches(changes)) {
+          await batch.apply();
+          for (const { kind } of batch.changes) since.set(kind, await this.sources.get(kind)!.snapshot());
+        }
+      } catch (error) {
+        if (error instanceof SyncSourceChangedError && attempt < MAX_ATTEMPTS) continue;
+        throw error;
+      }
+      const settled = { ...current, isApplying: false };
+      await this.deps.store.save(settled);
+      return settled;
+    }
+  }
+
+  // Where the losing version of a text both sides changed is kept.
+  private copyId(id: string): string {
+    return `${id}~conflict~${this.deps.device.id}~${this.now()}`;
   }
 
   private prepare(view: RemoteView, merged: Readonly<Record<string, SyncedRecord>>, toPush: ReadonlySet<string>, skipped: Set<string>, horizon: string) {

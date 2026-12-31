@@ -1,5 +1,5 @@
-import { rendererSyncKinds, syncKindInfo, type Json, type RendererSyncKind, type SyncSnapshot, type SyncSourceReply, type SyncSourceRequest } from '../shared/sync';
-import { SyncSourceUnavailableError, type SyncSource } from './sync-engine';
+import { changedMeanwhile, rendererSyncKinds, syncKindInfo, type Json, type RendererSyncKind, type SyncKindChange, type SyncSnapshot, type SyncSourceReply, type SyncSourceRequest } from '../shared/sync';
+import { SyncSourceChangedError, SyncSourceUnavailableError, type SourceGroup, type SyncSource } from './sync-engine';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_DEPTH = 64;
@@ -30,6 +30,7 @@ function isPlainJson(value: unknown, depth = 0): value is Json {
 // The renderer's stores, reached over IPC. The renderer checks its own values when it takes a
 // snapshot, so the engine validating those again needs no round trip; only remote values do.
 export class RendererSources {
+  private readonly group: SourceGroup = { apply: (changes) => this.applyAll(changes as readonly SyncKindChange<RendererSyncKind>[]) };
   private next = 1;
   private isReady = false;
   private readonly waiting = new Map<number, Waiting>();
@@ -78,10 +79,13 @@ export class RendererSources {
         if (isObject(value) && this.refused.has(value)) throw new Error(`This ${kind} record failed its checks.`);
         await this.request({ method: 'validate', kind, id, value });
       },
-      apply: async (change) => {
-        await this.request({ method: 'apply', kind, change });
-      },
+      apply: (change) => this.group.apply([{ kind, change }]),
+      group: this.group,
     };
+  }
+
+  private async applyAll(changes: readonly SyncKindChange<RendererSyncKind>[]): Promise<void> {
+    if (await this.request({ method: 'apply', changes }) === changedMeanwhile) throw new SyncSourceChangedError('The records were edited while syncing.');
   }
 
   private request(request: SyncSourceRequest): Promise<unknown> {

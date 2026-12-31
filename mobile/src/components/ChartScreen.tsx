@@ -26,7 +26,8 @@ import { useDrawingCount } from '../use-chart';
 import { formatPercent, formatPrice, formatSigned, useMarketPrice, useWatchedPrices } from '../use-market';
 import { useNow } from '../use-now';
 import { useMarketNames, useWatchlist } from '../watchlists';
-import { rowDrawings, workspaceDrawings, type WorkspaceRecords } from '../workspace-view';
+import { isRemovedHere, saveWorkspaceDrawings } from '../workspace-edits';
+import { drawingsOf, marketHomes, rowHomes, type WorkspaceRecords } from '../workspace-view';
 import { openWorkspace, useOpenRows, useOpenWorkspace, useWorkspaces, workspaces } from '../workspaces';
 import type { AlertStart } from './AlertComposer';
 import { AlertsPanel } from './AlertsPanel';
@@ -117,11 +118,13 @@ export function ChartScreen({ appearance, isCovered, isExpanded, onExpand, onMar
   const brokerDrawings = useStore(synced, selectDrawings);
   const available = useMarketNames();
   // With no workspace chosen, a drawing made in any of them shows on its market.
-  const viewedDrawings = useMemo(() => workspace && shownRow
-    ? rowDrawings(workspaceRecords, brokerDrawings, workspace.id, shownRow)
-    : workspaceDrawings(workspaceRecords, brokerDrawings, workspace ? [workspace] : allWorkspaces, symbol, available), [workspace, shownRow, allWorkspaces, workspaceRecords, brokerDrawings, symbol, available]);
+  const [sharedHomes, sharedDrawings] = useMemo(() => {
+    const held = { records: workspaceRecords, bySymbol: brokerDrawings };
+    const homes = workspace && shownRow ? rowHomes(workspace.id, shownRow) : marketHomes(held, workspace ? [workspace] : allWorkspaces, symbol, available);
+    return [homes, drawingsOf(held, homes)] as const;
+  }, [workspace, shownRow, allWorkspaces, workspaceRecords, brokerDrawings, symbol, available]);
 
-  const viewedIds = useMemo(() => new Set(viewedDrawings.map((drawing) => drawing.id)), [viewedDrawings]);
+  const sharedIds = useMemo(() => new Set(sharedDrawings.map((drawing) => drawing.id)), [sharedDrawings]);
   const drawingCount = useDrawingCount(chart);
   // Stepping stays inside the open workspace, over its charts and then every other market it has.
   const steps = useMemo(() => workspaceRows.filter((row) => row.market !== null), [workspaceRows]);
@@ -137,8 +140,17 @@ export function ChartScreen({ appearance, isCovered, isExpanded, onExpand, onMar
 
   useEffect(() => {
     if (!chart) return;
-    return showDrawings(chart, drawings.get().bySymbol[symbol] ?? [], viewedDrawings, (own) => saveDrawings(symbol, own));
-  }, [chart, symbol, drawingsRevision, viewedDrawings]);
+    return showDrawings(chart, {
+      own: drawings.get().bySymbol[symbol] ?? [],
+      shared: sharedDrawings,
+      isRemoved: isRemovedHere,
+      saveOwn: (own) => saveDrawings(symbol, own),
+      saveShared: (edits) => saveWorkspaceDrawings(sharedHomes, edits),
+    });
+  }, [chart, symbol, drawingsRevision, sharedHomes, sharedDrawings]);
+
+  // Undo on another chart would bring back this one's drawings there, and save them to it.
+  useEffect(() => chart?.clearHistory(), [chart, symbol, workspace?.id, shownRow?.id]);
 
   const lineKey = activeAlerts.filter((alert) => alert.symbol === symbol).map((alert) => `${alert.id}:${alert.price}`).join(' ');
 
@@ -151,8 +163,8 @@ export function ChartScreen({ appearance, isCovered, isExpanded, onExpand, onMar
     }) : []);
   }, [chart, lineKey, appearance]);
 
-  // Shown on a drawing's toolbar. A workspace's drawing stays the computer's, so an alert on one
-  // waits at its price and does not follow it.
+  // Shown on a drawing's toolbar. An alert follows only the phone's own drawings; one on a
+  // workspace's waits at its price.
   useEffect(() => {
     if (!chart) return;
     const canAlert = !isReplaying && !isSyntheticSymbol(symbol);
@@ -161,11 +173,11 @@ export function ChartScreen({ appearance, isCovered, isExpanded, onExpand, onMar
       if (!at) return [];
       if (alertsOnDrawing(links, drawing.id).length) return [{ icon: 'alert', isOn: true, label: 'Remove the alert', action: () => removeDrawingAlerts(drawing.id) }];
       return [{ icon: 'alert', isOn: false, label: 'Alert at this price', action: () => {
-        setAlertStart({ price: at.price, ...(viewedIds.has(drawing.id) ? {} : { drawing: { ...at, id: drawing.id } }) });
+        setAlertStart({ price: at.price, ...(sharedIds.has(drawing.id) ? {} : { drawing: { ...at, id: drawing.id } }) });
         setSheet('alert');
       } }];
     } : null);
-  }, [chart, symbol, market, prices, links, viewedIds, isReplaying]);
+  }, [chart, symbol, market, prices, links, sharedIds, isReplaying]);
 
   const goTo = (time: number) => {
     const reaching = timeframeReaching(time, Date.now(), timeframe);
@@ -293,8 +305,8 @@ export function ChartScreen({ appearance, isCovered, isExpanded, onExpand, onMar
       {sheet === 'type' && <ChartTypeSheet value={priceStyle} onPick={(picked) => prefs.set({ priceStyle: picked })} onClose={closeSheet} />}
       {sheet === 'frames' && <TimeframeSheet value={timeframe} pinned={pinnedFrames} onPick={(picked) => prefs.set({ timeframe: picked })} onPinned={(pinned) => prefs.set({ pinnedFrames: pinned })} onClose={closeSheet} />}
       {sheet === 'indicators' && chart && <IndicatorSheet chart={chart} onClose={closeSheet} />}
-      {sheet === 'drawTools' && chart && <DrawToolsSheet chart={chart} onClose={closeSheet} />}
-      {sheet === 'objects' && chart && <ObjectsSheet chart={chart} viewedIds={viewedIds} onIndicators={() => setSheet('indicators')} onClose={closeSheet} />}
+      {sheet === 'drawTools' && chart && <DrawToolsSheet chart={chart} sharedIds={sharedIds} onClose={closeSheet} />}
+      {sheet === 'objects' && chart && <ObjectsSheet chart={chart} sharedIds={sharedIds} onIndicators={() => setSheet('indicators')} onClose={closeSheet} />}
       {sheet === 'alert' && <Sheet title="New alert" isTall onClose={closeSheet}><AlertsPanel symbol={symbol} start={alertStart} onCreated={alertStart?.drawing && closeSheet} /></Sheet>}
       {sheet === 'market' && (
         <Sheet title={feedSymbol(symbol)} isTall onClose={closeSheet}>

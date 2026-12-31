@@ -1,6 +1,6 @@
 import type { Json, SyncKind } from '../shared/sync';
 import { deriveKeys, type SyncKeys } from './sync-crypto';
-import { SyncEngine, type SourceChange, type SyncRemote, type SyncSource, type SyncState, type SyncStateStore } from './sync-engine';
+import { SyncEngine, SyncSourceChangedError, type LeftSources, type SourceChange, type SyncRemote, type SyncSource, type SyncState, type SyncStateStore } from './sync-engine';
 import type { Timers } from './sync-scheduler';
 
 export const REPO_ID = 77;
@@ -61,23 +61,35 @@ export class MemoryStore implements SyncStateStore {
 export class MemorySource implements SyncSource {
   data: Record<string, Json> = {};
   isReadOnly = false;
+  hasFixedRecords = false;
   onApply?: (change: SourceChange) => void;
+  // Runs once, as a user's edit would, between a snapshot and the apply that follows it.
+  editBeforeApply?: () => void;
+  private seen = '';
   isValid: (value: Json) => boolean = () => true;
   readonly applied: SourceChange[] = [];
 
   constructor(readonly kind: SyncKind) {}
 
-  async snapshot(): Promise<Readonly<Record<string, Json>>> { return structuredClone(this.data); }
+  async snapshot(): Promise<Readonly<Record<string, Json>>> {
+    this.seen = JSON.stringify(this.data);
+    return structuredClone(this.data);
+  }
 
   validate(value: Json): void | Promise<void> {
     if (!this.isValid(value)) throw new Error('invalid');
   }
 
   async apply(change: SourceChange): Promise<void> {
+    const edit = this.editBeforeApply;
+    this.editBeforeApply = undefined;
+    edit?.();
+    if (JSON.stringify(this.data) !== this.seen) throw new SyncSourceChangedError('edited');
     this.onApply?.(change);
     this.applied.push(change);
     for (const id of change.deletes) delete this.data[id];
     Object.assign(this.data, structuredClone(change.upserts));
+    this.seen = JSON.stringify(this.data);
   }
 }
 
@@ -90,11 +102,11 @@ export interface Device {
   restart(): Device;
 }
 
-export function device(id: string, remote: FakeRemote, rootKey: Buffer, kinds: readonly SyncKind[], clock: { now: number }, store = new MemoryStore(), sources?: Record<string, MemorySource>): Device {
+export function device(id: string, remote: FakeRemote, rootKey: Buffer, kinds: readonly SyncKind[], clock: { now: number }, store = new MemoryStore(), sources?: Record<string, MemorySource>, left?: LeftSources): Device {
   const keys: SyncKeys = deriveKeys(rootKey);
   const own = sources ?? Object.fromEntries(kinds.map((kind) => [kind, new MemorySource(kind)]));
   const engine = new SyncEngine({
-    epoch: 1, repoId: REPO_ID, keys, remote, store, sources: Object.values(own),
+    epoch: 1, repoId: REPO_ID, keys, remote, store, left, sources: Object.values(own),
     device: { id, name: `Computer ${id}`, platform: 'linux', publicKey: 'x', appVersion: '0.12.0' },
     now: () => clock.now, pause: async () => undefined,
   });

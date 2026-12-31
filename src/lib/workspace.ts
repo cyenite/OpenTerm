@@ -273,7 +273,7 @@ export interface WorkspaceState {
   defaultChartTheme?: string;
 }
 
-const STORAGE_KEY = 'openterm.workspace.v1';
+export const workspaceStorageKey = 'openterm.workspace.v1';
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -354,7 +354,7 @@ function initialState(): WorkspaceState {
   };
   defaults.profiles = [captureProfile(defaults, 'Default')];
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as (Partial<WorkspaceState> & Record<string, unknown>) | null;
+    const stored = JSON.parse(localStorage.getItem(workspaceStorageKey) ?? 'null') as (Partial<WorkspaceState> & Record<string, unknown>) | null;
     // MT5 colour schemes gave way to Meridian themes, and MT5 chart windows to layout tabs; the
     // old window fields are read once by `restoreWorkspaceCharts` and dropped.
     const { scheme, layout, activeChartId, windowStack, ...saved } = stored ?? {};
@@ -412,16 +412,18 @@ function withoutAccountTrading(state: WorkspaceState): WorkspaceState {
 
 export const workspace = new Store<WorkspaceState>(initialState(), withoutTrading);
 
-workspace.subscribe(() => {
+export function saveWorkspace(): void {
   const state = workspace.get();
   const { dialog, depthSymbol, tool, isChartMaximized, isBacktestMode, ...persisted } = state;
   persisted.profiles = state.profiles.map((profile) => profile.name === state.activeProfile ? captureProfile(state, profile.name) : profile);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+    localStorage.setItem(workspaceStorageKey, JSON.stringify(persisted));
   } catch {
     // Persisting the profile is a convenience; the terminal works without it.
   }
-});
+}
+
+workspace.subscribe(saveWorkspace);
 
 // The tabs the account in use can show.
 export function marketTabs(state: WorkspaceState): ChartTab[] {

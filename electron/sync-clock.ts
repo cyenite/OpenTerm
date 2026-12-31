@@ -14,6 +14,16 @@ const format = (wall: number, counter: number, deviceId: string) => `${String(wa
 // The lowest stamp at a moment, for cut-offs such as tombstone pruning.
 export const hlcAt = (time: number) => format(Math.max(0, Math.floor(time)), 0, '0');
 
+// The stamp for a value combined from two edits: just above the newer one, so an edit made later than
+// both still wins, though it was not known here yet. Two devices combining the same edits agree on
+// it, and `value` (hex) keeps it apart from every device's own stamps, whose ids are hex too.
+export function stampAfter(stamp: string, value: string): string {
+  const match = HLC.exec(stamp);
+  if (!match) throw new Error('Invalid sync clock stamp.');
+  const [wall, counter] = [Number(match[1]), Number(match[2])];
+  return counter < MAX_COUNTER ? format(wall, counter + 1, `m${value}`) : format(wall + 1, 0, `m${value}`);
+}
+
 export class HybridClock {
   private wall = 0;
   private counter = 0;

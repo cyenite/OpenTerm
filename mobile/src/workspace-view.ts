@@ -4,18 +4,20 @@ import { feedSymbol } from '../../shared/feeds';
 import { instrumentKey } from '../../shared/symbol-match';
 import type { Json, SyncSourceChange } from '../../shared/sync';
 import { workspaceColors } from '../../src/lib/chart-tabs';
-import { isObject, restoreDrawingMap, restoreIdList, restoreLayoutDrawings, restoreLayoutRecord, type Records } from '../../src/lib/sync-model';
+import { isObject, orderedItems, orderedMap, restoreDrawingMap, restoreIdList, restoreLayoutDrawings, restoreLayoutRecord, type Records } from '../../src/lib/sync-model';
 import type { Watchlist } from '../../src/lib/watchlist-model';
 import { marketFor } from './sync-records';
 
-// The desktop's workspaces as the phone shows them. The records stay exactly as they came; the
-// phone reads them and never changes them.
+// The desktop's workspaces as the phone shows them. The records stay exactly as they came, but for
+// the drawings changed here.
 
-export const viewedKinds = ['chart', 'chartDrawings', 'layout', 'layoutCharts', 'layoutDrawings', 'layoutOrder'] as const;
+export const workspaceKinds = ['chart', 'chartDrawings', 'layout', 'layoutCharts', 'layoutDrawings', 'layoutOrder'] as const;
 
-export type ViewedKind = (typeof viewedKinds)[number];
+export type PhoneWorkspaceKind = (typeof workspaceKinds)[number];
 
-export type WorkspaceRecords = Readonly<Record<ViewedKind, Records>>;
+export const editedKinds = ['chartDrawings', 'layoutDrawings'] as const satisfies readonly PhoneWorkspaceKind[];
+
+export type WorkspaceRecords = Readonly<Record<PhoneWorkspaceKind, Records>>;
 
 export const noWorkspaces: WorkspaceRecords = { chart: {}, chartDrawings: {}, layout: {}, layoutCharts: {}, layoutDrawings: {}, layoutOrder: {} };
 
@@ -58,11 +60,11 @@ export interface ChartStyle {
 }
 
 export function restoreWorkspaceRecords(value: unknown): WorkspaceRecords {
-  const raw = isObject(value as Json) ? value as Partial<Record<ViewedKind, Json>> : {};
-  return Object.fromEntries(viewedKinds.map((kind) => [kind, isObject(raw[kind]) ? raw[kind] : {}])) as Record<ViewedKind, Records>;
+  const raw = isObject(value as Json) ? value as Partial<Record<PhoneWorkspaceKind, Json>> : {};
+  return Object.fromEntries(workspaceKinds.map((kind) => [kind, isObject(raw[kind]) ? raw[kind] : {}])) as Record<PhoneWorkspaceKind, Records>;
 }
 
-export function changedRecords(records: WorkspaceRecords, kind: ViewedKind, change: SyncSourceChange): WorkspaceRecords {
+export function changedRecords(records: WorkspaceRecords, kind: PhoneWorkspaceKind, change: SyncSourceChange): WorkspaceRecords {
   const kept = Object.entries(records[kind]).filter(([id]) => !change.deletes.includes(id));
   return { ...records, [kind]: { ...Object.fromEntries(kept), ...change.upserts } };
 }
@@ -156,32 +158,108 @@ export const shownRow = (rows: readonly WorkspaceRow[], id: string | null, marke
 // The markets of a workspace the feed has prices for, each once.
 export const workspaceMarkets = (workspace: PhoneWorkspace, available: readonly string[]): string[] => [...new Set(workspaceRows(workspace, available).flatMap((row) => row.market ?? []))];
 
-// They are locked, since a change made on the phone has nowhere to go.
-const viewedOnce = (drawings: readonly SerializedDrawing[]): SerializedDrawing[] => [...new Map(drawings.map((drawing) => [drawing.id, { ...drawing, locked: true }])).values()];
+// A record that holds drawings: a chart's own, a workspace's shared ones for some instruments, or
+// those a symbol has on every chart.
+export type DrawingHome =
+  | { readonly kind: 'chartDrawings'; readonly id: string }
+  | { readonly kind: 'symbolDrawings'; readonly id: string }
+  | { readonly kind: 'layoutDrawings'; readonly id: string; readonly instruments: readonly string[] };
+
+export interface HeldDrawings {
+  readonly records: WorkspaceRecords;
+  // Drawings on broker charts, by instrument.
+  readonly bySymbol: Records;
+}
 
 // Exactly what the desktop draws on one chart: its own drawings, then its workspace's and the
 // symbol's for that instrument.
-export function rowDrawings(records: WorkspaceRecords, symbolDrawings: Records, workspaceId: string, row: WorkspaceRow): SerializedDrawing[] {
-  const own = row.chartId === null ? [] : read(records.chartDrawings[row.chartId], restoreDrawingMap, []);
-  const shared = read(records.layoutDrawings[workspaceId], restoreLayoutDrawings, {});
-  return viewedOnce([
-    ...own,
-    ...row.instruments.flatMap((instrument) => shared[instrument] ?? []),
-    ...row.instruments.flatMap((instrument) => read(symbolDrawings[instrument], restoreDrawingMap, [])),
-  ]);
+export const rowHomes = (workspaceId: string, { chartId, instruments }: WorkspaceRow): DrawingHome[] => [
+  ...(chartId === null ? [] : [{ kind: 'chartDrawings' as const, id: chartId }]),
+  { kind: 'layoutDrawings', id: workspaceId, instruments },
+  ...instruments.map((id) => ({ kind: 'symbolDrawings' as const, id })),
+];
+
+// Every drawing on `market` in these workspaces together: those of their charts on that market, each
+// one's shared drawings, and the symbol's own from broker charts.
+export function marketHomes({ records, bySymbol }: HeldDrawings, shown: readonly PhoneWorkspace[], market: string, available: readonly string[]): DrawingHome[] {
+  const isShown = (name: string) => marketFor(name, available) === market;
+  return [
+    ...shown.flatMap((workspace) => workspace.charts).filter((chart) => isShown(chart.symbol)).map(({ id }) => ({ kind: 'chartDrawings' as const, id })),
+    ...shown.map(({ id }) => ({ kind: 'layoutDrawings' as const, id, instruments: Object.keys(read(records.layoutDrawings[id], restoreLayoutDrawings, {})).filter(isShown) })),
+    ...Object.keys(bySymbol).filter(isShown).map((id) => ({ kind: 'symbolDrawings' as const, id })),
+  ];
+}
+
+function drawingsIn({ records, bySymbol }: HeldDrawings, home: DrawingHome): readonly SerializedDrawing[] {
+  if (home.kind === 'chartDrawings') return read(records.chartDrawings[home.id], restoreDrawingMap, []);
+  if (home.kind === 'symbolDrawings') return read(bySymbol[home.id], restoreDrawingMap, []);
+  const shared = read(records.layoutDrawings[home.id], restoreLayoutDrawings, {});
+  return home.instruments.flatMap((instrument) => shared[instrument] ?? []);
+}
+
+// The drawings of these homes, each once.
+export const drawingsOf = (held: HeldDrawings, homes: readonly DrawingHome[]): SerializedDrawing[] =>
+  [...new Map(homes.flatMap((home) => drawingsIn(held, home)).map((drawing) => [drawing.id, drawing])).values()];
+
+export interface DrawingEdits {
+  readonly changed: readonly SerializedDrawing[];
+  readonly removedIds: readonly string[];
+}
+
+// Where a removed drawing was, so undoing puts it back there. `instrument` is a shared drawing's.
+interface DrawingPlace {
+  readonly id: string;
+  readonly kind: DrawingHome['kind'];
+  readonly instrument: string | null;
+}
+
+export type RemovedDrawings = ReadonlyMap<string, readonly DrawingPlace[]>;
+
+export interface EditedDrawings extends HeldDrawings {
+  readonly removed: RemovedDrawings;
+}
+
+// Writes the edits into the records the drawings came from. One kept in several of them is changed
+// in each, or the copy left behind would show in its place.
+export function editDrawings({ records, bySymbol, removed }: EditedDrawings, homes: readonly DrawingHome[], { changed, removedIds }: DrawingEdits): EditedDrawings {
+  const places = new Map(removed);
+  const next = { chartDrawings: { ...records.chartDrawings }, layoutDrawings: { ...records.layoutDrawings }, symbolDrawings: { ...bySymbol } };
+  for (const id of removedIds) places.delete(id);
+  // A symbol whose last drawing was removed has no record, so it is not among the homes on screen.
+  const emptied = changed.flatMap(({ id }) => removed.get(id) ?? [])
+    .filter((place, index, all) => ![...homes, ...all.slice(0, index)].some(({ id, kind }) => id === place.id && kind === place.kind))
+    .map(({ id, kind, instrument }): DrawingHome => kind === 'layoutDrawings' ? { id, kind, instruments: [instrument!] } : { id, kind });
+  for (const home of [...homes, ...emptied]) {
+    const { id: homeId, kind } = home;
+    const record = next[kind][homeId];
+    if (record === undefined ? kind !== 'symbolDrawings' : !isObject(record)) continue;
+    const items = new Map(orderedItems(isObject(record) ? record : {}));
+    const isHere = (id: string) => items.has(id) && (home.kind !== 'layoutDrawings' || home.instruments.includes(String((items.get(id) as { symbol?: Json }).symbol)));
+    let isEdited = false;
+    for (const id of removedIds) {
+      if (!isHere(id)) continue;
+      const instrument = kind === 'layoutDrawings' ? String((items.get(id) as { symbol: Json }).symbol) : null;
+      places.set(id, [...places.get(id) ?? [], { id: homeId, kind, instrument }]);
+      items.delete(id);
+      isEdited = true;
+    }
+    for (const drawing of changed) {
+      const place = removed.get(drawing.id)?.find((candidate) => candidate.kind === kind && candidate.id === homeId);
+      if (!isHere(drawing.id) && !place) continue;
+      const item = items.get(drawing.id) as { symbol: Json } | undefined;
+      items.set(drawing.id, (kind === 'layoutDrawings' ? { symbol: item?.symbol ?? place!.instrument, drawing } : drawing) as unknown as Json);
+      isEdited = true;
+    }
+    if (!isEdited) continue;
+    // As on the desktop, a symbol without drawings has no record.
+    if (kind === 'symbolDrawings' && !items.size) delete next[kind][homeId];
+    else next[kind][homeId] = orderedMap([...items].map(([id, value]) => ({ id, value })), ({ value }) => value);
+  }
+  for (const { id } of changed) places.delete(id);
+  return { records: { ...records, chartDrawings: next.chartDrawings, layoutDrawings: next.layoutDrawings }, bySymbol: next.symbolDrawings, removed: places };
 }
 
 export function chartStyleOf(records: WorkspaceRecords, chartId: string): ChartStyle | null {
   const chart = records.chart[chartId];
   return isObject(chart) ? { themeId: typeof chart.theme === 'string' ? chart.theme : null, settings: restoreSettings(chart.settings) } : null;
-}
-
-// Every drawing on `market` in these workspaces together: each one's shared drawings, those of its
-// charts on that market, and the symbol's own from broker charts.
-export function workspaceDrawings(records: WorkspaceRecords, brokerDrawings: Records, shown: readonly PhoneWorkspace[], market: string, available: readonly string[]): SerializedDrawing[] {
-  const isShown = (name: string) => marketFor(name, available) === market;
-  const shared = shown.flatMap((workspace) => Object.entries(read(records.layoutDrawings[workspace.id], restoreLayoutDrawings, {})).flatMap(([symbol, drawings]) => isShown(symbol) ? drawings : []));
-  const own = shown.flatMap((workspace) => workspace.charts).flatMap((chart) => isShown(chart.symbol) ? read(records.chartDrawings[chart.id], restoreDrawingMap, []) : []);
-  const bySymbol = Object.entries(brokerDrawings).flatMap(([symbol, drawings]) => isShown(symbol) ? read(drawings, restoreDrawingMap, []) : []);
-  return viewedOnce([...own, ...shared, ...bySymbol]);
 }

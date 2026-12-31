@@ -1,8 +1,9 @@
 import { drawingToolInfo, toolGroups, type MeridianChart, type ToolInfo } from '@meridian/charts';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useStore } from '../../../src/lib/store';
 import { changeDrawingTools, useDrawingTools } from '../drawing-tools';
 import { favoriteTools, toggleFavoriteTool } from '../drawings';
+import { useChartDrawings } from '../use-chart';
 import { DrawToggle, groupLabels, MagnetButton } from './DrawControls';
 import { Sheet } from './Sheet';
 import { FavoriteStar } from './FavoriteStar';
@@ -10,6 +11,8 @@ import { ToolIcon } from './ToolIcon';
 
 interface DrawToolsSheetProps {
   readonly chart: MeridianChart;
+  // Drawings that come from the desktop's workspaces.
+  readonly sharedIds: ReadonlySet<string>;
   readonly onClose: () => void;
 }
 
@@ -17,13 +20,19 @@ const FAVORITES = 'favorites';
 
 // The whole drawing catalogue, a group at a time, with stars for the drawing bar, and how
 // drawings behave on this chart.
-export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
+export function DrawToolsSheet({ chart, sharedIds, onClose }: DrawToolsSheetProps) {
   const tools = useDrawingTools(chart);
-  const [count, setCount] = useState(() => chart.drawings().length);
+  const { drawings } = useChartDrawings(chart);
+  const [isClearing, setIsClearing] = useState(false);
   const favorites = useStore(favoriteTools, (state) => state.types);
   const [groupId, setGroupId] = useState(() => (tools.tool ? drawingToolInfo.get(tools.tool)?.groupId : undefined) ?? FAVORITES);
 
-  useEffect(() => chart.onDrawingsChange(() => setCount(chart.drawings().length)), [chart]);
+  const sharedCount = drawings.filter((drawing) => sharedIds.has(drawing.id)).length;
+
+  const clear = () => {
+    chart.removeAllDrawings();
+    setIsClearing(false);
+  };
 
   const arm = (type: string) => {
     chart.setTool(type);
@@ -40,8 +49,17 @@ export function DrawToolsSheet({ chart, onClose }: DrawToolsSheetProps) {
         <DrawToggle icon="stay-in-drawing-mode" label="Stay" title="Keep the tool armed after each drawing" isOn={tools.isStayMode} onPress={() => changeDrawingTools(chart, { isStayMode: !tools.isStayMode })} />
         <DrawToggle icon={tools.isLocked ? 'lock' : 'unlock'} label={tools.isLocked ? 'Locked' : 'Lock'} title="Lock all drawings" isOn={tools.isLocked} onPress={() => changeDrawingTools(chart, { isLocked: !tools.isLocked })} />
         <DrawToggle icon={tools.isHidden ? 'eye-off' : 'eye'} label={tools.isHidden ? 'Hidden' : 'Hide'} title="Hide all drawings" isOn={tools.isHidden} onPress={() => changeDrawingTools(chart, { isHidden: !tools.isHidden })} />
-        <DrawToggle icon="remove-all" label="Clear" title="Remove every drawing on this market" isDanger isDisabled={!count} onPress={() => chart.removeAllDrawings()} />
+        <DrawToggle icon="remove-all" label="Clear" title="Remove every drawing on this market" isDanger isDisabled={!drawings.length} onPress={() => sharedCount ? setIsClearing(true) : clear()} />
       </div>
+      {isClearing && !!sharedCount && (
+        <div className="notice list-confirm" role="alertdialog" aria-label="Remove every drawing on this market?">
+          <p>{sharedCount === 1 ? 'One of these drawings is' : `${sharedCount} of these drawings are`} from your workspaces and will be removed from OpenTerm on your computer too.</p>
+          <div className="list-actions">
+            <button className="secondary-button tap" onClick={() => setIsClearing(false)}>Keep them</button>
+            <button className="danger-button tap" onClick={clear}>Remove all</button>
+          </div>
+        </div>
+      )}
       <div className="chips draw-groups" role="tablist" aria-label="Tool groups">
         <GroupChip id={FAVORITES} label="Favorites" icon="favorite" isOn={groupId === FAVORITES} onPick={setGroupId} />
         {toolGroups.map((each) => (

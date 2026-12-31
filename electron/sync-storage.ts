@@ -16,6 +16,8 @@ export type SyncTarget =
   | { readonly kind: 'file'; readonly path: string; readonly groupId: number }
   | { readonly kind: 'account'; readonly email: string; readonly userId: string; readonly groupId: number };
 
+export const groupIdOf = (target: SyncTarget): number => target.kind === 'github' ? target.repository.id : target.groupId;
+
 export interface SyncCredentials {
   readonly epoch: number;
   readonly deviceId: string;
@@ -34,6 +36,8 @@ export interface SyncCredentials {
   // A first join into synced content: 'ask' until the user chooses, then the choice until a
   // sync with it succeeds, so a restart in between neither skips the question nor the choice.
   readonly pendingJoin: PendingJoin | null;
+  // What this computer last synced with before it stopped, as its stores may still hold data from it.
+  readonly lastGroupId: number | null;
 }
 
 export type PendingJoin = 'ask' | 'merge' | 'useSynced';
@@ -51,6 +55,7 @@ interface StoredCredentials {
   readonly isIdentitySynced: boolean;
   readonly isIdentityAdopting: boolean;
   readonly pendingJoin: PendingJoin | null;
+  readonly lastGroupId: number | null;
 }
 
 interface Secrets {
@@ -88,6 +93,7 @@ function parseStored(value: unknown): StoredCredentials {
     isIdentitySynced: stored.isIdentitySynced === true,
     isIdentityAdopting: stored.isIdentityAdopting === true,
     pendingJoin: pendingJoins.find((join) => join === stored.pendingJoin) ?? null,
+    lastGroupId: Number.isSafeInteger(stored.lastGroupId) ? stored.lastGroupId! : null,
   };
 }
 
@@ -136,12 +142,15 @@ export class CredentialStore {
     return this.current;
   }
 
-  // Forgets everything but this computer's id, so it stays one device to the repository.
+  // Forgets everything but this computer's id, so it stays one device to the repository, and what it
+  // synced with.
   async clear(): Promise<SyncCredentials> {
-    const { deviceId } = this.get();
+    const { deviceId, lastGroupId, pendingJoin, target } = this.get();
     this.current = {
       epoch: 1, deviceId, login: null, rootKey: null, tokens: null, deviceKeys: null, accountSession: null, target: null, isRecoveryConfirmed: true,
       isSecretsSynced: false, isIdentitySynced: false, isIdentityAdopting: false, pendingJoin: null,
+      // Until the question about joining is answered, what is held here is still from before.
+      lastGroupId: target && pendingJoin !== 'ask' ? groupIdOf(target) : lastGroupId,
     };
     await this.write(this.current);
     return this.current;

@@ -7,35 +7,49 @@ import { Store, useStore } from '../../src/lib/store';
 import { feedTimeframes } from './chart-options';
 import { prefs, type Prefs } from './prefs';
 import { useMarketNames, watchlists } from './watchlists';
-import { changedRecords, noWorkspaces, restoreWorkspaceRecords, shownRow, workspaceRows, workspacesOf, type PhoneWorkspace, type ViewedKind, type WorkspaceRecords, type WorkspaceRow } from './workspace-view';
+import { changedRecords, noWorkspaces, restoreWorkspaceRecords, shownRow, workspaceRows, workspacesOf, type PhoneWorkspace, type PhoneWorkspaceKind, type RemovedDrawings, type WorkspaceRecords, type WorkspaceRow } from './workspace-view';
 
 // A desktop's drawings can outgrow local storage, so these records are kept in IndexedDB.
 const file = new JsonStore<WorkspaceRecords>('/openterm-phone/workspaces.json', restoreWorkspaceRecords, () => noWorkspaces);
 
-export const workspaces = new Store<{ readonly records: WorkspaceRecords }>({ records: noWorkspaces });
+interface WorkspacesState {
+  readonly records: WorkspaceRecords;
+  // Workspace drawings removed since the app started, for undo.
+  readonly removed: RemovedDrawings;
+}
 
-const ready = file.load().then((records) => workspaces.set({ records }), (error: Error) => console.warn(`Workspaces: ${error.message}`));
+export const workspaces = new Store<WorkspacesState>({ records: noWorkspaces, removed: new Map() });
 
-// Sync fills in whatever is missing here, so a copy that cannot be saved is only fetched again.
-function setRecords(records: WorkspaceRecords): void {
+const warn = (error: Error) => console.warn(`Workspaces: ${error.message}`);
+
+// Sync fills in whatever is missing here, so a copy that cannot be read is only fetched again.
+let isReady = false;
+const ready = file.load().then((records) => workspaces.set({ records }), warn).then(() => { isReady = true; });
+
+function setRecords(records: WorkspaceRecords): Promise<void> {
   workspaces.set({ records });
-  file.save(records).catch((error: Error) => console.warn(`Workspaces: ${error.message}`));
+  return file.save(records);
+}
+
+export function setEditedRecords(records: WorkspaceRecords, removed: RemovedDrawings): void {
+  workspaces.set({ removed });
+  setRecords(records).catch(warn);
 }
 
 export function forgetWorkspaces(): void {
   closeWorkspace();
-  setRecords(noWorkspaces);
+  setEditedRecords(noWorkspaces, new Map());
 }
 
-export const workspaceSource = (kind: ViewedKind): RendererSource => ({
-  snapshot: async () => {
-    await ready;
-    return workspaces.get().records[kind];
-  },
+export const workspaceSource = (kind: PhoneWorkspaceKind): RendererSource => ({
+  // Not a promise once loaded, so sync can look at it and write to it with no wait in between.
+  snapshot: () => isReady ? workspaces.get().records[kind] : ready.then(() => workspaces.get().records[kind]),
   validate: (value, id) => checkWorkspaceRecord(kind, id, value),
   apply: async (change: SyncSourceChange) => {
-    await ready;
-    setRecords(changedRecords(workspaces.get().records, kind, change));
+    // Not waited for once loaded: sync looks at what was written right after, to put it back if a save fails.
+    if (!isReady) await ready;
+    // Saved before sync counts it as applied, or the older copy would read as an edit made here.
+    await setRecords(changedRecords(workspaces.get().records, kind, change));
   },
 });
 

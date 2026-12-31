@@ -318,8 +318,13 @@ test('an ACP agent that reaches for its own tools in a session without any is st
   const { helper, permission } = await started();
   assert.equal(JSON.parse(permission!).bash, 'deny');
   const isRunning = async () => { try { process.kill(helper, 0); return !/^State:\s+Z/m.test(await fs.readFile(`/proc/${helper}/status`, 'utf8').catch(() => '')); } catch { return false; } };
-  for (let wait = 0; wait < 200 && await isRunning(); wait++) await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(await isRunning(), false);
+  // The first "gone" stands: asked again while the system clears the process away, it reads as running.
+  let isAlive = await isRunning();
+  for (let wait = 0; wait < 200 && isAlive; wait++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    isAlive = await isRunning();
+  }
+  assert.equal(isAlive, false);
   assert.equal(await usual.run('hi', new AbortController().signal, () => undefined), null);
   assert.equal((await started()).permission, undefined);
 });

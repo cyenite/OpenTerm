@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { syncKindInfo, type SyncSourceReply, type SyncSourceRequest } from '../shared/sync';
+import { syncKindInfo, type RendererSyncKind, type SyncSourceReply, type SyncSourceRequest } from '../shared/sync';
 import { SyncSourceUnavailableError } from './sync-engine';
 import { RendererSources } from './sync-renderer';
 
@@ -17,7 +17,7 @@ function setup(answer: (request: SyncSourceRequest) => SyncSourceReply | null, t
       return true;
     },
   });
-  const source = (kind: SyncSourceRequest['kind']) => host.sources().find((candidate) => candidate.kind === kind)!;
+  const source = (kind: RendererSyncKind) => host.sources().find((candidate) => candidate.kind === kind)!;
   return { host, asked, source, closeWindow: () => { hasWindow = false; } };
 }
 

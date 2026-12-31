@@ -5,12 +5,16 @@ export type Json = null | boolean | number | string | readonly Json[] | { readon
 
 // How concurrent edits to a record merge (electron/sync-merge.ts):
 // - fields: one entry per field; a field missing from a snapshot is unchanged, never deleted.
-// - map: one entry per item; an item missing from a snapshot was deleted.
+// - map: one entry per item; an item missing from a snapshot was deleted. When both sides changed
+//   one item, each part only one of them changed is kept, and the newer edit decides the others.
 // - set: one entry per member; a concurrent add and remove keeps the member.
 // - list: one ordered value; the newer order wins and the other side's additions and removals are kept.
 // - text: one value; when both sides changed it, the remote one stays and the local one is copied.
 // - value: one value; the newer write wins.
 export type SyncShape = 'fields' | 'map' | 'set' | 'list' | 'text' | 'value';
+
+// The entry of a map that lists its items' ids in order. It merges as a list.
+export const mapOrderKey = '#order';
 
 // Declaration order is the order kinds sync in and are listed in: a kind applies after the kinds it
 // refers to (scripts and themes before the charts using them, charts before the layouts holding
@@ -275,11 +279,21 @@ export interface SyncSnapshot {
   readonly invalid: readonly string[];
 }
 
-// What the main process asks of the renderer's stores.
+export interface SyncKindChange<K extends SyncKind = SyncKind> {
+  readonly kind: K;
+  readonly change: SyncSourceChange;
+}
+
+// What the main process asks of the renderer's stores. Changes to several kinds are one request, as
+// kinds share a store: removing a chart takes its drawings with it, which must not read as an edit.
 export type SyncSourceRequest =
   | { readonly method: 'snapshot'; readonly kind: RendererSyncKind }
   | { readonly method: 'validate'; readonly kind: RendererSyncKind; readonly id: string; readonly value: Json }
-  | { readonly method: 'apply'; readonly kind: RendererSyncKind; readonly change: SyncSourceChange };
+  | { readonly method: 'apply'; readonly changes: readonly SyncKindChange<RendererSyncKind>[] };
+
+// The answer to an apply when a record in it was edited after its last snapshot. Nothing was applied:
+// the engine takes a new snapshot and merges that edit too.
+export const changedMeanwhile = 'changedMeanwhile';
 
 export type SyncSourceReply = { readonly result: unknown } | { readonly error: string };
 

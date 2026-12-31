@@ -1,5 +1,6 @@
-import { isSameJson, type Json, type SyncShape } from '../shared/sync';
-import { isHlc } from './sync-clock';
+import { createHash } from 'node:crypto';
+import { canonicalJson, isSameJson, mapOrderKey, type Json, type SyncShape } from '../shared/sync';
+import { isHlc, stampAfter } from './sync-clock';
 
 // An entry is unchanged exactly when its stamp is: stamping keeps the baseline's entry for an
 // unchanged value, so comparing stamps is comparing edits.
@@ -114,7 +115,29 @@ function combineLists(winner: Json, loser: Json, base: Json | undefined): readon
   return [...winning.filter((item) => !has(removed, item)), ...added];
 }
 
-export function mergeRecords(shape: SyncShape, base: SyncedRecord | undefined, local: SyncedRecord | undefined, remote: SyncedRecord | undefined, tick: () => string): MergeResult {
+const combinedEntry = (hlc: string, value: Json): SyncEntry => ({ hlc: stampAfter(hlc, createHash('sha256').update(canonicalJson(value)).digest('hex').slice(0, 16)), value });
+
+interface CombinedItem {
+  readonly value: Json | undefined;
+  // Both sides changed the same part, so the older edit to it is gone.
+  readonly hasOverlap: boolean;
+}
+
+const isPlainObject = (value: Json | undefined): value is { readonly [key: string]: Json } => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function combineItems(winner: Json | undefined, loser: Json | undefined, base: Json | undefined): CombinedItem {
+  if (isSameJson(winner, loser) || isSameJson(loser, base)) return { value: winner, hasOverlap: false };
+  if (isSameJson(winner, base)) return { value: loser, hasOverlap: false };
+  if (!isPlainObject(winner) || !isPlainObject(loser) || !isPlainObject(base)) return { value: winner, hasOverlap: true };
+  const part = (value: { readonly [key: string]: Json }, key: string) => Object.hasOwn(value, key) ? value[key] : undefined;
+  const parts = [...new Set([...Object.keys(winner), ...Object.keys(loser)])].map((key) => [key, combineItems(part(winner, key), part(loser, key), part(base, key))] as const);
+  return {
+    value: Object.fromEntries(parts.flatMap(([key, { value }]) => value === undefined ? [] : [[key, value]])),
+    hasOverlap: parts.some(([, { hasOverlap }]) => hasOverlap),
+  };
+}
+
+export function mergeRecords(shape: SyncShape, base: SyncedRecord | undefined, local: SyncedRecord | undefined, remote: SyncedRecord | undefined): MergeResult {
   const none = { conflicts: [], copies: [] };
   if (isSameRecord(base, local)) return { merged: remote, ...none };
   if (isSameRecord(base, remote) || isSameRecord(local, remote)) return { merged: local, ...none };
@@ -152,9 +175,23 @@ export function mergeRecords(shape: SyncShape, base: SyncedRecord | undefined, l
     } else {
       const isMineNewer = mine.hlc > theirs.hlc;
       const [winner, loser] = isMineNewer ? [mine, theirs] : [theirs, mine];
-      merged = shape === 'list' && !winner.isDeleted && !loser.isDeleted
-        ? { hlc: tick(), value: combineLists(winner.value ?? null, loser.value ?? null, original?.isDeleted ? undefined : original?.value) }
-        : winner;
+      const before = original?.isDeleted ? undefined : original?.value;
+      const areAlive = !winner.isDeleted && !loser.isDeleted;
+      merged = winner;
+      if (areAlive && (shape === 'list' || (shape === 'map' && key === mapOrderKey))) {
+        merged = combinedEntry(winner.hlc, combineLists(winner.value ?? null, loser.value ?? null, before));
+        if (shape === 'map') {
+          entries[key] = merged;
+          continue;
+        }
+      } else if (areAlive && shape === 'map') {
+        const { value, hasOverlap } = combineItems(winner.value, loser.value, before);
+        if (value !== undefined && !isSameJson(value, winner.value)) merged = combinedEntry(winner.hlc, value);
+        if (!hasOverlap) {
+          entries[key] = merged;
+          continue;
+        }
+      }
       conflicts.push({ entry: key, winner: isMineNewer ? 'local' : 'remote', loser: loser.isDeleted ? null : loser.value ?? null });
     }
     if (merged && merged.hlc !== '') entries[key] = merged;
@@ -165,7 +202,7 @@ export function mergeRecords(shape: SyncShape, base: SyncedRecord | undefined, l
 // The first merge of a computer joining synced data: it keeps what only it has, and wherever
 // both sides hold a value the synced one wins. Text still keeps the local version as a copy.
 export function preferRemote(shape: SyncShape, local: SyncedRecord, remote: SyncedRecord, tick: () => string): MergeResult {
-  if (shape === 'text') return mergeRecords(shape, undefined, local, remote, tick);
+  if (shape === 'text') return mergeRecords(shape, undefined, local, remote);
   if (shape === 'value') return { merged: remote, conflicts: [], copies: [] };
   if (shape === 'list') {
     const [mine, theirs] = [own(local.entries, SINGLE), own(remote.entries, SINGLE)];

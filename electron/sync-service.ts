@@ -12,7 +12,7 @@ import { GitHubApi, GitHubNetworkError, GitHubRateLimitError, GitHubRemote, GitH
 import { AccountAuthError, AccountNetworkError, AccountRateLimitError, AccountRequestError, OpenTermAccount, type AccountUser } from './openterm-account';
 import type { AccountEndpoint } from './shipped-endpoints';
 import { deriveKeys, newDeviceKeyPair, SyncCryptoError } from './sync-crypto';
-import { SyncEngine, SyncSourceUnavailableError, type SyncOptions, type SyncRemote, type SyncSource } from './sync-engine';
+import { SyncEngine, SyncSourceUnavailableError, type LeftSources, type SourceSnapshots, type SyncOptions, type SyncRemote, type SyncSource } from './sync-engine';
 import {
   answerPairing, FORMAT_PATH, inspectRepository, newKeyring, PAIRING_LIFETIME_MS, pairingConfirmation, pairingWords, requestPairing, SyncSetupError, unlockKeyring, updateKeyring, withDeviceWrap,
   withNewRecovery, type RepositorySetup,
@@ -22,7 +22,7 @@ import {
   HANDOFF_LIFETIME_MS, isPresenceDue, liveHandoffs, MANIFEST_PATH, openManifest, presentElsewhere, SyncIntegrityError, withPresence, type Manifest,
 } from './sync-manifest';
 import { realTimers, SyncScheduler, type RunRequest, type RunResult, type Timers } from './sync-scheduler';
-import { CredentialStore, EncryptedStateStore, type PendingJoin, type SyncTarget } from './sync-storage';
+import { CredentialStore, EncryptedStateStore, groupIdOf, type PendingJoin, type SyncTarget } from './sync-storage';
 
 const REPOSITORY_CHECK_MS = 3_600_000;
 const PAIRING_POLL_MS = 5000;
@@ -64,6 +64,12 @@ export interface SyncServiceDeps {
   readonly revealFile?: (file: string) => void;
   readonly chooseFile?: (mode: 'new' | 'open') => Promise<string | null>;
   readonly sources?: () => readonly SyncSource[];
+  readonly left?: LeftSources;
+  // Joining synced data merges at once, unless another account synced here before. For an app that holds little of its own, where asking only
+  // stops the sync: a merge deletes nothing, and the synced value stays where both have one.
+  readonly isJoinMerged?: boolean;
+  // Something synced here before this version noted with what.
+  readonly hasOlderRecords?: boolean;
   readonly liveAccounts?: () => readonly LiveAccount[];
   // Another computer moved these accounts to itself: log out of them here.
   readonly releaseAccounts?: (accountIds: readonly string[], to: string) => Promise<void>;
@@ -87,8 +93,6 @@ const joinOptions: Record<Exclude<PendingJoin, 'ask'>, SyncOptions> = {
   merge: { isRemotePreferred: true },
   useSynced: { isRemotePreferred: true, isLocalDiscarded: true, isMassChangeAllowed: true, discardedKinds: rendererSyncKinds },
 };
-
-const groupIdOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.id : target.groupId;
 
 const labelOf = (target: SyncTarget) => target.kind === 'github' ? target.repository.fullName : target.kind === 'file' ? target.path : target.email;
 
@@ -118,6 +122,7 @@ export class SyncService {
   // Set once a sync has read the stores since the window loaded them; until then a mass deletion
   // may be a store that failed to load, and waits for the user.
   private isLocalTrusted = false;
+  private isHandedOver = false;
   private isIdentityChoiceNeeded = false;
   private presenceTimer: unknown = null;
   private hasPresence = false;
@@ -186,6 +191,42 @@ export class SyncService {
     this.signIn?.abort();
   }
 
+  // Stops for good, with every edit recorded, so another copy of the app can sync from what is
+  // stored. False, and still running, while a sign-in or setup is under way or when the edits cannot
+  // be recorded. `left` then holds the very snapshots that were recorded, so an edit made a moment
+  // later is still known as one.
+  async handOver(): Promise<boolean> {
+    if ((this.phase !== 'on' && this.phase !== 'off') || this.isAccountSigningIn) return false;
+    this.isHandedOver = true;
+    this.scheduler.stop();
+    try {
+      while (this.running) await this.running.catch(() => undefined);
+      const snapshots = this.engine ? await this.engine.leave() : await this.snapshots();
+      if (this.deps.left) this.deps.left.snapshots = snapshots;
+    } catch (error) {
+      this.deps.journal(`Another tab could not take over: ${(error as Error).message}`);
+      this.isHandedOver = false;
+      if (this.phase === 'on') this.scheduler.start();
+      return false;
+    }
+    this.shutdown();
+    this.engine = null;
+    return true;
+  }
+
+  // Tells one account or repository from another, for a tab whose stores were filled from it; empty
+  // when nothing syncs.
+  get group(): string {
+    const { rootKey, target } = this.credentials.get();
+    return target && rootKey ? String(groupIdOf(target)) : '';
+  }
+
+  private async snapshots(): Promise<SourceSnapshots> {
+    const sources = this.deps.sources?.() ?? [];
+    const records = await Promise.all(sources.map((source) => source.snapshot()));
+    return new Map(sources.map((source, index) => [source.kind, records[index]]));
+  }
+
   // The app window (re)loaded its stores: deletions it reports are checked again until it syncs.
   windowLoaded(): void {
     this.isLocalTrusted = false;
@@ -251,7 +292,7 @@ export class SyncService {
 
   // At quit: stamp and push what is left. The caller bounds the wait.
   async flush(): Promise<void> {
-    if (!this.engine || this.attention) return;
+    if (!this.engine || this.attention || this.isHandedOver) return;
     this.scheduler.stop();
     await this.engine.recordLocalChanges().catch(() => undefined);
     // Closing the window on macOS leaves the app running, so syncing carries on afterwards.
@@ -424,8 +465,7 @@ export class SyncService {
     [this.phase, this.choice] = ['on', null];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, 1)) {
-      await this.credentials.update({ pendingJoin: 'ask' });
-      this.attend('join', joinMessage);
+      await this.askToJoin(target);
     } else this.scheduler.start();
   }
 
@@ -595,9 +635,18 @@ export class SyncService {
     [this.phase, this.pairingWords] = ['on', []];
     this.startEngine(target);
     if (await this.hasSyncedContent(target, rootKey, epoch)) {
-      await this.credentials.update({ pendingJoin: 'ask' });
-      this.attend('join', joinMessage);
+      await this.askToJoin(target);
     } else this.scheduler.start();
+  }
+
+  // What is left here from another account must not be added to this one unasked.
+  private async askToJoin(target: SyncTarget): Promise<void> {
+    const { lastGroupId } = this.credentials.get();
+    const isOwnData = lastGroupId === null ? !this.deps.hasOlderRecords : lastGroupId === groupIdOf(target);
+    const isMerged = !!this.deps.isJoinMerged && isOwnData;
+    await this.credentials.update({ pendingJoin: isMerged ? 'merge' : 'ask' });
+    if (isMerged) this.scheduler.start();
+    else this.attend('join', joinMessage);
   }
 
   // A computer joining for the first time asks before its own data meets the synced data. When the
@@ -796,7 +845,7 @@ export class SyncService {
     this.choice = null;
     this.stateStore = new EncryptedStateStore(path.join(this.deps.dir, 'sync-state.json'), keys.state, { epoch, repoId });
     this.engine = new SyncEngine({
-      epoch, repoId, keys, remote: this.remoteFor(target), store: this.stateStore, sources: this.engineSources(), now: this.now,
+      epoch, repoId, keys, remote: this.remoteFor(target), store: this.stateStore, sources: this.engineSources(), left: this.deps.left, now: this.now,
       device: { id: deviceId, name: this.deps.deviceName.slice(0, 256), platform: this.deps.platform, publicKey: deviceKeys?.publicKey ?? '', appVersion: this.deps.appVersion },
     });
   }
@@ -889,6 +938,7 @@ export class SyncService {
   }
 
   private async stamp(): Promise<void> {
+    if (this.isHandedOver) return;
     await this.engine?.recordLocalChanges();
   }
 
@@ -914,7 +964,7 @@ export class SyncService {
   }
 
   private async runOnce(options: SyncOptions): Promise<RunResult> {
-    if (!this.engine) return { kind: 'stop' };
+    if (!this.engine || this.isHandedOver) return { kind: 'stop' };
     const join = this.credentials.get().pendingJoin;
     if (join === 'ask') return this.attend('join', joinMessage);
     const startedAt = this.now();
