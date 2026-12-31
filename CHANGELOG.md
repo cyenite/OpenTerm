@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-31
+
 ### Added
 
 - **Create a Pine indicator with AI.** In **Indicators > My scripts**, **Create with AI** takes a description
@@ -1239,7 +1241,8 @@ First public release of OpenTerm5 (previously developed as Terminal5), under the
 - **Project files:** documentation under `docs/`, a contributing guide, code of conduct, security
   policy, issue and pull request templates, and CI on Linux, macOS and Windows.
 
-[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/cyenite/OpenTerm/compare/v2.11.0...HEAD
+[2.11.0]: https://github.com/cyenite/OpenTerm/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/cyenite/OpenTerm/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/cyenite/OpenTerm/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/cyenite/OpenTerm/compare/v2.7.0...v2.8.0
