@@ -11,6 +11,8 @@ export interface LegendEntry {
   title: string;
   values: LegendValue[];
   isHidden: boolean;
+  // Only the values are written; the title is the row's tooltip.
+  isTitleHidden?: boolean;
   // Set by the host rather than added on the chart, so it has no buttons.
   isReadOnly?: boolean;
 }
@@ -20,6 +22,9 @@ export interface LegendActions {
   settings: (id: string) => void;
   remove: (id: string) => void;
 }
+
+// An entry with neither a title nor a value to write would be an empty row.
+export const listedEntries = (entries: readonly LegendEntry[]): LegendEntry[] => entries.filter((entry) => !entry.isTitleHidden || entry.values.length > 0);
 
 // One pane's legend: an optional title row (symbol and OHLC on the price pane) and a row per
 // study with hide, settings and remove buttons on hover.
@@ -39,8 +44,9 @@ export class Legend {
     this.element.style.top = `${top + 6}px`;
   }
 
-  update(title: { text: string; values: LegendValue[] } | null, entries: LegendEntry[]): void {
-    const signature = JSON.stringify([title?.text, title?.values.length, entries.map((entry) => [entry.id, entry.title, entry.isHidden, entry.values.length])]);
+  update(title: { text: string; values: LegendValue[] } | null, allEntries: LegendEntry[]): void {
+    const entries = listedEntries(allEntries);
+    const signature = JSON.stringify([title?.text, title?.values.length, entries.map((entry) => [entry.id, entry.title, entry.isHidden, entry.isTitleHidden, entry.values.length])]);
     if (signature !== this.signature) {
       this.signature = signature;
       this.build(title, entries);
@@ -72,7 +78,8 @@ export class Legend {
     }
     for (const entry of entries) {
       const row = element('div', `mc-legend-row${entry.isHidden ? ' is-hidden' : ''}`, this.element);
-      element('span', 'mc-legend-title', row).textContent = entry.title;
+      if (entry.isTitleHidden) row.title = entry.title;
+      else element('span', 'mc-legend-title', row).textContent = entry.title;
       const values = element('span', 'mc-legend-values', row);
       for (let index = 0; index < entry.values.length; index++) element('span', undefined, values);
       if (entry.isReadOnly) continue;

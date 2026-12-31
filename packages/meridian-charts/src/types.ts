@@ -301,6 +301,8 @@ export interface StudyOutput {
   // A colour per bar: behind the bar's column in the study's pane, as Pine's bgcolor paints.
   backgrounds?: readonly (string | null)[];
   objects?: StudyObjects;
+  // Objects drawn on the price pane wherever the study itself is, as Pine's force_overlay asks.
+  priceObjects?: StudyObjects;
 }
 
 // What a study computed by the host is asked for. `signal` aborts once the request's bars no

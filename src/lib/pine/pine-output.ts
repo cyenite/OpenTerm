@@ -2,7 +2,9 @@ import type { LineStyle, StudyBand, StudyBox, StudyExtend, StudyGradient, StudyH
 
 // PineTS results (`context.plots`) as Meridian study output. Shapes as observed from PineTS
 // 0.11.1: every plot has one data entry per bar keyed by bar time, styles name the Pine call, and
-// drawing objects arrive as the final object lists under `__lines__`, `__boxes__` and so on.
+// drawing objects arrive as the final object lists under `__lines__`, `__boxes__` and so on. Lines,
+// boxes, labels and linefills made with force_overlay come apart from the rest, under
+// `__lines_overlay__` and so on.
 
 export interface PineDatum {
   time: number;
@@ -245,15 +247,17 @@ function toTable(table: Fields): StudyTable {
   };
 }
 
-function toObjects(clock: BarClock, plots: Record<string, PinePlot>): StudyObjects {
+function toObjects(clock: BarClock, plots: Record<string, PinePlot>, suffix: '' | '_overlay' = ''): StudyObjects | undefined {
   const keep = <T>(items: (T | null)[]) => items.filter((item): item is T => item !== null);
-  return {
-    lines: keep(latestObjects(plots.__lines__).map((line) => toLine(clock, line))),
-    boxes: keep(latestObjects(plots.__boxes__).map((box) => toBox(clock, box))),
-    labels: keep(latestObjects(plots.__labels__).map((label) => toLabel(clock, label))),
-    tables: latestObjects(plots.__tables__).map(toTable),
-    polylines: [...keep(latestObjects(plots.__linefills__).map((linefill) => toLinefill(clock, linefill))), ...keep(latestObjects(plots.__polylines__).map((polyline) => toPolyline(clock, polyline)))],
+  const latest = (kind: string) => latestObjects(plots[`__${kind}${suffix}__`]);
+  const objects = {
+    lines: keep(latest('lines').map((line) => toLine(clock, line))),
+    boxes: keep(latest('boxes').map((box) => toBox(clock, box))),
+    labels: keep(latest('labels').map((label) => toLabel(clock, label))),
+    tables: latest('tables').map(toTable),
+    polylines: [...keep(latest('linefills').map((linefill) => toLinefill(clock, linefill))), ...keep(latest('polylines').map((polyline) => toPolyline(clock, polyline)))],
   };
+  return Object.values(objects).some((list) => list.length) ? objects : undefined;
 }
 
 function toMarkers(clock: BarClock, plot: PinePlot, isChar: boolean): StudyMarker[] {
@@ -345,6 +349,8 @@ export function toStudyOutput(plots: Record<string, PinePlot>, clock: BarClock):
   if (levels.length) output.levels = levels;
   if (markers.length) output.markers = markers;
   const objects = toObjects(clock, plots);
-  if (Object.values(objects).some((list) => list.length)) output.objects = objects;
+  const priceObjects = toObjects(clock, plots, '_overlay');
+  if (objects) output.objects = objects;
+  if (priceObjects) output.priceObjects = priceObjects;
   return { output, unsupported: [...unsupported] };
 }

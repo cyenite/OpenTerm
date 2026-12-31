@@ -13,7 +13,7 @@ import { applyDrawingFields, drawingFields, isShownOn, lookOf, templateOf, visib
 import { alignTo45, hitShape, paintShapes, ShapeList, type Pt } from './drawings/shapes';
 import { clicksOf, styleFor, toolDefinitions, type CreateEnv, type ToolDefinition, type ToolEnv } from './drawings/tools';
 import { applySettingsFields, backgroundGradientOf, defaultSettings, restoreSettings, settingsFields, themeSettings, type ChartSettings } from './settings';
-import { shiftOutput } from './studies/output';
+import { labelRoom, shiftOutput } from './studies/output';
 import { isVisibleColor, paintMarkers, paintObjects, paintTables, type StudyView } from './studies/paint';
 import { getStudy, resolveInputs, studyCaption } from './studies/registry';
 import { listThemes, readableTextOn, type MeridianTheme } from './themes';
@@ -1471,6 +1471,7 @@ export class MeridianChart {
       pane?.legend.destroy();
       this.panes = this.panes.filter((candidate) => candidate !== pane);
     }
+    this.updateRightMargin();
   }
 
   removeAllStudies(): void {
@@ -1486,6 +1487,7 @@ export class MeridianChart {
     if (!study || study.isVisible === isVisible) return;
     this.checkpoint();
     study.isVisible = isVisible;
+    this.updateRightMargin();
     this.emit('indicators');
     this.invalidate();
   }
@@ -1957,6 +1959,7 @@ export class MeridianChart {
         study.outputBars = bars.length + shift;
         study.shownRevision = revision;
         study.error = null;
+        this.updateRightMargin();
         this.invalidate();
       },
       (error: unknown) => {
@@ -1965,6 +1968,7 @@ export class MeridianChart {
         study.outputBars = 0;
         study.shownRevision = revision;
         study.error = error instanceof Error ? error.message : String(error);
+        this.updateRightMargin();
         this.invalidate();
       },
     );
@@ -2101,11 +2105,22 @@ export class MeridianChart {
     scale.isInverted = this.chartSettings.isScaleInverted;
     scale.margins = { top: this.chartSettings.topMarginPercent / 100, bottom: this.chartSettings.bottomMarginPercent / 100 };
     const wasAtEnd = this.timeScale.isAtEnd();
-    const margin = this.chartSettings.rightMarginBars;
+    const margin = this.rightMargin();
     if (margin !== this.timeScale.rightMarginBars) {
       this.timeScale.rightMarginBars = margin;
       if (wasAtEnd && this.barList.length) this.timeScale.scrollToEnd();
     }
+  }
+
+  // The user's margin, past the labels that scripts write to the right of the last bar.
+  private rightMargin(): number {
+    const rooms = this.studies.map((study) => (study.isVisible && study.output && study.outputBars ? labelRoom(study.output, study.outputBars) : 0));
+    return this.chartSettings.rightMarginBars + Math.max(0, ...rooms);
+  }
+
+  private updateRightMargin(): void {
+    const margin = this.rightMargin();
+    if (margin !== this.timeScale.rightMarginBars && this.barList.length) this.withoutRangeChange(() => this.timeScale.setRightMargin(margin));
   }
 
   // ── Events ──────────────────────────────────────────────────────────────
@@ -4278,6 +4293,7 @@ export class MeridianChart {
           this.paintComparisons(pane, from, to);
         }
         for (const study of this.studies) if (study.isVisible && study.paneId === pane.id) this.paintStudy(study, pane, from, to);
+        for (const study of this.studies) if (study.isVisible && study.output?.priceObjects) paintObjects(this.studyView(pane), study.output.priceObjects);
         this.paintPriceLines(pane);
         if (hasBars) this.paintTradeMarkers(pane);
         if (hasBars && settings.isLastPriceLineShown) this.paintLastPrice(pane);
@@ -5159,6 +5175,7 @@ export class MeridianChart {
         title: this.chartSettings.isStudyArgumentsShown ? studyCaption(study.definition, study.inputs) : study.definition.shortTitle ?? study.definition.title,
         values: index >= 0 && this.chartSettings.isStudyValuesShown ? this.studyValues(study, index) : [],
         isHidden: !study.isVisible,
+        isTitleHidden: !this.chartSettings.isStudyTitleShown,
       }));
       if (pane.id === 'price') entries.unshift(...this.comparisons.map((comparison) => this.comparisonEntry(comparison, index)));
       let title: { text: string; values: LegendValue[] } | null = null;

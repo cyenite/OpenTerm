@@ -95,6 +95,7 @@ export const chartToggles = [
   { key: 'isGridShown', label: 'Grid lines' },
   { key: 'isCountdownShown', label: 'Countdown to bar close' },
   { key: 'isLastPriceLineShown', label: 'Last price line' },
+  { key: 'isStudyTitleShown', label: 'Indicator names' },
   { key: 'isStudyValuesShown', label: 'Indicator values' },
   { key: 'isScaleInverted', label: 'Invert price scale' },
 ] as const;
@@ -105,4 +106,4 @@ export interface ChartLook extends Readonly<Record<ChartToggle, boolean>> {
   readonly scaleMode: PhoneScaleMode;
 }
 
-export const defaultChartLook: ChartLook = { isGridShown: true, isVolumeShown: false, isCountdownShown: true, isLastPriceLineShown: true, isStudyValuesShown: true, isScaleInverted: false, scaleMode: 'normal' };
+export const defaultChartLook: ChartLook = { isGridShown: true, isVolumeShown: false, isCountdownShown: true, isLastPriceLineShown: true, isStudyTitleShown: true, isStudyValuesShown: true, isScaleInverted: false, scaleMode: 'normal' };

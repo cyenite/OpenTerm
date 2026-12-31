@@ -14,6 +14,15 @@ function shiftObjects(objects: StudyObjects, count: number): StudyObjects {
   };
 }
 
+// A label further ahead than this is left for the user to scroll to.
+const MAX_LABEL_ROOM = 30;
+
+// How many bars past the last of the `bars` it was computed on the output writes its labels.
+export function labelRoom({ objects, priceObjects }: StudyOutput, bars: number): number {
+  const ahead = [...(objects?.labels ?? []), ...(priceObjects?.labels ?? [])].map((label) => label.index - (bars - 1));
+  return Math.max(0, ...ahead.filter((count) => count <= MAX_LABEL_ROOM));
+}
+
 // The output realigned after `count` older bars were put in front of the bars it was computed
 // on, so a study computed elsewhere stays in place until its next result arrives.
 export function shiftOutput(output: StudyOutput, count: number): StudyOutput {
@@ -26,5 +35,6 @@ export function shiftOutput(output: StudyOutput, count: number): StudyOutput {
     ...(output.barColors ? { barColors: prepended(output.barColors, count) } : {}),
     ...(output.backgrounds ? { backgrounds: prepended(output.backgrounds, count) } : {}),
     ...(output.objects ? { objects: shiftObjects(output.objects, count) } : {}),
+    ...(output.priceObjects ? { priceObjects: shiftObjects(output.priceObjects, count) } : {}),
   };
 }

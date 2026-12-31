@@ -72,3 +72,9 @@ test('a chart\'s appearance is its colours and candle parts, not what it shows o
   assert.ok(!('scaleMode' in appearance) && !('isTitleShown' in appearance));
   assert.deepEqual(restoreSettings({ ...defaultSettings, ...appearanceOf(defaultSettings) }), defaultSettings);
 });
+
+test('indicator names show until they are switched off, also in charts saved before the switch', () => {
+  const { isStudyTitleShown, ...older } = defaultSettings;
+  assert.equal(restoreSettings(older).isStudyTitleShown, isStudyTitleShown);
+  assert.equal(applySettingsFields({ ...formOf(), isStudyTitleShown: false }, meridianDark).isStudyTitleShown, false);
+});

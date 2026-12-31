@@ -560,6 +560,7 @@ export function fromTradingViewChartSettings(chart: unknown): ConvertedChartSett
     isTitleShown: flag(path(legend, 'showSeriesTitle')),
     isOhlcShown: flag(path(legend, 'showSeriesOHLC')),
     isBarChangeShown: flag(path(legend, 'showBarChange')),
+    isStudyTitleShown: flag(path(legend, 'showStudyTitles')),
     isStudyValuesShown: flag(path(legend, 'showStudyValues')),
     isStudyArgumentsShown: flag(path(legend, 'showStudyArguments')),
     isLastPriceLineShown: flag(path(series, 'showPriceLine')),
