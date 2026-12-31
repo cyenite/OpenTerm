@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pineInstructions, pinePrompt, readPineAsk, readPineDraft } from './agent-pine';
+
+const script = '//@version=6\nindicator("A")\nplot(close)\n';
+
+test('the corrected script and its changes are read out of an answer', () => {
+  const answer = `Here it is.\n\n\`\`\`pine\n${script}\`\`\`\n\nChanges:\n- Closed the bracket on line 3.\n* Used ta.sma.\n1. One more\n`;
+  assert.deepEqual(readPineDraft(answer, 'Claude'), { agent: 'Claude', source: script, changes: ['Closed the bracket on line 3.', 'Used ta.sma.', 'One more'] });
+});
+
+test('of several blocks the whole script is taken, not a snippet', () => {
+  assert.equal(readPineDraft(`\`\`\`pine\n${script}\`\`\`\nBefore it was:\n\`\`\`\nplot(clse)\n\`\`\``, 'A').source, script);
+  assert.equal(readPineDraft(`\`\`\`\nplot(clse)\n\`\`\`\nnow\n\`\`\`pinescript\r\n${script.replace(/\n/g, '\r\n')}\`\`\``, 'A').source, script);
+});
+
+test('an answer without a script says what the agent said', () => {
+  assert.throws(() => readPineDraft('I cannot do that.', 'Claude'), /Claude answered without a script: I cannot do that\./);
+  assert.throws(() => readPineDraft('', 'Claude'), /empty answer/);
+});
+
+test('a request is checked before it is sent', () => {
+  assert.throws(() => readPineAsk({ source: '  ' }), /no script/);
+  assert.throws(() => readPineAsk({ source: 'x'.repeat(200_000) }), /too long/);
+  const request = readPineAsk({ source: script, note: 'n'.repeat(9000), problems: ['a', 5], names: { ta: ['sma'], bad: [1] } });
+  assert.deepEqual([request.note.length, request.problems, request.names], [2000, ['a'], { ta: ['sma'] }]);
+  const prompt = pinePrompt(request);
+  for (const part of ['- a', 'ta: sma', script]) assert.ok(prompt.includes(part));
+});
+
+test('a new script needs a description and no source', () => {
+  assert.throws(() => readPineAsk({ task: 'write', note: '  ' }), /Describe the indicator/);
+  const first = pinePrompt(readPineAsk({ task: 'write', note: 'an RSI with levels', names: { ta: ['rsi'] } }));
+  assert.match(first, /user wants:\nan RSI with levels[\s\S]*ta: rsi/);
+  assert.doesNotMatch(first, /<script>|no problems/);
+  assert.match(pinePrompt(readPineAsk({ task: 'write', note: 'an RSI', source: script, problems: ['Line 3: bad'] })), /- Line 3: bad[\s\S]*The draft:\n<script>/);
+  assert.notEqual(pineInstructions('write'), pineInstructions('repair'));
+});

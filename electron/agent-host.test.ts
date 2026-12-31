@@ -344,3 +344,54 @@ test('with no agent installed the first run keeps the default provider', async (
   const view = await instance.handle('agent.view', {});
   assert.deepEqual([view.settings.provider, view.isSuggested, view.installed, view.account], ['openrouter', false, {}, null]);
 });
+
+const repaired = '```pine\n//@version=6\nindicator("A")\nplot(close)\n```\nChanges:\n- Closed the bracket.';
+
+test('a Pine script is repaired outside the conversation, without tools', async (t) => {
+  const bodies: { tools?: unknown; messages: { content: string }[] }[] = [];
+  const fetch: Fetch = async (url, init) => {
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'qwen3' }] });
+    bodies.push(JSON.parse(String(init.body)));
+    return chatStream(repaired);
+  };
+  const { instance, calls, conversations } = await host(t, { fetch });
+  await instance.handle('agent.configure', { provider: 'custom', baseUrl: 'http://localhost:11434/v1', model: 'qwen3' });
+  const repair = await instance.handle('agent.askPine', { task: 'repair', source: '//@version=6\nplot(close', note: 'nothing shows', names: {}, problems: ['Line 2: never closed'] });
+  assert.deepEqual([repair.agent, repair.changes, repair.source.split('\n')[1]], ['qwen3', ['Closed the bracket.'], 'indicator("A")']);
+  assert.equal(bodies[0].tools, undefined);
+  assert.match(bodies[0].messages[1].content, /nothing shows/);
+  assert.deepEqual([calls.length, conversations.filter((conversation) => conversation.messages.length).length], [0, 0]);
+});
+
+test('a CLI agent repairs a script in a session of its own, which Stop ends', async (t) => {
+  const prompts: string[] = [];
+  let disposed = 0;
+  let isSilent = false;
+  const createCliAgent = (): CliAgent => ({
+    run: (prompt, _signal, onText) => { prompts.push(prompt); if (isSilent) return new Promise(() => undefined); onText(repaired); return Promise.resolve(null); },
+    dispose: () => { disposed++; },
+  });
+  const { instance, bin } = await host(t, { createCliAgent });
+  await executable(bin, 'claude');
+  await instance.handle('agent.configure', { provider: 'claudeCode' });
+  const request = { task: 'repair' as const, source: '//@version=6\nplot(close', note: '', names: {}, problems: [] };
+  assert.equal((await instance.handle('agent.askPine', request)).agent, 'Claude Code');
+  isSilent = true;
+  const waiting = instance.handle('agent.askPine', request);
+  while (prompts.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  await assert.rejects(instance.handle('agent.askPine', request), /already/);
+  await instance.handle('agent.stopPine', {});
+  await assert.rejects(waiting, /Stopped/);
+  assert.equal(disposed, 2);
+});
+
+test('an agent nobody chose yet is sent no script', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-host-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await executable(dir, 'claude');
+  const instance = new AgentHost({ file: path.join(dir, 'agent.json'), workDir: dir, version: 'test', environment: async () => ({ PATH: dir }), account: async () => null, fetch: async () => new Response(), cipher: cipher(), send: () => undefined, journal: () => undefined, callTool: async () => null, openExternal: () => undefined });
+  await instance.init();
+  t.after(() => instance.shutdown());
+  assert.equal(instance.view().isSuggested, true);
+  await assert.rejects(instance.handle('agent.askPine', { task: 'repair', source: 'x', note: '', names: {}, problems: [] }), /Choose an AI agent/);
+});

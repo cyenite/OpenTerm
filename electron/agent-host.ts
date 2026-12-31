@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
   agentCliProtocol, agentName, agentProvider, agentProviders, agentTools, agentToolSetNames, isAgentProviderKey, isOfferedByDefault, suggestedAgents, type AgentToolSet,
-  type AgentAccount, type AgentCliProtocol, type AgentConversation, type AgentEvents, type AgentHistoryEntry, type AgentMethod, type AgentMethods, type AgentModel, type AgentProviderKey, type AgentSettings, type AgentToolCall, type AgentToolName, type AgentView,
+  type AgentAccount, type AgentCliProtocol, type AgentConversation, type AgentEvents, type AgentHistoryEntry, type AgentMethod, type AgentMethods, type AgentModel, type AgentProviderKey, type AgentSettings, type AgentToolCall, type AgentToolName, type AgentView, type PineDraft,
 } from '../shared/agent';
 import type { PasswordCipher } from './account-registry';
 import { streamChat, type Fetch } from './agent-chat';
@@ -12,7 +12,9 @@ import { bridgeTokenVariable, bridgeUrlVariable } from './agent-mcp-stdio';
 import { AgentSession, demoRunInstructions, KEPT_WAKES, panelInstructions, runInstructions, type SavedConversation, type TurnDriver } from './agent-loop';
 import { AgentMcpServer, agentMcpPath } from './agent-mcp';
 import { fetchModels, preferredModel, signInWithOpenRouter } from './agent-openrouter';
+import { pineInstructions, pinePrompt, readPineAsk, readPineDraft } from './agent-pine';
 
+const PINE_LIMIT_MS = 5 * 60_000;
 const MODELS_TTL_MS = 10 * 60_000;
 const HISTORY_LIMIT = 200;
 const attribution = { 'HTTP-Referer': 'https://github.com/cyenite/OpenTerm', 'X-Title': 'OpenTerm' };
@@ -103,6 +105,7 @@ export class AgentHost {
   private stored: Stored = defaults;
   private isSigningIn = false;
   private signInAbort: AbortController | null = null;
+  private pineAbort: AbortController | null = null;
   private cli: { key: string; agent: CliAgent } | null = null;
   private wakes = 0;
   private resolved: { command: string; path: string | null } | null = null;
@@ -168,6 +171,7 @@ export class AgentHost {
   shutdown(): void {
     this.session.stop();
     this.signInAbort?.abort();
+    this.stopPine();
     this.cli?.agent.dispose();
     this.cli = null;
     for (const server of this.toolServers.values()) void server.then(({ server: open }) => open.close());
@@ -222,6 +226,8 @@ export class AgentHost {
       case 'agent.history': return await this.history() as AgentMethods[M][1];
       case 'agent.open': return await this.open(typeof input.id === 'string' ? input.id : '') as AgentMethods[M][1];
       case 'agent.forget': return await this.forget(typeof input.id === 'string' ? input.id : '') as AgentMethods[M][1];
+      case 'agent.askPine': return await this.askPine(input) as AgentMethods[M][1];
+      case 'agent.stopPine': return this.stopPine() as AgentMethods[M][1];
       default: throw new Error(`Unknown agent request ${String(method)}.`);
     }
   }
@@ -500,6 +506,48 @@ export class AgentHost {
     };
     const agent = (this.deps.createCliAgent ?? createCliAgent)(protocol, config);
     return { driver: { kind: 'cli', run: agent.run }, label, dispose: () => { agent.dispose(); void server.close(); } };
+  }
+
+  private stopPine(): null {
+    this.pineAbort?.abort(new Error('Stopped.'));
+    return null;
+  }
+
+  // Asked in a session of its own, so it neither reads nor adds to the panel's conversation.
+  private async askPine(input: Record<string, unknown>): Promise<PineDraft> {
+    const request = readPineAsk(input);
+    const instructions = pineInstructions(request.task);
+    if (this.isSuggested) throw new Error('Choose an AI agent in the AI Agent panel first.');
+    if (this.pineAbort) throw new Error('The AI agent is working on a script already.');
+    const abort = new AbortController();
+    this.pineAbort = abort;
+    const timer = setTimeout(() => abort.abort(new Error('The AI agent took too long and was stopped.')), PINE_LIMIT_MS);
+    const stopped = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true }));
+    stopped.catch(() => undefined);
+    try {
+      const refuse = () => Promise.reject(new Error('No tools are available here.'));
+      const opening = this.unattendedDriver(refuse, [], { instructions });
+      // Stopped while the agent was still starting: it is put away once it has.
+      void opening.then(({ dispose }) => { if (abort.signal.aborted) dispose(); }, () => undefined);
+      const { label, driver, dispose } = await Promise.race([opening, stopped]);
+      try {
+        let streamed = '';
+        const onText = (delta: string) => { streamed += delta; };
+        const prompt = pinePrompt(request);
+        const answer = driver.kind === 'chat'
+          ? driver.chat([{ role: 'system', content: instructions }, { role: 'user', content: prompt }], abort.signal, onText).then((result) => {
+            if (result.finishReason === 'length') throw new Error(`The script is longer than ${label} can write in one answer.`);
+            return result.text;
+          })
+          : driver.run(prompt, abort.signal, onText).then(() => streamed);
+        return readPineDraft(await Promise.race([answer, stopped]), label);
+      } finally {
+        dispose();
+      }
+    } finally {
+      clearTimeout(timer);
+      this.pineAbort = null;
+    }
   }
 
   private async chatDriver(names: readonly AgentToolName[] | null = null): Promise<TurnDriver> {

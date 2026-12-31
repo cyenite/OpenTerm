@@ -144,7 +144,8 @@ trading plan". It works the way a full-time trader builds a playbook:
   errors before anything is saved. The finished script appears under **My scripts** in the
   Indicators dialog and on the chart, where you can change its inputs or remove it like any other.
   When you ask for changes, the agent replaces the script it wrote rather than adding another; it
-  never changes scripts you imported.
+  never changes scripts you imported. You can also start from the script editor: see
+  [Create with AI and Fix with AI](trading.md).
 - **Price alerts.** Ask the agent to watch a level and it adds an alert on the bid (or ask) to your
   Price Alerts list, for the logged-in account's symbols, data feed symbols and synthetic symbols. Remove it there as
   usual.

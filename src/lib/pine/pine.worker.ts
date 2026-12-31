@@ -3,7 +3,7 @@ import type { PineDeclaration, PineReply, PineRequest, PineRun, PineSymbolInfo }
 import { readPineInputs } from './pine-inputs';
 import { BarClock, toStudyOutput, type PinePlot } from './pine-output';
 import { feedSymbol } from '../../../shared/feeds';
-import { compileFinding, inOrder, readPineNames, unknownNames, withRunFailure, type PineFinding, type PineNames } from './pine-lint';
+import { compileFinding, finding, inOrder, likelySlips, readPineNames, sourceFinding, undeclaredName, unknownNames, withRunFailure, type PineFinding, type PineNames } from './pine-lint';
 import { chartTimeframeOf, pineSourceProblem, pineSymbolOf, readPineHeader } from './pine-script';
 import { dropNestedRequestSlices, pineCompatSource } from './pine-compat';
 
@@ -158,28 +158,54 @@ function namesOf(module: PineTsModule, version: number): Promise<PineNames> {
   return names;
 }
 
-const warningOf = (text: string): PineFinding => ({ severity: 'warning', text, line: null, column: null });
+// A script with this many undeclared names is some other language.
+const MAX_UNDECLARED = 20;
+
+// What keeps a script from compiling. PineTS stops at the first problem, so each undeclared name
+// is declared in front of the script and the rest compiled again, to name them all at once.
+async function compileFindings(module: PineTsModule, source: string, names: PineNames, message: string): Promise<PineFinding[]> {
+  const found: PineFinding[] = [];
+  const declared: string[] = [];
+  let problem: string | null = message;
+  while (problem !== null) {
+    found.push(compileFinding(source, problem, names, declared.length));
+    const name = undeclaredName(problem);
+    if (!name || declared.includes(name) || declared.length >= MAX_UNDECLARED) break;
+    declared.push(name);
+    problem = await indicatorOf(module, `${declared.map((stub) => `${stub} = na\n`).join('')}${source}`).then(() => null, messageOf);
+    const twice: string | undefined = problem === null ? undefined : /^Identifier '(\w+)' has already/.exec(problem)?.[1];
+    if (twice && declared.includes(twice)) break;
+  }
+  return found;
+}
 
 // Everything that can be said about a script without a chart. Its errors are what `inspect` and
 // `pineSourceProblem` refuse a script for.
 async function lint(source: string): Promise<PineFinding[]> {
   const problem = pineSourceProblem(source);
-  if (problem) return [{ ...warningOf(problem), severity: 'error' }];
+  if (problem) return [sourceFinding(source, problem)];
   const module = await loadPineTs();
   const names = await namesOf(module, readPineHeader(source).version!);
-  const unknown = unknownNames(source, names);
+  const unknown = [...unknownNames(source, names), ...likelySlips(source)];
   let indicator: PineIndicator;
   try {
     indicator = await indicatorOf(module, source);
   } catch (error) {
-    return inOrder([compileFinding(source, messageOf(error), names), ...unknown]);
+    return inOrder([...await compileFindings(module, source, names, messageOf(error)), ...unknown]);
   }
   const bars = sampleBars();
   try {
     const context = await sampleRun(module, indicator, source, bars);
-    const { unsupported } = toStudyOutput(context.plots as Record<string, PinePlot>, new BarClock(bars.map((bar) => bar.time), 3_600_000));
+    const plots = context.plots as Record<string, PinePlot>;
+    const { output, unsupported } = toStudyOutput(plots, new BarClock(bars.map((bar) => bar.time), 3_600_000));
     const notes = new Set((context.warnings as { message: string }[]).map((warning) => warning.message));
-    return inOrder([...unknown, ...[...notes].map(warningOf), ...unsupported.map((name) => warningOf(`OpenTerm does not draw ${name} yet.`))]);
+    const isBlank = Object.keys(plots).every((key) => key.startsWith('__')) && !output.objects && !output.priceObjects;
+    return inOrder([
+      ...unknown,
+      ...[...notes].map((note) => finding('warning', note)),
+      ...unsupported.map((name) => finding('warning', `OpenTerm does not draw ${name} yet.`, { help: 'The rest of the script still shows. plot() or plotshape() can stand in for it.' })),
+      ...(isBlank ? [finding('warning', 'The script ran on sample prices and drew nothing.', { help: 'Add a plot(), or check the conditions its lines and labels wait for. It may still draw on a real chart.' })] : []),
+    ]);
   } catch (error) {
     return inOrder(withRunFailure(unknown, messageOf(error), error instanceof module.PineRuntimeError ? 'warning' : 'error'));
   }
@@ -215,6 +241,11 @@ scope.onmessage = (event) => {
     if (request.kind === 'lint') {
       try { scope.postMessage({ kind: 'lint', id: request.id, findings: await lint(request.source) }); }
       catch (error) { scope.postMessage({ kind: 'lint', id: request.id, error: messageOf(error) }); }
+      return;
+    }
+    if (request.kind === 'names') {
+      try { scope.postMessage({ kind: 'names', id: request.id, names: await namesOf(await loadPineTs(), request.version) }); }
+      catch (error) { scope.postMessage({ kind: 'names', id: request.id, error: messageOf(error) }); }
       return;
     }
     try { scope.postMessage({ kind: 'run', id: request.id, conversion: await execute(request.run) }); }

@@ -1067,6 +1067,29 @@ export interface AgentConversation {
   readonly isRunning: boolean;
 }
 
+// The longest description of an indicator, or of what is wrong with one.
+export const pineNoteLimit = 2000;
+
+// `write` makes a script from what the user describes, `repair` corrects or changes one they have.
+export type PineTask = 'write' | 'repair';
+
+export interface PineAsk {
+  readonly task: PineTask;
+  // In the user's words: the indicator they want, or what is wrong with this one, if anything.
+  readonly note: string;
+  // The script to correct. Empty when a new one is asked for the first time.
+  readonly source: string;
+  // The engine's own names: in every namespace for a new script, else in those the problems are about.
+  readonly names: Readonly<Record<string, readonly string[]>>;
+  readonly problems: readonly string[];
+}
+
+export interface PineDraft {
+  readonly agent: string;
+  readonly source: string;
+  readonly changes: readonly string[];
+}
+
 export interface AgentMethods {
   'agent.view': [Record<string, never>, AgentView];
   'agent.conversation': [Record<string, never>, AgentConversation];
@@ -1083,6 +1106,9 @@ export interface AgentMethods {
   'agent.history': [Record<string, never>, AgentHistoryEntry[]];
   'agent.open': [{ id: string }, AgentConversation];
   'agent.forget': [{ id: string }, AgentHistoryEntry[]];
+  // One question outside the conversation, with no tools: a new or corrected Pine script.
+  'agent.askPine': [PineAsk, PineDraft];
+  'agent.stopPine': [Record<string, never>, null];
 }
 
 export interface AgentHistoryEntry {

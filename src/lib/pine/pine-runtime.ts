@@ -1,5 +1,5 @@
 import type { Bar } from '@meridian/charts';
-import type { PineFinding } from './pine-lint';
+import type { PineFinding, PineNames } from './pine-lint';
 import type { PineConversion } from './pine-output';
 import type { PineDeclaration, PineReply, PineRequest, PineRun } from './pine-protocol';
 
@@ -107,6 +107,12 @@ export async function lintPine(source: string): Promise<PineFinding[]> {
   const reply = await send((id) => ({ kind: 'lint', id, source }));
   if (reply.kind !== 'lint' || !reply.findings) throw new Error(reply.kind === 'lint' && reply.error ? reply.error : 'The script could not be checked.');
   return reply.findings;
+}
+
+export async function pineNames(version: number): Promise<PineNames> {
+  const reply = await send((id) => ({ kind: 'names', id, version }));
+  if (reply.kind !== 'names' || !reply.names) throw new Error(reply.kind === 'names' && reply.error ? reply.error : 'The built-ins could not be read.');
+  return reply.names;
 }
 
 export async function runPine(run: PineRun, signal?: AbortSignal): Promise<PineConversion> {

@@ -533,7 +533,8 @@ time.
 - Runs on a model you choose and pay for yourself: OpenRouter, a local or custom server, Claude Code,
   Codex or another agent on your computer. Your accounts, balances and positions are not sent to it.
 - Finds Claude Code or Codex if either is installed and offers it on first run, with no key to paste.
-- Writes Pine Script indicators and adds them to the chart, and sets price alerts.
+- Writes Pine Script indicators and adds them to the chart, creates and fixes them in the script editor, and
+  sets price alerts.
 - Strategy backtests you can watch: the rules on a card you correct and approve, an honesty check of
   the clear rules over years of history, watches that wake the agent only when something happens, and
   a report you can export as CSV or HTML.

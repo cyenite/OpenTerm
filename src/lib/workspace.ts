@@ -179,7 +179,7 @@ export type Dialog =
   | { kind: 'template'; chartId: string }
   | { kind: 'indicators'; section?: IndicatorSection }
   // Opens on the saved Pine script, or on a new one.
-  | { kind: 'pineEditor'; scriptId?: string }
+  | { kind: 'pineEditor'; scriptId?: string; isDescribed?: boolean }
   | { kind: 'backtests' }
   // Backtest dialogs change the simulated account, so analysis mode does not withhold them.
   | { kind: 'backtestPosition'; ticket: number }
