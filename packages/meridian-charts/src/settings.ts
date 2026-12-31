@@ -37,6 +37,7 @@ export interface ChartSettings {
   isTitleShown: boolean;
   isOhlcShown: boolean;
   isBarChangeShown: boolean;
+  isStudyTitleShown: boolean;
   isStudyValuesShown: boolean;
   isStudyArgumentsShown: boolean;
   isLastPriceLineShown: boolean;
@@ -84,6 +85,7 @@ export const defaultSettings: ChartSettings = {
   isTitleShown: true,
   isOhlcShown: true,
   isBarChangeShown: true,
+  isStudyTitleShown: true,
   isStudyValuesShown: true,
   isStudyArgumentsShown: true,
   isLastPriceLineShown: true,
@@ -224,6 +226,7 @@ export function settingsFields(settings: ChartSettings, theme: MeridianTheme): F
     { key: 'isTitleShown', label: 'Symbol title', tab: 'Status line', type: 'checkbox', value: settings.isTitleShown },
     { key: 'isOhlcShown', label: 'OHLC values', tab: 'Status line', type: 'checkbox', value: settings.isOhlcShown },
     { key: 'isBarChangeShown', label: 'Bar change values', tab: 'Status line', type: 'checkbox', value: settings.isBarChangeShown },
+    { key: 'isStudyTitleShown', label: 'Indicator names', tab: 'Status line', type: 'checkbox', value: settings.isStudyTitleShown },
     { key: 'isStudyValuesShown', label: 'Indicator values', tab: 'Status line', type: 'checkbox', value: settings.isStudyValuesShown },
     { key: 'isStudyArgumentsShown', label: 'Indicator arguments', tab: 'Status line', type: 'checkbox', value: settings.isStudyArgumentsShown },
     { key: 'scaleMode', label: 'Price scale', tab: 'Scales', type: 'select', value: scaleModes.find((option) => option.mode === settings.scaleMode)!.label, options: scaleModes.map((option) => option.label) },

@@ -84,7 +84,7 @@ invert it, or to turn automatic scaling back on. Right-click the chart for a sho
 **Trading** at it; **Object Tree** and **Remove** (drawings or indicators); the chart's own **Theme**
 and, in a multi-chart layout, **Layout** (maximise, move the chart, apply its indicators to the
 others); and **Settings…**. Everything else is on the chart bar and the menus. Chart Settings sets the candle body, border and wick
-colours, what the status line shows, the scale mode, the last-price line and label, the countdown, the
+colours, what the status line shows (including indicator names and values), the scale mode, the last-price line and label, the countdown, the
 right margin, the background, grid, crosshair and the symbol watermark. Settings are saved with the
 chart and with its templates; colours you leave unchanged follow the theme.
 

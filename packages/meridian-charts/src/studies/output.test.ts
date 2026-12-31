@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StudyDefinition, StudyOutput } from '../types';
-import { shiftOutput } from './output';
+import { labelRoom, shiftOutput } from './output';
 import { defineIndicator, getStudy } from './registry';
 
 const output: StudyOutput = {
@@ -20,6 +20,13 @@ const output: StudyOutput = {
   },
 };
 
+test('objects for the price pane move along too', () => {
+  const { objects, ...rest } = output;
+  const shifted = shiftOutput({ ...rest, priceObjects: objects }, 2);
+  assert.equal(shifted.objects, undefined);
+  assert.equal(shifted.priceObjects?.labels[0].index, 3);
+});
+
 test('older bars in front move every per-bar value and object index along', () => {
   const shifted = shiftOutput(output, 2);
   assert.deepEqual(shifted.plots[0].values, [null, null, 1, 2]);
@@ -33,6 +40,13 @@ test('older bars in front move every per-bar value and object index along', () =
   assert.equal(shifted.objects?.labels[0].index, 3);
   assert.deepEqual(shifted.objects?.polylines[0].points.map((point) => point.index), [2, 4]);
   assert.equal(shiftOutput(output, 0), output);
+});
+
+test('labels past the last bar ask for room, unless they are far off', () => {
+  const labels = (...indexes: number[]): StudyOutput['objects'] => ({ lines: [], boxes: [], tables: [], polylines: [], labels: indexes.map((index) => ({ ...output.objects!.labels[0], index })) });
+  assert.equal(labelRoom({ plots: [], objects: labels(95), priceObjects: labels(109, 400) }, 100), 10);
+  assert.equal(labelRoom({ plots: [], objects: labels(20) }, 100), 0);
+  assert.equal(labelRoom({ plots: [] }, 100), 0);
 });
 
 test('a host study can be removed again, but not once another took its type', async () => {

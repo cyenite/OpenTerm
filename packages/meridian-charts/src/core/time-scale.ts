@@ -163,6 +163,13 @@ export class TimeScale {
     this.rightEdge = this.lastIndex + this.rightMarginBars;
   }
 
+  // A new margin moves the view only while it rests where scrollToEnd leaves it.
+  setRightMargin(bars: number): void {
+    const isResting = Math.abs(this.rightEdge - this.lastIndex - this.rightMarginBars) < 0.5;
+    this.rightMarginBars = bars;
+    if (isResting) this.scrollToEnd();
+  }
+
   isAtEnd(): boolean {
     return this.rightEdge >= this.lastIndex;
   }

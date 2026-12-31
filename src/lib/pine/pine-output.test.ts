@@ -117,6 +117,23 @@ if barstate.islast
   assert.equal(table.rows[0][1], null);
 });
 
+test('objects made with force_overlay go to the price pane, apart from the study\'s own', async () => {
+  const { output } = await convert(`//@version=6
+indicator("Forced")
+if barstate.islast
+    l1 = line.new(bar_index - 10, high, bar_index, high, force_overlay=true)
+    l2 = line.new(bar_index - 10, low, bar_index, low, force_overlay=true)
+    linefill.new(l1, l2, color.new(color.blue, 80))
+    box.new(bar_index - 5, high, bar_index, low, force_overlay=true)
+    label.new(bar_index + 10, high, "Price", force_overlay=true)
+    label.new(bar_index, 50, "Own")`);
+  const forced = output.priceObjects!;
+  assert.deepEqual(output.objects?.labels.map((label) => label.text), ['Own']);
+  assert.deepEqual(forced.labels.map((label) => [label.text, label.index]), [['Price', 69]]);
+  assert.deepEqual([forced.lines.length, forced.boxes.length, forced.polylines.length], [2, 1, 1]);
+  assert.deepEqual([output.objects?.lines.length, output.objects?.boxes.length, output.objects?.polylines.length], [0, 0, 0]);
+});
+
 test('plotcandle is reported as not drawn rather than silently dropped', async () => {
   const { unsupported } = await convert('//@version=6\nindicator("Candles")\nplotcandle(open, high, low, close, "C")');
   assert.deepEqual(unsupported, ['plotcandle']);

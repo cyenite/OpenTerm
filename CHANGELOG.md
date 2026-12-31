@@ -8,6 +8,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Indicator names can be hidden.** Chart Settings > Status line has **Indicator names**, next to the values
+  and arguments, and the phone's chart settings have it too. A hidden name shows when you point at its values. (#169)
+
+### Fixed
+
+- **Pine scripts that draw with `force_overlay` show their drawings.** Lines, boxes, labels and fills made with
+  `force_overlay = true` were left out without a message. They are now drawn on the price chart, also when the
+  script has a pane of its own. (#168)
+- **Labels to the right of the last bar are in view.** A chart at its latest bar makes room for labels a script
+  writes up to 30 bars ahead. They used to be off screen until you scrolled. (#168)
+
 ## [2.10.0] - 2026-12-30
 
 ### Added

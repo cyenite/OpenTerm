@@ -262,3 +262,14 @@ test('wheel steps zoom by at most a tenth, and zooming in stops at two bars acro
   assert.equal(scale.spacing, 400);
   assert.equal(scale.maxSpacing, scale.width / 2);
 });
+
+test('a wider right margin moves a chart resting at its end, and leaves a scrolled one alone', () => {
+  const scale = new TimeScale();
+  scale.width = 800;
+  scale.setTimes(Array.from({ length: 200 }, (_, index) => index * 60_000), 60_000);
+  scale.setRightMargin(15);
+  assert.equal(scale.rightEdge, 214);
+  scale.rightEdge = 150;
+  scale.setRightMargin(5);
+  assert.equal(scale.rightEdge, 150);
+});

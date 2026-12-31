@@ -239,6 +239,8 @@ test('chart settings follow the style in use, its price line and its scale mode'
   assert.equal(renko?.settings.upColor, '#4caf50');
   const solid = fromTradingViewChartSettings({ chartProperties: { paneProperties: { background: '#131722', crossHairProperties: { color: '#FFFFFF', transparency: 50, width: 9 } } } });
   assert.deepEqual([solid?.settings.background, solid?.settings.backgroundGradient, solid?.settings.crosshairColor, solid?.settings.crosshairWidth, solid?.priceStyle], ['#131722', null, '#898b91', 4, undefined]);
+  const nameless = fromTradingViewChartSettings({ chartProperties: { paneProperties: { background: '#131722', legendProperties: { showStudyTitles: false } } } });
+  assert.deepEqual([nameless?.settings.isStudyTitleShown, nameless?.settings.isStudyValuesShown], [false, true]);
   assert.equal(fromTradingViewChartSettings({ chartProperties: {} }), null);
 });
 
