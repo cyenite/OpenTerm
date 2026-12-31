@@ -99,6 +99,7 @@ export function PineEditorDialog({ scriptId, isDescribed = false }: PineEditorDi
   const [proposal, setProposal] = useState<CheckedDraft | null>(null);
   const [lint, setLint] = usePineLint(saved === null ? null : source);
   const back = useRef<HTMLButtonElement>(null);
+  const isSharingAllowed = useRef(false);
   // The agent's job whose answer is still wanted.
   const job = useRef<object | null>(null);
   const agentView = useStore(agentStore, (state) => state.view);
@@ -182,9 +183,22 @@ export function PineEditorDialog({ scriptId, isDescribed = false }: PineEditorDi
 
   const fix = (fixes: readonly PineFix[]) => setTyped({ text: applyEdits(source, fixes.flatMap((one) => one.edits)) });
 
+  // Such an agent keeps its own tools, and a script from someone else may hold instructions for it.
+  const mayShare = async () => {
+    if (agentView?.settings.provider !== 'acp') return true;
+    isSharingAllowed.current ||= await confirmAction({
+      title: `Send this script to ${agentName}?`,
+      body: `${agentName} keeps tools of its own, such as reading files. OpenTerm stops it if it uses one, but a script written by someone else could contain instructions for it. Send only scripts you trust.`,
+      keepLabel: 'Do not send',
+      goLabel: 'Send it',
+    });
+    return isSharingAllowed.current;
+  };
+
   const askAgent = async (task: PineJob['task'], note: string) => {
     const agent = window.agent;
     if (!agent || isBusy || isAgentBusy || proposal) return;
+    if (task === 'repair' && !(await mayShare())) return;
     const mine = {};
     const isNew = task === 'write';
     const isStopped = () => job.current !== mine;

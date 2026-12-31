@@ -4,7 +4,7 @@ import { readPineInputs } from './pine-inputs';
 import { BarClock, toStudyOutput, type PinePlot } from './pine-output';
 import { feedSymbol } from '../../../shared/feeds';
 import { compileFinding, finding, inOrder, likelySlips, readPineNames, sourceFinding, undeclaredName, unknownNames, withRunFailure, type PineFinding, type PineNames } from './pine-lint';
-import { chartTimeframeOf, pineSourceProblem, pineSymbolOf, readPineHeader } from './pine-script';
+import { chartTimeframeOf, pineSourceProblem, pineSymbolOf, pineVersion, readPineHeader } from './pine-script';
 import { dropNestedRequestSlices, pineCompatSource } from './pine-compat';
 
 // Runs Pine scripts with PineTS. PineTS turns a script into JavaScript and runs it with `new
@@ -33,7 +33,10 @@ const loadPineTs = () => (pinets ??= import('pinets'));
 
 // PineTS keeps the prepared script on the indicator, so its run uses the copies changed here.
 async function indicatorOf(module: PineTsModule, source: string, inputs?: PineRun['inputs']) {
-  const indicator = new module.Indicator(pineCompatSource(source), inputs);
+  const pine = pineCompatSource(source);
+  // Every script passes here, whatever was checked before it. See pineVersion.
+  if (pineVersion(pine) === null) throw new Error('The script has no //@version line of its own.');
+  const indicator = new module.Indicator(pine, inputs);
   await indicator.resolveImports(null);
   dropNestedRequestSlices(indicator.prepare());
   return indicator;

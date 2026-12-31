@@ -4,7 +4,7 @@ import { Indicator, PineTS } from 'pinets';
 import { pineCompatSource } from './pine-compat';
 import { applyEdits } from './pine-edits';
 import { codeOf, compileFinding, finding, inOrder, likelySlips, readPineNames, sourceFinding, unknownNames, withRunFailure } from './pine-lint';
-import { pineSourceProblem } from './pine-script';
+import { pineSourceProblem, pineVersion } from './pine-script';
 
 const HEAD = '//@version=6\nindicator("A", overlay=true)\n';
 
@@ -137,4 +137,26 @@ test('an average known by another name is not swapped for a different one', () =
   const [smma, tema] = unknownNames('a = ta.smma(close, 9)\nb = ta.tema(close, 9)', names);
   assert.deepEqual([smma.fix?.label, smma.help], ['Use ta.rma', 'Pine calls it ta.rma.']);
   assert.equal(tema.fix, null);
+});
+
+// PineTS runs text without a version line of its own as plain JavaScript, outside Pine's sandbox.
+test('nothing PineTS would run as JavaScript passes for Pine', async () => {
+  const { Indicator } = await import('pinets');
+  const body = '\nindicator("A")\nconst f = () => 1\nplot(close)\n';
+  const isPine = (source: string) => {
+    try {
+      new Indicator(source).prepare();
+      return false;
+    } catch (error) {
+      return /Pine Script version/.test(String(error));
+    }
+  };
+  for (const head of ['//@version=6', '// @version = 5  ', '//@VERSION=6', '//@version=6 x', '//@version=6.5', '//@version=6 // note', '//@version=6;', '//@version=6\u2028', 'x //@version=6', '']) {
+    assert.equal(pineVersion(head + body) !== null, isPine(head + body), JSON.stringify(head));
+    if (!isPine(head + body)) assert.ok(pineSourceProblem(head + body), JSON.stringify(head));
+  }
+  const crowded = `//@version=6 // mine${body}`;
+  const { fix, text } = sourceFinding(crowded, pineSourceProblem(crowded)!);
+  assert.match(text, /more than the version/);
+  assert.equal(applyEdits(crowded, fix!.edits), `//@version=6${body}`);
 });

@@ -33,6 +33,8 @@ export interface CliAgentConfig {
   readonly model: string;
   readonly argv: readonly string[];
   readonly instructions: string;
+  // A session that is only to answer: an agent that uses a tool of its own in it is stopped.
+  readonly isToolless?: boolean;
   // Told the name an ACP agent gives itself when it starts, where it gives one.
   readonly onName?: (name: string) => void;
 }
@@ -232,14 +234,16 @@ export function claudeAccount(command: string, env: NodeJS.ProcessEnv): Promise<
 }
 
 export class ClaudeCodeAgent implements CliAgent {
+  private dir: Promise<string> | null = null;
   private sessionId: string | null = null;
 
   constructor(private readonly config: CliAgentConfig) {}
 
   readonly run: CliTurn = async (prompt, signal, onText, _onRefused, onThinking) => {
     const { config } = this;
-    const dir = path.join(config.cwd, '.openterm5');
-    await fs.mkdir(dir, { recursive: true });
+    // A folder of its own: two sessions at once must not read each other's instructions or token.
+    this.dir ??= fs.mkdir(path.join(config.cwd, '.openterm5'), { recursive: true }).then(() => fs.mkdtemp(path.join(config.cwd, '.openterm5', 'claude-')));
+    const dir = await this.dir;
     const mcpFile = path.join(dir, 'claude-mcp.json');
     const instructionsFile = path.join(dir, 'instructions.md');
     const servers = { mcpServers: { [mcpServerName]: { type: 'http', url: config.mcp.url, headers: { Authorization: `Bearer ${config.mcp.token}` } } } };
@@ -290,6 +294,8 @@ export class ClaudeCodeAgent implements CliAgent {
 
   dispose(): void {
     this.sessionId = null;
+    void this.dir?.then((dir) => fs.rm(dir, { recursive: true, force: true })).catch(() => undefined);
+    this.dir = null;
   }
 }
 
@@ -557,6 +563,10 @@ export class AcpAgent implements CliAgent {
   private update(update: Record<string, unknown>): void {
     const turn = this.turn;
     if (!turn) return;
+    if (this.config.isToolless && update.sessionUpdate === 'tool_call') {
+      this.stopForTool();
+      return;
+    }
     if (update.sessionUpdate === 'agent_message_chunk' && isObject(update.content) && update.content.type === 'text' && typeof update.content.text === 'string') {
       const isNewMessage = update.messageId !== undefined && update.messageId !== turn.messageId;
       turn.onText(`${isNewMessage && turn.hasText ? '\n\n' : ''}${update.content.text}`);
@@ -566,6 +576,15 @@ export class AcpAgent implements CliAgent {
     }
     if (update.sessionUpdate === 'agent_thought_chunk' && isObject(update.content) && update.content.type === 'text' && typeof update.content.text === 'string') turn.onThinking?.(update.content.text);
     if (update.sessionUpdate === 'usage_update' && isObject(update.cost) && typeof update.cost.amount === 'number' && update.cost.currency === 'USD') turn.cost = update.cost.amount;
+  }
+
+  // An ACP agent keeps its own tools, and may use some without asking. What it reads with one can
+  // only leave the computer with another, so the first ends the session.
+  private stopForTool(): void {
+    if (this.child) killAgent(this.child, 'SIGKILL');
+    this.child = null;
+    this.starting = null;
+    this.failAll(new Error('The agent tried to use a tool of its own, which is not allowed here, and was stopped.'));
   }
 
   // Only OpenTerm's tools may run, each approved once; anything else the agent asks to do is refused.

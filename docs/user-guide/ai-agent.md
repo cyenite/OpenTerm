@@ -54,7 +54,9 @@ connection that stays on this computer and lasts while the app runs:
 - Codex runs read-only, with its shell, browser, computer use, apps, plugins and sub-agents
   switched off, and without your `config.toml` (it keeps your sign-in).
 - An ACP agent is offered no files or terminal, and anything it asks to run other than OpenTerm's
-  chart tools is refused.
+  chart tools is refused. It keeps tools of its own, though, and may use some without asking. When it
+  writes or fixes a script in the script editor it is stopped as soon as it uses one, and OpenTerm asks
+  you before it sends the agent a script.
 
 Each conversation keeps the agent's context until **New chat** or a change of agent.
 

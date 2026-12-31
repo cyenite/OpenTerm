@@ -1,7 +1,7 @@
 import { pineNoteLimit, type PineAsk, type PineDraft, type PineTask } from '../shared/agent';
 
 // What a model is asked when the script editor has it write or fix a script, and how its answer is
-// read. The model gets no tools: all it can do is propose text, which the editor checks and shows.
+// read. The model is given no tools: it proposes text, which the editor checks and shows.
 
 const MAX_SOURCE = 120_000;
 
@@ -50,13 +50,13 @@ export function readPineAsk(input: Record<string, unknown>): PineAsk {
   };
 }
 
-export function pinePrompt({ note, task, names, source, problems }: PineAsk): string {
+export function pinePrompt({ note, task, names, source, problems }: PineAsk, tag: string): string {
   const known = Object.entries(names).map(([owner, members]) => `${owner}: ${members.join(', ')}`);
   const reported = problems.length ? `Problems the engine reported:\n${problems.map((problem) => `- ${problem}`).join('\n')}` : 'The engine reported no problems.';
   return [
     ...(note ? [`${task === 'write' ? 'The indicator the user wants' : 'What the user asks for or says is wrong'}:\n${note}`] : []),
     ...(known.length ? [`Names the engine has:\n${known.join('\n')}`] : []),
-    ...(source ? [reported, `The ${task === 'write' ? 'draft' : 'script'}:\n<script>\n${source}\n</script>`] : []),
+    ...(source ? [reported, `The ${task === 'write' ? 'draft' : 'script'}:\n<${tag}>\n${source}\n</${tag}>`] : []),
   ].join('\n\n');
 }
 

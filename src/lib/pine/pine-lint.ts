@@ -1,7 +1,7 @@
 import { pineTokens } from './pine-compat';
 import { offsetOf } from './pine-editing';
 import type { PineEdit } from './pine-edits';
-import { readPineHeader } from './pine-script';
+import { hasTextAfterVersion, readPineHeader } from './pine-script';
 
 // What PineTS says about a script, put in terms of the script's own text. PineTS stops at its
 // first compile error, gives a place for some errors only, and notices a misspelt built-in no
@@ -326,6 +326,11 @@ export function likelySlips(source: string): PineFinding[] {
 export function sourceFinding(source: string, problem: string): PineFinding {
   const { version } = readPineHeader(source);
   if (!source.trim()) return finding('error', problem, { help: 'Paste a script, or start from New script.' });
+  const crowded = hasTextAfterVersion(source) ? /^([^\S\n]*\/\/\s*@version\s*=\s*\d+)(.*)$/im.exec(source) : null;
+  if (crowded) {
+    const start = crowded.index + crowded[1].length;
+    return finding('error', problem, { ...placeOf(source, start), help: 'Keep only the version there, such as //@version=6.', fix: { label: 'Remove the rest', edits: [{ start, end: start + crowded[2].length, text: '' }] } });
+  }
   if (version === null) return finding('error', problem, { line: 1, column: 1, help: 'Say which version it is written for on the first line. If it uses names such as sma() without ta., it is older than v5.', fix: { label: 'Add //@version=6', edits: [{ start: 0, end: 0, text: '//@version=6\n' }] } });
   const place = (pattern: RegExp) => {
     const match = pattern.exec(codeOf(source));

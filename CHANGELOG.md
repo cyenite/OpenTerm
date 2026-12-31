@@ -21,6 +21,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Indicator names can be hidden.** Chart Settings > Status line has **Indicator names**, next to the values
   and arguments, and the phone's chart settings have it too. A hidden name shows when you point at its values. (#169)
 
+### Security
+
+- **A Pine script can no longer pass as Pine and run as JavaScript.** Text after the number on the `//@version`
+  line got past OpenTerm's check while the engine ran the script as plain JavaScript. Such scripts are now refused,
+  including ones already imported; the editor has a button that corrects the line.
+- **Claude Code sessions no longer share their setup files,** so two at once cannot pick up each other's
+  instructions or access.
+
 ### Fixed
 
 - **Pine scripts that draw with `force_overlay` show their drawings.** Lines, boxes, labels and fills made with

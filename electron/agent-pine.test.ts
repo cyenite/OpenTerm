@@ -24,15 +24,15 @@ test('a request is checked before it is sent', () => {
   assert.throws(() => readPineAsk({ source: 'x'.repeat(200_000) }), /too long/);
   const request = readPineAsk({ source: script, note: 'n'.repeat(9000), problems: ['a', 5], names: { ta: ['sma'], bad: [1] } });
   assert.deepEqual([request.note.length, request.problems, request.names], [2000, ['a'], { ta: ['sma'] }]);
-  const prompt = pinePrompt(request);
+  const prompt = pinePrompt(request, 'tag-1');
   for (const part of ['- a', 'ta: sma', script]) assert.ok(prompt.includes(part));
 });
 
 test('a new script needs a description and no source', () => {
   assert.throws(() => readPineAsk({ task: 'write', note: '  ' }), /Describe the indicator/);
-  const first = pinePrompt(readPineAsk({ task: 'write', note: 'an RSI with levels', names: { ta: ['rsi'] } }));
+  const first = pinePrompt(readPineAsk({ task: 'write', note: 'an RSI with levels', names: { ta: ['rsi'] } }), 'tag-1');
   assert.match(first, /user wants:\nan RSI with levels[\s\S]*ta: rsi/);
-  assert.doesNotMatch(first, /<script>|no problems/);
-  assert.match(pinePrompt(readPineAsk({ task: 'write', note: 'an RSI', source: script, problems: ['Line 3: bad'] })), /- Line 3: bad[\s\S]*The draft:\n<script>/);
+  assert.doesNotMatch(first, /<tag-1>|no problems/);
+  assert.match(pinePrompt(readPineAsk({ task: 'write', note: 'an RSI', source: script, problems: ['Line 3: bad'] }), 'tag-1'), /- Line 3: bad[\s\S]*The draft:\n<tag-1>/);
   assert.notEqual(pineInstructions('write'), pineInstructions('repair'));
 });

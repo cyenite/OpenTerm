@@ -502,6 +502,7 @@ export class AgentHost {
       model,
       argv: [resolved, ...splitCommand(command).slice(1)],
       instructions: options.instructions,
+      isToolless: !tools.length,
       onName: this.nameReporter(command),
     };
     const agent = (this.deps.createCliAgent ?? createCliAgent)(protocol, config);
@@ -533,7 +534,8 @@ export class AgentHost {
       try {
         let streamed = '';
         const onText = (delta: string) => { streamed += delta; };
-        const prompt = pinePrompt(request);
+        // The script may be someone else's: a tag it cannot know keeps it from closing its own quote.
+        const prompt = pinePrompt(request, `script-${randomBytes(8).toString('hex')}`);
         const answer = driver.kind === 'chat'
           ? driver.chat([{ role: 'system', content: instructions }, { role: 'user', content: prompt }], abort.signal, onText).then((result) => {
             if (result.finishReason === 'length') throw new Error(`The script is longer than ${label} can write in one answer.`);
